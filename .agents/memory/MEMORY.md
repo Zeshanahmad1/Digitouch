@@ -1,0 +1,2 @@
+- [Legacy module restoration](legacy-module-restoration.md) — keep the uploaded Database Manager and Duplicate Search Engine isolated and behaviorally unchanged.
+- [API workflow readiness](api-workflow-readiness.md) — a restart can return success even when the service exits; verify running state and health endpoint.

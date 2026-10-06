@@ -1,0 +1,942 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Operation Database System API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: dashboard
+  - name: databases
+  - name: duplicates
+  - name: translator
+  - name: tickets
+  - name: chat
+  - name: notices
+  - name: monitoring
+  - name: team
+  - name: meetings
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get live dashboard summary
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+  /activity:
+    get:
+      operationId: getActivity
+      tags: [dashboard]
+      summary: Get recent activity
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityEvent"
+  /databases:
+    get:
+      operationId: listDatabases
+      tags: [databases]
+      summary: List databases
+      responses:
+        "200":
+          description: Databases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Database"
+    post:
+      operationId: createDatabase
+      tags: [databases]
+      summary: Create a database
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseInput"
+      responses:
+        "201":
+          description: Created database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+  /databases/{databaseId}:
+    parameters:
+      - $ref: "#/components/parameters/DatabaseId"
+    get:
+      operationId: getDatabase
+      tags: [databases]
+      summary: Get a database
+      responses:
+        "200":
+          description: Database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+    patch:
+      operationId: updateDatabase
+      tags: [databases]
+      summary: Update a database
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseUpdate"
+      responses:
+        "200":
+          description: Updated database
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Database"
+    delete:
+      operationId: deleteDatabase
+      tags: [databases]
+      summary: Delete a database
+      responses:
+        "204":
+          description: Deleted
+  /databases/{databaseId}/rows:
+    parameters:
+      - $ref: "#/components/parameters/DatabaseId"
+    get:
+      operationId: listDatabaseRows
+      tags: [databases]
+      summary: List database rows
+      responses:
+        "200":
+          description: Database rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DatabaseRow"
+    post:
+      operationId: createDatabaseRow
+      tags: [databases]
+      summary: Add a row
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseRowInput"
+      responses:
+        "201":
+          description: Created row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatabaseRow"
+  /databases/{databaseId}/rows/{rowId}:
+    parameters:
+      - $ref: "#/components/parameters/DatabaseId"
+      - $ref: "#/components/parameters/RowId"
+    patch:
+      operationId: updateDatabaseRow
+      tags: [databases]
+      summary: Update a row
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseRowInput"
+      responses:
+        "200":
+          description: Updated row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatabaseRow"
+    delete:
+      operationId: deleteDatabaseRow
+      tags: [databases]
+      summary: Delete a row
+      responses:
+        "204":
+          description: Deleted
+  /duplicate-analyses:
+    get:
+      operationId: listDuplicateAnalyses
+      tags: [duplicates]
+      summary: List duplicate analyses
+      responses:
+        "200":
+          description: Analyses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DuplicateAnalysis"
+    post:
+      operationId: createDuplicateAnalysis
+      tags: [duplicates]
+      summary: Analyze a dataset for duplicate patterns
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DuplicateAnalysisInput"
+      responses:
+        "201":
+          description: Completed analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicateAnalysis"
+  /duplicate-analyses/{analysisId}:
+    parameters:
+      - $ref: "#/components/parameters/AnalysisId"
+    get:
+      operationId: getDuplicateAnalysis
+      tags: [duplicates]
+      summary: Get duplicate analysis details
+      responses:
+        "200":
+          description: Analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicateAnalysis"
+  /translations:
+    post:
+      operationId: translateText
+      tags: [translator]
+      summary: Translate text using an external translation API
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranslationInput"
+      responses:
+        "200":
+          description: Translation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Translation"
+  /support/tickets:
+    get:
+      operationId: listTickets
+      tags: [tickets]
+      summary: List support tickets
+      responses:
+        "200":
+          description: Tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Ticket"
+    post:
+      operationId: createTicket
+      tags: [tickets]
+      summary: Create a support ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketInput"
+      responses:
+        "201":
+          description: Created ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+  /support/tickets/{ticketId}:
+    parameters:
+      - $ref: "#/components/parameters/TicketId"
+    patch:
+      operationId: updateTicket
+      tags: [tickets]
+      summary: Update a ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketUpdate"
+      responses:
+        "200":
+          description: Updated ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+  /support/tickets/{ticketId}/replies:
+    parameters:
+      - $ref: "#/components/parameters/TicketId"
+    get:
+      operationId: listTicketReplies
+      tags: [tickets]
+      summary: List ticket replies
+      responses:
+        "200":
+          description: Ticket replies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TicketReply"
+    post:
+      operationId: sendTicketReply
+      tags: [tickets]
+      summary: Send a ticket reply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketReplyInput"
+      responses:
+        "201":
+          description: Reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketReply"
+  /support/templates:
+    get:
+      operationId: listReplyTemplates
+      tags: [tickets]
+      summary: List support reply templates
+      responses:
+        "200":
+          description: Reply templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReplyTemplate"
+    post:
+      operationId: createReplyTemplate
+      tags: [tickets]
+      summary: Create a reply template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplyTemplateInput"
+      responses:
+        "201":
+          description: Reply template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplyTemplate"
+  /support/inbox/status:
+    get:
+      operationId: getInboxStatus
+      tags: [tickets]
+      summary: Get support inbox connection status
+      responses:
+        "200":
+          description: Inbox status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxStatus"
+  /chat/conversations:
+    get:
+      operationId: listConversations
+      tags: [chat]
+      summary: List team conversations
+      responses:
+        "200":
+          description: Conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Conversation"
+    post:
+      operationId: createConversation
+      tags: [chat]
+      summary: Create a one-to-one or group conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationInput"
+      responses:
+        "201":
+          description: Conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+  /chat/conversations/{conversationId}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listMessages
+      tags: [chat]
+      summary: List conversation messages
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+    post:
+      operationId: createMessage
+      tags: [chat]
+      summary: Send a message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageInput"
+      responses:
+        "201":
+          description: Message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessage"
+  /chat/messages/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/MessageId"
+    delete:
+      operationId: deleteMessage
+      tags: [chat]
+      summary: Delete your own message
+      responses:
+        "204":
+          description: Deleted
+  /notices:
+    get:
+      operationId: listNotices
+      tags: [notices]
+      summary: List notices
+      responses:
+        "200":
+          description: Notices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Notice"
+    post:
+      operationId: createNotice
+      tags: [notices]
+      summary: Create a notice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoticeInput"
+      responses:
+        "201":
+          description: Notice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notice"
+  /notices/{noticeId}:
+    parameters:
+      - $ref: "#/components/parameters/NoticeId"
+    patch:
+      operationId: updateNotice
+      tags: [notices]
+      summary: Update a notice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoticeUpdate"
+      responses:
+        "200":
+          description: Notice
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notice"
+    delete:
+      operationId: deleteNotice
+      tags: [notices]
+      summary: Delete a notice
+      responses:
+        "204":
+          description: Deleted
+  /monitoring:
+    get:
+      operationId: getMonitoring
+      tags: [monitoring]
+      summary: Get live monitoring metrics
+      responses:
+        "200":
+          description: Monitoring
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringSnapshot"
+  /team/members:
+    get:
+      operationId: listTeamMembers
+      tags: [team]
+      summary: List team members
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TeamMember"
+  /team/members/{memberId}/role:
+    parameters:
+      - $ref: "#/components/parameters/MemberId"
+    patch:
+      operationId: updateMemberRole
+      tags: [team]
+      summary: Promote a team member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdate"
+      responses:
+        "200":
+          description: Member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMember"
+  /meetings:
+    get:
+      operationId: listMeetings
+      tags: [meetings]
+      summary: List meetings
+      responses:
+        "200":
+          description: Meetings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Meeting"
+    post:
+      operationId: createMeeting
+      tags: [meetings]
+      summary: Create a meeting and return a join link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeetingInput"
+      responses:
+        "201":
+          description: Meeting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meeting"
+components:
+  parameters:
+    DatabaseId:
+      name: databaseId
+      in: path
+      required: true
+      schema: { type: integer }
+    RowId:
+      name: rowId
+      in: path
+      required: true
+      schema: { type: integer }
+    AnalysisId:
+      name: analysisId
+      in: path
+      required: true
+      schema: { type: integer }
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      schema: { type: integer }
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema: { type: integer }
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: { type: integer }
+    NoticeId:
+      name: noticeId
+      in: path
+      required: true
+      schema: { type: integer }
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema: { type: integer }
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    ActivityEvent:
+      type: object
+      required: [id, category, action, createdAt]
+      properties:
+        id: { type: integer }
+        category: { type: string }
+        action: { type: string }
+        detail: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      required: [databaseRows, databases, duplicateAnalyses, translations, openTickets, chatMessages, notices, activeUsers, uptimeSeconds, errors]
+      properties:
+        databaseRows: { type: integer }
+        databases: { type: integer }
+        duplicateAnalyses: { type: integer }
+        translations: { type: integer }
+        openTickets: { type: integer }
+        chatMessages: { type: integer }
+        notices: { type: integer }
+        activeUsers: { type: integer }
+        uptimeSeconds: { type: integer }
+        errors: { type: integer }
+    Database:
+      type: object
+      required: [id, name, columns, rowCount, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        rowCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DatabaseInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        columns:
+          type: array
+          items: { type: string }
+    DatabaseUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        columns:
+          type: array
+          items: { type: string }
+    DatabaseRow:
+      type: object
+      required: [id, databaseId, values, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        databaseId: { type: integer }
+        values:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DatabaseRowInput:
+      type: object
+      required: [values]
+      properties:
+        values:
+          type: object
+          additionalProperties: true
+    DuplicatePattern:
+      type: object
+      required: [pattern, count, duplicateCount]
+      properties:
+        pattern: { type: string }
+        count: { type: integer }
+        duplicateCount: { type: integer }
+        sampleIds:
+          type: array
+          items: { type: string }
+    DuplicateAnalysis:
+      type: object
+      required: [id, filename, idColumn, totalRows, duplicateRows, uniqueRows, patterns, createdAt]
+      properties:
+        id: { type: integer }
+        filename: { type: string }
+        idColumn: { type: string }
+        totalRows: { type: integer }
+        duplicateRows: { type: integer }
+        uniqueRows: { type: integer }
+        patterns:
+          type: array
+          items: { $ref: "#/components/schemas/DuplicatePattern" }
+        createdAt: { type: string, format: date-time }
+    DuplicateAnalysisInput:
+      type: object
+      required: [filename, idColumn, headers, rows]
+      properties:
+        filename: { type: string }
+        idColumn: { type: string }
+        headers:
+          type: array
+          items: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    TranslationInput:
+      type: object
+      required: [text, toLanguage]
+      properties:
+        text: { type: string, minLength: 1 }
+        fromLanguage: { type: string }
+        toLanguage: { type: string, minLength: 2 }
+        autoDetect: { type: boolean }
+    Translation:
+      type: object
+      required: [id, sourceText, translatedText, fromLanguage, toLanguage, provider, createdAt]
+      properties:
+        id: { type: integer }
+        sourceText: { type: string }
+        translatedText: { type: string }
+        fromLanguage: { type: string }
+        toLanguage: { type: string }
+        provider: { type: string }
+        createdAt: { type: string, format: date-time }
+    Ticket:
+      type: object
+      required: [id, sender, subject, body, status, priority, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        sender: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [open, in-progress, resolved] }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        assignedTo: { type: ["integer", "null"] }
+        assignedName: { type: ["string", "null"] }
+        source: { type: string, enum: [manual, email] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TicketInput:
+      type: object
+      required: [sender, subject, body]
+      properties:
+        sender: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+    TicketUpdate:
+      type: object
+      properties:
+        status: { type: string, enum: [open, in-progress, resolved] }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        assignedTo: { type: ["integer", "null"] }
+    TicketReply:
+      type: object
+      required: [id, ticketId, body, senderName, sentAt, deliveryStatus]
+      properties:
+        id: { type: integer }
+        ticketId: { type: integer }
+        body: { type: string }
+        senderName: { type: string }
+        sentAt: { type: string, format: date-time }
+        deliveryStatus: { type: string, enum: [sent, unavailable, failed] }
+    TicketReplyInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1 }
+        subject: { type: string, minLength: 1 }
+        html: { type: string }
+    ReplyTemplate:
+      type: object
+      required: [id, name, body, isDefault]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        body: { type: string }
+        isDefault: { type: boolean }
+    ReplyTemplateInput:
+      type: object
+      required: [name, body]
+      properties:
+        name: { type: string }
+        body: { type: string }
+    InboxStatus:
+      type: object
+      required: [connected, provider, lastCheckedAt]
+      properties:
+        connected: { type: boolean }
+        provider: { type: string }
+        lastCheckedAt: { type: string, format: date-time }
+        message: { type: string }
+    TeamMember:
+      type: object
+      required: [id, name, email, role, status, lastSeenAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [member, admin, superadmin] }
+        status: { type: string, enum: [online, away, offline] }
+        lastSeenAt: { type: string, format: date-time }
+    Conversation:
+      type: object
+      required: [id, name, kind, memberIds, updatedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [direct, group, broadcast] }
+        memberIds:
+          type: array
+          items: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    ConversationInput:
+      type: object
+      required: [name, kind, memberIds]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [direct, group, broadcast] }
+        memberIds:
+          type: array
+          items: { type: integer }
+    ChatMessage:
+      type: object
+      required: [id, conversationId, senderId, senderName, body, createdAt]
+      properties:
+        id: { type: integer }
+        conversationId: { type: integer }
+        senderId: { type: integer }
+        senderName: { type: string }
+        body: { type: string }
+        quotedMessageId: { type: ["integer", "null"] }
+        quotedBody: { type: ["string", "null"] }
+        attachmentName: { type: ["string", "null"] }
+        attachmentUrl: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+    ChatMessageInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1 }
+        quotedMessageId: { type: ["integer", "null"] }
+        attachmentName: { type: ["string", "null"] }
+        attachmentUrl: { type: ["string", "null"] }
+    Notice:
+      type: object
+      required: [id, title, body, authorName, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        body: { type: string }
+        authorName: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    NoticeInput:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string }
+        body: { type: string }
+    NoticeUpdate:
+      type: object
+      properties:
+        title: { type: string }
+        body: { type: string }
+    MonitoringSnapshot:
+      type: object
+      required: [activeUsers, moduleUsage, errors, uptimeSeconds, checkedAt]
+      properties:
+        activeUsers: { type: integer }
+        moduleUsage:
+          type: object
+          additionalProperties:
+            type: integer
+        errors: { type: integer }
+        uptimeSeconds: { type: integer }
+        checkedAt: { type: string, format: date-time }
+    RoleUpdate:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [member, admin, superadmin] }
+    Meeting:
+      type: object
+      required: [id, title, provider, joinUrl, scheduledAt, createdAt]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        provider: { type: string, enum: [internal, google-meet, zoom, teams] }
+        joinUrl: { type: string, format: uri }
+        scheduledAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    MeetingInput:
+      type: object
+      required: [title, scheduledAt]
+      properties:
+        title: { type: string }
+        scheduledAt: { type: string, format: date-time }
+        provider: { type: string, enum: [internal, google-meet, zoom, teams] }
+

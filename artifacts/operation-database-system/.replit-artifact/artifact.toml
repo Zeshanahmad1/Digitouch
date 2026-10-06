@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Operation Database System"
+description = "A production operations workspace that combines database management, duplicate detection, translation, support tickets, team collaboration, notices, monitoring, role management, meetings, and a unified live dashboard."
+version = "1.0.0"
+id = "artifacts/operation-database-system"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19263
+
+[services.development]
+run = "pnpm --filter @workspace/operation-database-system run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/operation-database-system", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/operation-database-system/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19263"
+BASE_PATH = "/"
