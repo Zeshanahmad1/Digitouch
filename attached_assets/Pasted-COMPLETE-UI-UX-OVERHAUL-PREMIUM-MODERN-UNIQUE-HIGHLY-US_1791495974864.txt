@@ -1,0 +1,695 @@
+COMPLETE UI/UX OVERHAUL — PREMIUM, MODERN, UNIQUE & HIGHLY USABLE
+
+IMPORTANT — SCOPE CONTROL
+
+First, scan and understand the entire current application UI/UX, CSS, layouts, components, pages, tables, navigation, forms, inboxes, notice board, support system, dashboards, modals, cards, spacing, typography, responsive behavior, and visual hierarchy.
+
+DO NOT change the application's core functionality.
+
+Do NOT modify:
+
+- Database logic
+- API logic
+- Backend logic
+- Authentication logic
+- Business rules
+- Existing workflows
+- Existing integrations
+- Existing data
+- Permissions/access control
+- Email functionality
+- Support functionality
+- Notice functionality
+- Any working feature's underlying behavior
+
+The primary objective is:
+
+«KEEP THE APPLICATION FUNCTIONALLY THE SAME, BUT COMPLETELY TRANSFORM ITS UI/UX INTO A PREMIUM, MODERN, BEAUTIFUL, UNIQUE AND HIGHLY ENJOYABLE PROFESSIONAL APPLICATION.»
+
+If an existing UI structure is poorly arranged, inconsistent, misaligned, difficult to understand, or visually outdated, fix the structure and layout while preserving the underlying functionality.
+
+---
+
+1. FULL APPLICATION UI/UX AUDIT FIRST
+
+Before making changes, scan the entire application.
+
+Review:
+
+- Every page
+- Every route
+- Sidebar
+- Navbar
+- Dashboard
+- Tables
+- Forms
+- Search
+- Filters
+- Buttons
+- Modals
+- Drawers
+- Cards
+- Notifications
+- Notice Board
+- Support Inbox
+- Email-related interfaces
+- Chat interfaces
+- Meeting interfaces
+- Admin interfaces
+- Empty states
+- Loading states
+- Error states
+- Success states
+- Mobile layouts
+- Desktop layouts
+- Responsive breakpoints
+- Typography
+- Icons
+- Spacing
+- Borders
+- Shadows
+- Colors
+- Alignment
+- Component consistency
+- Information hierarchy
+
+Identify and eliminate:
+
+- Inconsistent spacing
+- Misaligned components
+- Poor table structures
+- Excessive empty space
+- Crowded layouts
+- Repeated UI patterns implemented differently
+- Inconsistent buttons
+- Inconsistent typography
+- Inconsistent icons
+- Poor navigation
+- Visually confusing sections
+- Unnecessary borders
+- Random colors
+- Hardcoded visual values
+- Broken responsive layouts
+- Poor mobile experience
+- Outdated visual patterns
+
+Then redesign the UI systematically.
+
+---
+
+2. PREMIUM DESIGN DIRECTION
+
+Create a high-end enterprise SaaS experience.
+
+The application should feel:
+
+- Modern
+- Premium
+- Clean
+- Fast
+- Intelligent
+- Professional
+- Organized
+- Elegant
+- Responsive
+- Consistent
+- Visually satisfying
+- Easy to use
+- Highly engaging
+
+The design should NOT look like a generic template.
+
+Create a distinctive visual identity for this application.
+
+Avoid:
+
+- Generic dashboard templates
+- Excessive gradients
+- Excessive rounded cards
+- Excessive shadows
+- Over-decoration
+- Random colors
+- Huge headings
+- Unnecessary animations
+- Clutter
+- Dark/heavy interfaces
+- Visually noisy layouts
+
+Prioritize clarity + hierarchy + usability + beauty.
+
+---
+
+3. DESIGN SYSTEM
+
+Create and use one consistent design system throughout the entire application.
+
+Standardize:
+
+Typography
+
+Use a modern professional font hierarchy with clear:
+
+- Page titles
+- Section titles
+- Card titles
+- Table headers
+- Body text
+- Secondary text
+- Labels
+- Metadata
+- Status text
+
+Spacing
+
+Create consistent spacing rules for:
+
+- Page padding
+- Sections
+- Cards
+- Tables
+- Forms
+- Buttons
+- Modals
+- Navigation
+
+Components
+
+Create visually consistent reusable styles for:
+
+- Buttons
+- Inputs
+- Selects
+- Search bars
+- Tabs
+- Badges
+- Status indicators
+- Cards
+- Tables
+- Dropdowns
+- Tooltips
+- Modals
+- Drawers
+- Alerts
+- Notifications
+- Pagination
+- Empty states
+- Loading states
+
+Do NOT implement the same component differently on different pages unless there is a genuine UX reason.
+
+---
+
+4. NAVIGATION & APPLICATION SHELL
+
+Redesign the entire application shell.
+
+Sidebar
+
+Create a premium, clean and highly usable sidebar with:
+
+- Clear hierarchy
+- Beautiful icons
+- Active page indication
+- Logical grouping
+- Consistent spacing
+- Collapsible behavior
+- Tooltips when collapsed
+- Clear section separation
+
+The sidebar should immediately communicate:
+
+Where am I?
+
+What can I access?
+
+Where should I go next?
+
+Top Navigation
+
+Create a clean professional top bar containing appropriate existing elements such as:
+
+- Page context
+- Search
+- Notifications
+- User profile
+- Status indicators
+- Relevant actions
+
+Do not overcrowd the navbar.
+
+---
+
+5. DASHBOARD
+
+Transform the dashboard into a genuinely useful enterprise command center.
+
+Use:
+
+- Clear KPI hierarchy
+- Beautiful metric cards
+- Relevant status indicators
+- Data visualizations where existing data supports them
+- Recent activity
+- Important alerts
+- Quick actions
+- Operational summaries
+
+Every element must have a purpose.
+
+Avoid filling the dashboard with meaningless cards.
+
+The dashboard should feel like a real professional operations platform, not a template.
+
+---
+
+6. TABLE STRUCTURE — MAJOR IMPROVEMENT
+
+Pay special attention to all tables.
+
+Tables must be redesigned for:
+
+- High information density
+- Easy scanning
+- Excellent readability
+- Clear column hierarchy
+- Sticky headers where appropriate
+- Proper column widths
+- Responsive behavior
+- Sorting
+- Filtering
+- Search
+- Pagination
+- Row actions
+- Status indicators
+- Hover states
+- Empty states
+
+Long values should be handled elegantly using:
+
+- Truncation
+- Tooltips
+- Expandable content
+- Proper wrapping where appropriate
+
+Do NOT allow tables to become visually broken because of long content.
+
+Create a consistent enterprise table system and use it throughout the application.
+
+---
+
+7. LIVE NOTICE BOARD — REDESIGN COMPLETELY
+
+Redesign the Live Notice Board as a premium real-time communication center.
+
+It should visually communicate:
+
+- New notices
+- Important notices
+- Notice priority
+- Date/time
+- Author
+- Read/unread state
+- Recent activity
+
+Use a highly polished feed/timeline structure where appropriate.
+
+Make new notices visually noticeable without becoming distracting.
+
+Unread/new content should have a clear but elegant visual indicator.
+
+The Notice Board should feel alive, organized and easy to scan.
+
+---
+
+8. SUPPORT INBOX — EMAIL CLIENT STYLE
+
+This is extremely important.
+
+Redesign the Support Inbox with a professional structure inspired by modern email applications.
+
+Think:
+
+Left panel
+
+- Inbox
+- Important
+- Open
+- Pending
+- Resolved
+- Other existing relevant categories
+
+Center panel
+
+- Conversation/ticket list
+- Sender/customer name
+- Subject
+- Preview
+- Timestamp
+- Priority
+- Status
+- Unread indicator
+
+Right/main reading area
+
+- Full conversation
+- Sender information
+- Message history
+- Attachments if already supported
+- Reply area
+- Existing support actions
+- Status controls
+
+The experience should feel natural and familiar like a premium email client.
+
+---
+
+9. SENDING & RECEIVING EMAIL EXPERIENCE
+
+Where the existing application already supports email sending/receiving, redesign its interface into a polished email-client-style experience.
+
+Create clear visual separation between:
+
+Incoming
+
+- Sender
+- Subject
+- Timestamp
+- Message
+- Attachments
+- Conversation history
+
+Outgoing
+
+- Recipient
+- Subject
+- Timestamp
+- Message
+- Delivery/status information where already available
+
+Composer
+
+Create a beautiful professional compose/reply interface with:
+
+- Recipient
+- Subject
+- Message editor
+- Attachments if already supported
+- Send action
+- Existing available email controls
+
+Make the conversation flow easy to understand.
+
+Incoming and outgoing messages should be visually distinguishable while remaining part of one coherent conversation.
+
+Do not change the actual email/backend functionality. Redesign only the presentation and interaction layer.
+
+---
+
+10. SUPPORT CONVERSATION STRUCTURE
+
+If a support ticket contains multiple messages, display them as a clean chronological conversation.
+
+Show:
+
+- Sender
+- Avatar/initial
+- Timestamp
+- Message
+- Attachments
+- Status
+- Internal/external distinction if already supported
+
+Make the conversation easy to follow from first message to latest response.
+
+The newest message should naturally receive visual focus.
+
+---
+
+11. FORMS & DATA ENTRY
+
+Redesign every existing form.
+
+Improve:
+
+- Field grouping
+- Labels
+- Helper text
+- Validation display
+- Required indicators
+- Input spacing
+- Button placement
+- Error messages
+- Success feedback
+
+Large forms should be divided into logical sections.
+
+Avoid presenting everything as one giant block.
+
+---
+
+12. MODALS, DRAWERS & DETAIL VIEWS
+
+Redesign existing modals and drawers to feel like part of the same product.
+
+They should have:
+
+- Clear title
+- Context
+- Logical content hierarchy
+- Appropriate width
+- Comfortable spacing
+- Clear primary action
+- Secondary action
+- Proper close behavior
+
+Avoid unnecessarily huge or tiny dialogs.
+
+---
+
+13. MICRO-INTERACTIONS
+
+Add tasteful micro-interactions that improve usability.
+
+Examples:
+
+- Smooth hover states
+- Button feedback
+- Row highlighting
+- Subtle transitions
+- Loading indicators
+- Success feedback
+- Error feedback
+- Unread indicators
+- Active navigation states
+- Smooth opening/closing of panels
+
+Animations must be:
+
+Fast + subtle + purposeful.
+
+Do NOT add animations just for decoration.
+
+---
+
+14. LOADING / EMPTY / ERROR STATES
+
+Every major page and component should have polished:
+
+Loading state
+
+Skeleton loaders or appropriate progress indicators.
+
+Empty state
+
+Explain what is empty and what the user can do next.
+
+Error state
+
+Clearly explain the problem without exposing technical errors unnecessarily.
+
+Success state
+
+Provide immediate, elegant confirmation.
+
+Never leave blank white areas with no explanation.
+
+---
+
+15. RESPONSIVE DESIGN
+
+Make the entire application genuinely responsive.
+
+Desktop
+
+Use available screen space intelligently.
+
+Tablet
+
+Adapt tables, panels and navigation appropriately.
+
+Mobile
+
+Transform complex layouts intelligently.
+
+For example:
+
+- Sidebar → mobile navigation
+- Multi-column inbox → stacked/optimized view
+- Wide tables → horizontal scrolling or appropriate responsive transformation
+- Large forms → single-column layout
+- Detail panels → full-screen/mobile-friendly views
+
+Do not simply shrink desktop UI.
+
+Design the mobile experience intentionally.
+
+---
+
+16. CONSISTENCY & VISUAL LANGUAGE
+
+Everything should look like it belongs to one product.
+
+Ensure consistency in:
+
+- Colors
+- Typography
+- Spacing
+- Border radius
+- Shadows
+- Icons
+- Buttons
+- Status badges
+- Tables
+- Forms
+- Cards
+- Navigation
+- Modals
+- Notifications
+- Empty states
+
+If two pages perform similar tasks but currently look different, standardize them.
+
+---
+
+17. REMOVE HARD-CODED UI/CSS
+
+Do not introduce new hardcoded visual values throughout individual components.
+
+Where appropriate, create reusable design tokens / CSS variables / theme values for:
+
+- Colors
+- Typography
+- Spacing
+- Radius
+- Shadows
+- Borders
+- Transitions
+- Component states
+
+Use the design system consistently.
+
+The application should be easy to maintain and visually consistent.
+
+---
+
+18. PERFORMANCE & UI RELIABILITY
+
+The redesigned interface must remain:
+
+- Fast
+- Responsive
+- Stable
+- Lightweight
+
+Do not introduce unnecessary heavy libraries or effects.
+
+Avoid UI flickering.
+
+Avoid layout shifting.
+
+Avoid unnecessary re-renders.
+
+Avoid slow animations.
+
+Interactions should feel immediate.
+
+The user should feel that the application is fast and reliable.
+
+---
+
+19. DO NOT BREAK EXISTING FUNCTIONALITY
+
+This is critical.
+
+After the UI redesign, verify that existing functionality still works.
+
+Do NOT remove or alter:
+
+- Existing buttons' underlying actions
+- Existing forms' behavior
+- Existing API calls
+- Existing database operations
+- Existing authentication
+- Existing email sending/receiving
+- Existing support workflows
+- Existing notice functionality
+- Existing permissions
+- Existing navigation functionality
+
+If a UI component needs restructuring, preserve its existing functionality.
+
+---
+
+20. FINAL QUALITY STANDARD
+
+Do not stop after changing colors or adding rounded cards.
+
+Perform a complete visual and UX transformation.
+
+The final application should feel like a professionally designed, modern enterprise SaaS product that users genuinely enjoy working in.
+
+A user should be able to open the application and immediately feel:
+
+«"This looks premium, organized, modern, fast and professionally engineered."»
+
+The interface should be visually impressive without becoming complicated.
+
+Final checklist
+
+Before completing the redesign:
+
+- Scan every page
+- Scan every component
+- Scan every table
+- Scan every form
+- Scan Support Inbox
+- Scan Notice Board
+- Scan email/conversation interfaces
+- Scan navigation
+- Scan responsive layouts
+- Remove visual inconsistencies
+- Fix alignment issues
+- Fix spacing issues
+- Standardize components
+- Improve information hierarchy
+- Remove unnecessary clutter
+- Ensure no new hardcoded UI/CSS patterns
+- Verify desktop layout
+- Verify tablet layout
+- Verify mobile layout
+- Verify loading/empty/error states
+- Verify existing functionality remains intact
+
+MOST IMPORTANT
+
+This task is a UI/UX overhaul only.
+
+Do not redesign the application's business logic or backend.
+
+Do not change the application's data.
+
+Do not replace working functionality.
+
+Keep the engine the same. Transform the entire experience.
+
+Make the application beautiful, unique, premium, consistent, modern, responsive, fast and genuinely enjoyable to use.
