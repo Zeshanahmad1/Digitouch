@@ -118,7 +118,11 @@ router.patch("/org/users/:id", async (req, res) => {
   if (b.skills !== undefined && Array.isArray(b.skills)) next.skills = [...new Set(b.skills.map(clean).filter(Boolean))].slice(0, 40);
 
   if (!changes.length && b.skills === undefined) { res.json({ changed: 0 }); return; }
-  await saveRow("team-member", target.id, next);
+  const saved = await saveRow("team-member", target.id, next);
+  if (!saved) {
+    res.status(409).json({ error: "This account changed or was removed before the update could be saved. Refresh the roster and try again." });
+    return;
+  }
 
   const who = clean(actor.payload.name) || "Admin";
   const whom = clean(target.payload.name) || clean(target.payload.email);

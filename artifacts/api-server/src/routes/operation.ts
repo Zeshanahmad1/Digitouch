@@ -66,7 +66,7 @@ import { buildChatLink, chatButtonHtml, chatButtonText } from "../lib/support-ch
 import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
 import { decideAccess } from "../lib/access-control";
-import { BLOCKED_STATUSES } from "../lib/roles";
+import { BLOCKED_STATUSES, resolveAssignedNocLevel } from "../lib/roles";
 import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
 const router: IRouter = Router();
 const startedAt = Date.now();
@@ -95,7 +95,18 @@ router.use(async (req, res, next) => {
       auth.userId,
     );
   } catch (err) {
-    res.status(500).json({ error: "Failed to resolve account" });
+    const reason = err instanceof Error ? err.message : "";
+    const safeIdentityErrors = new Set([
+      "Unable to verify this sign-in with Clerk. Account role was not changed.",
+      "A verified email is required to create a team-member profile safely.",
+      "Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.",
+      "The existing account has no stored role. Ask the Cloud Administrator to repair the roster identity.",
+    ]);
+    if (safeIdentityErrors.has(reason)) {
+      res.status(409).json({ error: reason, accountResolutionRequired: true });
+    } else {
+      res.status(500).json({ error: "Failed to resolve account" });
+    }
     return;
   }
   // Cloud Administrator controls: maintenance mode + per-page on/off, lock and
@@ -166,7 +177,7 @@ function memberView(record: Stored): Payload {
     email: record.payload.email ?? "",
     role: (record.payload.role as Role | undefined) ?? "member",
     status: record.payload.status ?? "active",
-    nocLevel: record.payload.nocLevel ?? null,
+    nocLevel: resolveAssignedNocLevel(record.payload.nocLevel, record.payload.levelKey),
     designation: record.payload.designation ?? "",
     teamIds: Array.isArray(record.payload.teamIds) ? record.payload.teamIds : [],
     availability: record.payload.availability ?? "available",
@@ -415,56 +426,173 @@ function resolveBootstrapRole(email: string, isFirstMemberEver: boolean): Role {
  * never by anything the client sends — this replaces the old
  * client-controlled "x-role" header, which anyone could spoof.
  */
+function storedRoleRank(role: unknown): number {
+  const rank: Record<string, number> = {
+    member: 0,
+    read_only_member: 0,
+    admin: 1,
+    super_admin: 2,
+    superadmin: 3,
+  };
+  return rank[String(role ?? "member")] ?? 0;
+}
+
 async function currentMember(userId: string): Promise<Stored> {
   const all = await records("team-member");
-  const existing = all.find((item) => item.payload.clerkUserId === userId);
+  const byClerkId = all.find((item) => item.payload.clerkUserId === userId);
 
   let name = "New operator";
   let email = "";
+  let verifiedEmail = "";
+  let verifiedEmails: string[] = [];
+  let identityLookupSucceeded = false;
   try {
     const user = await clerkClient.users.getUser(userId);
-    const primaryEmail = user.emailAddresses.find(
+    identityLookupSucceeded = true;
+    const primary = user.emailAddresses.find(
       (address) => address.id === user.primaryEmailAddressId,
-    )?.emailAddress;
-    email = primaryEmail ?? user.emailAddresses[0]?.emailAddress ?? "";
+    );
+    const verifiedAddresses = user.emailAddresses.filter(
+      (address) => address.verification?.status === "verified",
+    );
+    const verifiedPrimary = verifiedAddresses.find(
+      (address) => address.id === user.primaryEmailAddressId,
+    );
+    verifiedEmails = [...new Set(
+      verifiedAddresses.map((address) => String(address.emailAddress ?? "").trim()).filter(Boolean),
+    )];
+    verifiedEmail = String(verifiedPrimary?.emailAddress ?? verifiedEmails[0] ?? "").trim();
+    email = String(primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? verifiedEmail).trim();
     name =
       [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
       email ||
       "New operator";
   } catch {
-    // Clerk lookup failed (e.g. offline dev environment) — fall back to placeholders.
+    // An already-linked identity may continue using its stored role during a
+    // temporary Clerk lookup outage. Never provision or link a new account
+    // from an unverified identity.
+    if (!byClerkId) {
+      throw new Error("Unable to verify this sign-in with Clerk. Account role was not changed.");
+    }
+    name = String(byClerkId.payload.name ?? "New operator");
+    email = String(byClerkId.payload.email ?? "");
   }
 
-  const ownerEmail = process.env.SUPERADMIN_EMAIL?.trim().toLowerCase();
-  const isOwnerEmail =
-    Boolean(ownerEmail) && email.trim().toLowerCase() === ownerEmail;
+  const normalizeEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const ownerEmail = normalizeEmail(process.env.SUPERADMIN_EMAIL);
+  const verifiedEmailKeys = new Set(verifiedEmails.map(normalizeEmail).filter(Boolean));
+  const isOwnerEmail = Boolean(
+    identityLookupSucceeded && ownerEmail && verifiedEmailKeys.has(ownerEmail),
+  );
+  const emailMatches = identityLookupSucceeded && verifiedEmailKeys.size
+    ? all.filter((item) => verifiedEmailKeys.has(normalizeEmail(item.payload.email)))
+    : [];
+
+  // Resolve by exact Clerk identity first, then a unique verified-email match.
+  // When an earlier release has already created a second default-member row
+  // for the same signed-in identity, keep the exact-ID row as the live record
+  // but reconcile its role/profile from the existing verified-email record
+  // once. This avoids both silent downgrade and repeated re-promotion after an
+  // intentional later role change. Duplicate source rows are not deleted.
+  let existing = byClerkId;
+  if (!existing && emailMatches.length === 1) existing = emailMatches[0];
+  else if (!existing && emailMatches.length > 1 && isOwnerEmail) {
+    existing = [...emailMatches].sort((a, b) => storedRoleRank(b.payload.role) - storedRoleRank(a.payload.role))[0];
+  } else if (!existing && emailMatches.length > 1) {
+    throw new Error("Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.");
+  }
 
   if (existing) {
-    // Self-heal: if SUPERADMIN_EMAIL identifies this account, make sure it
-    // is (and stays) superadmin even if it was created before the env var
-    // was set, or if its role was ever accidentally changed.
-    const nextRole = isOwnerEmail
-      ? "superadmin"
-      : ((existing.payload.role as Role | undefined) ?? "member");
+    const previousClerkId = String(existing.payload.clerkUserId ?? "").trim();
+    const emailKey = normalizeEmail(verifiedEmail);
+    const priorResolvedEmail = normalizeEmail(existing.payload.verifiedEmailRoleResolvedFor);
+    const roleProfile = emailMatches.length
+      ? [...emailMatches].sort((a, b) => storedRoleRank(b.payload.role) - storedRoleRank(a.payload.role))[0]
+      : undefined;
+    const hasConflictingDuplicateRole = Boolean(
+      identityLookupSucceeded && verifiedEmails.length && priorResolvedEmail !== emailKey &&
+      emailMatches.some((item) => item.id !== existing.id && String(item.payload.role ?? "member") !== String(existing!.payload.role ?? "member")),
+    );
+    if (hasConflictingDuplicateRole && !isOwnerEmail) {
+      // Never guess between conflicting role records. In particular, do not
+      // silently downgrade an administrator to a default member or silently
+      // elevate a member from another duplicate row. The configured owner is
+      // handled explicitly by SUPERADMIN_EMAIL below.
+      throw new Error("Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.");
+    }
+    const shouldReconcileDuplicateProfile = Boolean(
+      identityLookupSucceeded && verifiedEmails.length && roleProfile &&
+      roleProfile.id !== existing.id && priorResolvedEmail !== emailKey &&
+      (!hasConflictingDuplicateRole || isOwnerEmail),
+    );
+    const merged = { ...existing.payload } as Record<string, unknown>;
+    if (shouldReconcileDuplicateProfile && roleProfile) {
+      if (storedRoleRank(roleProfile.payload.role) > storedRoleRank(merged.role)) {
+        merged.role = roleProfile.payload.role;
+      }
+      // Retain the live row's non-empty values; fill only gaps from the
+      // existing verified-email roster record so NOC navigation/assignment
+      // metadata is not lost if a default duplicate was created earlier.
+      const fillMissing = [
+        "nocLevel", "levelKey", "designationId", "designation", "teamIds",
+        "skills", "managerId", "shiftStart", "shiftEnd", "availability",
+      ];
+      for (const field of fillMissing) {
+        const currentValue = merged[field];
+        const isEmpty = currentValue === undefined || currentValue === null || currentValue === "" || (Array.isArray(currentValue) && currentValue.length === 0);
+        if (isEmpty && roleProfile.payload[field] !== undefined && roleProfile.payload[field] !== null && roleProfile.payload[field] !== "") {
+          merged[field] = roleProfile.payload[field];
+        }
+      }
+      merged.verifiedEmailRoleResolvedFor = emailKey;
+    }
+    // Existing identities must retain their recorded authority. If the stored
+    // role is absent, fail account resolution instead of silently downgrading
+    // the identity to the generic member/NOC role. New profiles get an explicit
+    // bootstrap role in the creation branch below.
+    if (!isOwnerEmail && (typeof merged.role !== "string" || !merged.role.trim())) {
+      throw new Error("The existing account has no stored role. Ask the Cloud Administrator to repair the roster identity.");
+    }
+    const nextRole = isOwnerEmail ? "superadmin" : (merged.role as Role);
     const refreshed = await update("team-member", existing.id, {
-      ...existing.payload,
-      name: existing.payload.name || name,
-      email: existing.payload.email || email,
+      ...merged,
+      clerkUserId: userId,
+      name: merged.name || name,
+      email: (normalizeEmail(merged.email) && verifiedEmailKeys.has(normalizeEmail(merged.email)))
+        ? merged.email
+        : (verifiedEmail || email || merged.email),
       role: nextRole,
-      // A suspended / disabled account stays that way (it used to be reset to
-      // "active" on every request). Only the owner account is always restored.
-      status: isOwnerEmail ? "active" : existing.payload.status ?? "active",
+      // Keep suspended/disabled state intact, except the configured Cloud
+      // Administrator account, which retains the existing owner recovery rule.
+      status: isOwnerEmail ? "active" : merged.status ?? "active",
       lastSeenAt: new Date().toISOString(),
     });
+    if (previousClerkId && previousClerkId !== userId && identityLookupSucceeded && verifiedEmail) {
+      await activity(
+        "Verified sign-in identity relinked",
+        "auth",
+        `Existing team-member profile ${existing.id} was linked by verified email.`,
+      ).catch(() => undefined);
+    }
+    if (shouldReconcileDuplicateProfile && roleProfile) {
+      await activity(
+        "Verified-email role/profile reconciled",
+        "auth",
+        `Signed-in team-member profile ${existing.id} was reconciled with verified-email profile ${roleProfile.id}; no rows were deleted.`,
+      ).catch(() => undefined);
+    }
     return refreshed ?? existing;
   }
 
+  if (!identityLookupSucceeded || !verifiedEmail) {
+    throw new Error("A verified email is required to create a team-member profile safely.");
+  }
   const isFirstMemberEver = all.length === 0;
   return create("team-member", {
     clerkUserId: userId,
     name,
-    email,
-    role: resolveBootstrapRole(email, isFirstMemberEver),
+    email: verifiedEmail,
+    role: resolveBootstrapRole(verifiedEmail, isFirstMemberEver),
     status: "active",
     lastSeenAt: new Date().toISOString(),
   });
@@ -484,6 +612,27 @@ function requireAdmin(
     return false;
   }
   return true;
+}
+
+/** Database Manager and Duplicate Engine are available to management and to
+ * regular members (NOC Agents). Read-only accounts are denied.
+ * This mirrors the existing NocToolsOnly front-end route gate without granting
+ * broader administrator access to the rest of the API.
+ */
+function requireNocToolsAccess(
+  req: Request,
+  res: Parameters<IRouter["get"]>[1] extends never ? never : any,
+): boolean {
+  const role = memberRole(req);
+  if (role === "read_only_member") {
+    res.status(403).json({ error: "Read-only accounts cannot access data-management tools." });
+    return false;
+  }
+  if (["admin", "super_admin", "superadmin"].includes(role)) return true;
+  // Every regular member (NOC Agent / team member) may use these two tools.
+  if (role === "member") return true;
+  res.status(403).json({ error: "NOC-level or administrator access required." });
+  return false;
 }
 
 /**
@@ -642,7 +791,7 @@ router.get("/activity", async (_req, res): Promise<void> => {
 });
 
 router.get("/databases", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const [items, rows] = await Promise.all([
     records("database"),
     records("database-row"),
@@ -657,7 +806,7 @@ router.get("/databases", async (req, res): Promise<void> => {
 });
 
 router.post("/databases", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const parsed = CreateDatabaseBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -676,7 +825,7 @@ router.post("/databases", async (req, res): Promise<void> => {
 });
 
 router.get("/databases/:databaseId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const parsed = GetDatabaseParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -698,7 +847,7 @@ router.get("/databases/:databaseId", async (req, res): Promise<void> => {
 });
 
 router.patch("/databases/:databaseId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const params = UpdateDatabaseParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -729,7 +878,7 @@ router.patch("/databases/:databaseId", async (req, res): Promise<void> => {
 });
 
 router.delete("/databases/:databaseId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const parsed = DeleteDatabaseParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -749,7 +898,7 @@ router.delete("/databases/:databaseId", async (req, res): Promise<void> => {
 });
 
 router.get("/databases/:databaseId/rows", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const parsed = ListDatabaseRowsParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -770,7 +919,7 @@ router.get("/databases/:databaseId/rows", async (req, res): Promise<void> => {
 });
 
 router.post("/databases/:databaseId/rows", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const params = { databaseId: asId(req.params.databaseId) };
   const parsedParams = ListDatabaseRowsParams.safeParse(params);
   const body = CreateDatabaseRowBody.safeParse(req.body);
@@ -793,7 +942,7 @@ router.post("/databases/:databaseId/rows", async (req, res): Promise<void> => {
 router.patch(
   "/databases/:databaseId/rows/:rowId",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
+    if (!requireNocToolsAccess(req, res)) return;
     const params = CreateDatabaseRowBody.safeParse(req.body);
     const rowId = Number(req.params.rowId);
     if (!params.success || Number.isNaN(rowId)) {
@@ -825,7 +974,7 @@ router.patch(
 router.delete(
   "/databases/:databaseId/rows/:rowId",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
+    if (!requireNocToolsAccess(req, res)) return;
     const databaseId = Number(req.params.databaseId);
     const rowId = Number(req.params.rowId);
     if (Number.isNaN(databaseId) || Number.isNaN(rowId)) {
@@ -839,13 +988,13 @@ router.delete(
 );
 
 router.get("/duplicate-analyses", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const items = await records("duplicate-analysis");
   res.json(items.map((item) => withDates(item)));
 });
 
 router.post("/duplicate-analyses", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireNocToolsAccess(req, res)) return;
   const parsed = CreateDuplicateAnalysisBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -893,6 +1042,7 @@ router.post("/duplicate-analyses", async (req, res): Promise<void> => {
 router.get(
   "/duplicate-analyses/:analysisId",
   async (req, res): Promise<void> => {
+    if (!requireNocToolsAccess(req, res)) return;
     const parsed = GetDuplicateAnalysisParams.safeParse({
       analysisId: asId(req.params.analysisId),
     });
@@ -3086,6 +3236,9 @@ router.patch(
       "team",
       `${current.payload.name ?? "Member"} → ${requestedRole}`,
     );
+    // Role and permission changes must reach open sessions immediately, even
+    // when this compatibility endpoint is used instead of /org/users/:id.
+    publish({ type: "member-changed", memberId: current.id });
     res.json(withDates(item));
   },
 );

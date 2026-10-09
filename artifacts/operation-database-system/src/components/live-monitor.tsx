@@ -628,7 +628,7 @@ export default function LiveMonitor() {
             </div>
           ) : (
             <p className="p-4 text-xs text-muted-foreground">
-              No active team members.
+              No active NOC agents.
             </p>
           )}
         </Card>

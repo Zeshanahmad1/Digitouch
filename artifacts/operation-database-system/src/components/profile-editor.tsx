@@ -85,7 +85,9 @@ export function ProfileEditor() {
   };
 
   if (profile.isLoading || !form) return <p className="text-sm text-muted-foreground"><Loader2 className="mr-2 inline animate-spin" size={14} />Loading profile…</p>;
-  const set = (k: string) => (e: any) => setForm((f: any) => ({ ...f, [k]: e.target.value }));
+  const set = (k: string) => (e: any) => { setMsg(null); setForm((f: any) => ({ ...f, [k]: e.target.value })); };
+  const EDITABLE = ["name", "phone", "jobTitle", "department", "location", "bio"];
+  const dirty = Boolean(profile.data) && EDITABLE.some((k) => String(form[k] ?? "") !== String(profile.data[k] ?? ""));
 
   return (
     <div className="pf-editor">
@@ -116,11 +118,12 @@ export function ProfileEditor() {
         ))}
         <label>Role<input className="tk-input" value={roleLabel(form.role)} readOnly disabled /></label>
       </div>
-      <label className="pf-block">About<textarea className="tk-input" rows={3} maxLength={600} value={form.bio ?? ""} onChange={set("bio")} placeholder="A short note about you" /></label>
+      <label className="pf-block">About<textarea className="tk-input" rows={3} maxLength={600} value={form.bio ?? ""} onChange={set("bio")} placeholder="A short note about you" /><small className="tk-muted" style={{ display: "block", textAlign: "right" }}>{String(form.bio ?? "").length}/600</small></label>
 
+      {dirty && !msg && <p className="tk-muted" role="status">You have unsaved changes.</p>}
       {msg && <p className={msg.ok ? "pf-ok" : "tk-error"} role="status">{msg.text}</p>}
       <div className="tk-actions">
-        <button type="button" className="tk-btn tk-btn-primary" disabled={busy === "save"} onClick={() => void save()}>
+        <button type="button" className="tk-btn tk-btn-primary" disabled={busy === "save" || !dirty} onClick={() => void save()}>
           {busy === "save" ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save profile
         </button>
       </div>

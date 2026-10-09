@@ -28,7 +28,7 @@ export function roleLabel(role: MemberRole): string {
   if (role === "super_admin") return "Super Admin";
   if (role === "admin") return "Admin";
   if (role === "read_only_member") return "Read-only Member";
-  return "Team member";
+  return "NOC Agent";
 }
 
 /**
@@ -65,16 +65,22 @@ export function useCurrentMemberState() {
   });
   const fallback = fallbackMember(user);
   const record = current.data as
-    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null }
+    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null; levelKey?: string | null }
     | undefined;
   if (!record) {
+    // Never assign a client-side default role while the authoritative API
+    // profile is loading or unavailable. A fallback "member" here made
+    // privileged users temporarily appear as NOC Agents and hid their menus.
     return {
-      member: fallback,
+      member: undefined,
       isLoading: Boolean(user) && current.isLoading,
       isError: current.isError,
     };
-  };
+  }
   const role = record.role ?? "member";
+  const assignedNocLevel = [record.nocLevel, record.levelKey]
+    .map((value) => String(value ?? "").trim())
+    .find(Boolean) || null;
   const name = record.name || fallback?.name || "You";
   const email = record.email ?? fallback?.email ?? "";
   return {
@@ -85,7 +91,7 @@ export function useCurrentMemberState() {
       role,
       isAdmin: role === "admin" || role === "super_admin" || role === "superadmin",
       status: record.status ?? "active",
-      nocLevel: record.nocLevel ?? null,
+      nocLevel: assignedNocLevel,
       initials: initialsFor(name, email),
       roleLabel: roleLabel(role),
     },

@@ -43,6 +43,7 @@ import {
   Headphones,
   ClipboardList,
   Copy,
+  Volume2,
   ChevronDown,
   Database as DatabaseIcon,
   Download,
@@ -656,7 +657,22 @@ function ticketRefs(t: any) {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIndex, setPaletteIndex] = useState(0);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteQuery("");
+        setPaletteIndex(0);
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const wasMobileMenuOpen = useRef(false);
@@ -676,7 +692,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   });
   const alerts = useLiveAlerts();
   useGlobalAutoRefresh();
-  const me = useCurrentMember();
+  const { member: me, isError: memberResolutionError } = useCurrentMemberState();
   // The server deduplicates by Clerk session ID, so StrictMode, remounts, and
   // multiple API requests cannot create repeated sign-in audit entries.
   useEffect(() => {
@@ -686,7 +702,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const access = useAccessState();
   const noc = useNocMeta();
   const isCloudAdmin = me?.role === "superadmin";
-  const navGroups = useMemo(() => buildNavGroups(me?.role ?? "member"), [me?.role]);
+  // Render role-specific navigation only after the authoritative member
+  // profile is available. Do not infer "member" while a privileged profile
+  // is still resolving.
+  const navGroups = useMemo(() => me ? buildNavGroups(me.role) : [], [me?.role]);
   const [openNavGroup, setOpenNavGroup] = useState("");
   const pageFlags = access.flagsFor(location);
   // The Cloud Administrator is never restricted; everyone else follows the panel's settings.
@@ -696,6 +715,23 @@ function Shell({ children }: { children: React.ReactNode }) {
   const maintenanceOn = Boolean(access.state?.maintenance.enabled);
   const active =
     nav.find((item) => item.href === location)?.label ?? "Workspace";
+  // Same visibility rules as the sidebar, so the quick-jump list can never reveal a page the user cannot open.
+  const quickItems = nav.filter(
+    (item) =>
+      navGroups.some((group) => group.items.includes(item.href)) &&
+      (!item.nocOnly || me?.isAdmin || Boolean(noc.data)) &&
+      (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
+      (!item.cloudOnly || isCloudAdmin) &&
+      (!item.adminOnly || me?.isAdmin) &&
+      (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member") &&
+      (isCloudAdmin || !access.isDisabled(item.href)) &&
+      item.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+  );
+  const goQuick = (href: string) => {
+    setPaletteOpen(false);
+    setMobileOpen(false);
+    setLocation(href);
+  };
 
   useEffect(() => {
     const current = navGroups.find((group) => group.items.includes(location));
@@ -805,7 +841,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="sb-brand-copy">
             <strong>Digi-Touch Operations</strong>
-            <span>{me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : me?.nocLevel ? "NOC Team Workspace" : "Team Member Workspace"}</span>
+            <span>{me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
           </div>
         </div>
         <Link
@@ -831,7 +867,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
-                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || Boolean(me?.nocLevel)) &&
+                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member") &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
             if (!items.length) return null;
@@ -971,9 +1007,60 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <NoticeMarquee />
+        {paletteOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick navigation"
+            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 p-4 pt-[15vh]"
+            onMouseDown={(event) => { if (event.target === event.currentTarget) setPaletteOpen(false); }}
+          >
+            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+              <input
+                autoFocus
+                aria-label="Jump to a page"
+                value={paletteQuery}
+                onChange={(event) => { setPaletteQuery(event.target.value); setPaletteIndex(0); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setPaletteOpen(false);
+                  else if (event.key === "ArrowDown") { event.preventDefault(); setPaletteIndex((i) => Math.min(i + 1, Math.max(quickItems.length - 1, 0))); }
+                  else if (event.key === "ArrowUp") { event.preventDefault(); setPaletteIndex((i) => Math.max(i - 1, 0)); }
+                  else if (event.key === "Enter" && quickItems[paletteIndex]) { event.preventDefault(); goQuick(quickItems[paletteIndex].href); }
+                }}
+                placeholder="Jump to a page…  (Esc to close)"
+                className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none"
+              />
+              <ul className="max-h-72 overflow-auto p-1" role="listbox">
+                {quickItems.length === 0 && <li className="px-3 py-4 text-center text-xs text-muted-foreground">No matching pages.</li>}
+                {quickItems.map((item, index) => (
+                  <li key={item.href} role="option" aria-selected={index === paletteIndex}>
+                    <button
+                      type="button"
+                      onClick={() => goQuick(item.href)}
+                      onMouseEnter={() => setPaletteIndex(index)}
+                      className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-xs font-bold ${index === paletteIndex ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                    >
+                      <item.icon size={14} aria-hidden="true" />
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
         <SupportChatAlerts />
         <main className="sb-main">
           <div className="sb-content">
+            {user && memberResolutionError && (
+              <div className="page-lock-banner" role="alert">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <div>
+                  <strong>Account role could not be verified</strong>
+                  <span>Role-specific navigation is hidden until the account is resolved. Reload or sign in again; if this continues, ask the Cloud Administrator to review the roster identity.</span>
+                </div>
+              </div>
+            )}
             {isCloudAdmin && maintenanceOn && (
               <div className="page-lock-banner" role="status">
                 <Wrench size={15} aria-hidden="true" />
@@ -2026,9 +2113,27 @@ function Translator() {
     translatedText: string;
     provider: string;
   } | null>(null);
-  const [history, setHistory] = useState<Array<{ source: string; translatedText: string; from: string; to: string }>>([]);
+  const HISTORY_KEY = "ops-translator-history-v1";
+  const [history, setHistory] = useState<Array<{ source: string; translatedText: string; from: string; to: string }>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(saved) ? saved.slice(0, 8) : [];
+    } catch { return []; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 8))); } catch { /* storage unavailable */ }
+  }, [history]);
   const [copyState, setCopyState] = useState("");
   const translate = useTranslateText();
+  const speak = (text: string, lang: string) => {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang;
+      window.speechSynthesis.speak(utterance);
+    } catch { /* speech unavailable */ }
+  };
   const run = () =>
     translate.mutate(
       {
@@ -2046,6 +2151,8 @@ function Translator() {
         } },
     );
   const swap = () => {
+    // Move the translation into the source box so the swap is a real "translate back".
+    if (result?.translatedText) setSource(result.translatedText);
     if (from === "auto") {
       setFrom(to);
       setTo("en");
@@ -2055,6 +2162,7 @@ function Translator() {
       setTo(next);
     }
     setResult(null);
+    setCopyState("");
   };
   return (
     <>
@@ -2107,7 +2215,7 @@ function Translator() {
             </select>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-[.16em] text-muted-foreground">
-            {from === "auto" ? "Auto-detect" : languageName(from)} â†’{" "}
+            {from === "auto" ? "Auto-detect" : languageName(from)} →{" "}
             {languageName(to)}
           </span>
         </div>
@@ -2125,7 +2233,13 @@ function Translator() {
               aria-label="Text to translate"
               value={source}
               onChange={(event) => setSource(event.target.value)}
-              placeholder="Paste text to translate…"
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && source.trim() && !translate.isPending) {
+                  event.preventDefault();
+                  run();
+                }
+              }}
+              placeholder="Paste text to translate…  (Ctrl/⌘ + Enter to translate)"
               className="min-h-[250px] w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground/55"
             />
             <div className="mt-3 flex flex-wrap justify-between gap-2">
@@ -2146,6 +2260,9 @@ function Translator() {
               {result && (
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[10px] text-primary">{result.provider}</span>
+                  <Button variant="quiet" onClick={() => speak(result.translatedText, to)} aria-label="Listen to the translation">
+                    <Volume2 size={12} /> Listen
+                  </Button>
                   <Button variant="quiet" onClick={() => { if (navigator.clipboard?.writeText) { void navigator.clipboard.writeText(result.translatedText).then(() => setCopyState("Copied"), () => setCopyState("Copy unavailable")); } else { setCopyState("Copy unavailable"); } }}>
                     <Copy size={12} /> {copyState || "Copy"}
                   </Button>
@@ -2174,7 +2291,7 @@ function Translator() {
         {history.length > 0 && (
           <div className="border-t border-border p-4">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-extrabold">Recent translations (this session)</h3>
+              <h3 className="text-xs font-extrabold">Recent translations (saved on this device)</h3>
               <Button variant="quiet" onClick={() => setHistory([])}>Clear history</Button>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -4094,6 +4211,19 @@ function Chat() {
     (!pinnedOnly || Boolean(message.pinnedAt))
   );
   const [body, setBody] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  // Unsent text is kept per conversation on this device, so switching chats never loses a draft.
+  useEffect(() => {
+    if (!active?.id) return;
+    try { setBody(localStorage.getItem(`ops-chat-draft-${active.id}`) ?? ""); } catch { /* storage unavailable */ }
+  }, [active?.id]);
+  useEffect(() => {
+    if (!active?.id) return;
+    try {
+      if (body) localStorage.setItem(`ops-chat-draft-${active.id}`, body);
+      else localStorage.removeItem(`ops-chat-draft-${active.id}`);
+    } catch { /* storage unavailable */ }
+  }, [body, active?.id]);
   const [quote, setQuote] = useState<{ id: number; body: string } | null>(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [call, setCall] = useState<{ room: string; title: string } | null>(
@@ -4569,6 +4699,32 @@ function Chat() {
                       onChange={(event) => void attach(event.target.files?.[0])}
                     />
                   </label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-label="Insert emoji"
+                      aria-expanded={emojiOpen}
+                      onClick={() => setEmojiOpen((open) => !open)}
+                      className="rounded-md border border-border p-2.5 text-sm leading-none hover:bg-muted"
+                    >
+                      🙂
+                    </button>
+                    {emojiOpen && (
+                      <div role="menu" className="absolute bottom-full left-0 z-20 mb-2 grid w-56 grid-cols-6 gap-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+                        {["👍", "✅", "🙏", "🎉", "👀", "🔥", "😊", "😂", "😮", "😢", "⚠️", "🚨", "📞", "🛠️", "⏰", "💡", "📌", "❤️"].map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => { setBody((current) => `${current}${emoji}`); setEmojiOpen(false); }}
+                            className="rounded p-1.5 text-base hover:bg-muted"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <VoiceRecorderButton
                     disabled={send.isPending}
                     onRecorded={(dataUrl, fileName) =>
@@ -4634,6 +4790,7 @@ function Notices() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [noticeSearch, setNoticeSearch] = useState("");
+  const [unackOnly, setUnackOnly] = useState(false);
   const [noticePriority, setNoticePriority] = useState("normal");
   const [noticeTargetRole, setNoticeTargetRole] = useState("all");
   const [noticeTargetTeamIds, setNoticeTargetTeamIds] = useState("");
@@ -4774,12 +4931,13 @@ function Notices() {
                 ? "Loading notices…"
                 : list.isError
                   ? "Notice list unavailable"
-                  : `${(list.data ?? []).filter((item: any) => `${item.title ?? ""} ${item.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase())).length} shown · ${list.data?.length ?? 0} active`
+                  : `${(list.data ?? []).filter((item: any) => `${item.title ?? ""} ${item.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(item.id)])).length} shown · ${list.data?.length ?? 0} active`
             }
             action={<Bell size={15} className="text-primary" />}
           />
           <div className="border-b border-border p-3">
             <input aria-label="Search notices" value={noticeSearch} onChange={(event) => setNoticeSearch(event.target.value)} placeholder="Search notices and announcements…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+            <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-muted-foreground"><input type="checkbox" checked={unackOnly} onChange={(event) => setUnackOnly(event.target.checked)} />Show only notices I have not acknowledged</label>
           </div>
           {ackError && (
             <p
@@ -4801,7 +4959,7 @@ function Notices() {
             />
           ) : (
             <div className="divide-y divide-border">
-              {(list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase())).map((notice) => {
+              {(list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(notice.id)])).map((notice) => {
                 const acknowledged = Boolean(
                   acknowledgedIds[Number(notice.id)],
                 );
@@ -5541,6 +5699,17 @@ function Meetings() {
                         Join room
                       </a>
                     )}
+                    {meeting.joinUrl && (
+                      <button
+                        type="button"
+                        onClick={() => { void navigator.clipboard?.writeText(String(meeting.joinUrl)).catch(() => undefined); }}
+                        className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs font-extrabold hover:bg-muted"
+                        title="Copy the meeting link"
+                      >
+                        <Copy size={13} />
+                        Copy link
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setAiFor(aiFor === meeting.id ? null : meeting.id)}
@@ -5771,7 +5940,7 @@ function NocDeskOnly({ children }: { children: React.ReactNode }) {
 function NocToolsOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+  return member?.isAdmin || member?.role === "member" ? <>{children}</> : <NotFound />;
 }
 
 /** Customers records are Cloud Administrator only; everyone else sees a plain 404. */

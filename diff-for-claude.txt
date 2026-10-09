@@ -1,0 +1,911 @@
+=== api-server/src/lib/roles.ts ===
+--- /tmp/artifacts-backup/artifacts/api-server/src/lib/roles.ts	2026-10-09 20:37:23.994188861 +0000
++++ artifacts/api-server/src/lib/roles.ts	2026-10-09 15:21:31.000000000 +0000
+@@ -10,19 +10,9 @@
+  * (The stored value "superadmin" is kept for Cloud Administrator so existing
+  * accounts keep working.)
+  */
+-export type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
+-export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
+-
+-/** Resolve the current NOC assignment while supporting legacy `levelKey` rows.
+- * Empty strings are treated as missing; `??` alone is not sufficient here.
+- */
+-export function resolveAssignedNocLevel(nocLevel: unknown, levelKey: unknown): string | null {
+-  const current = String(nocLevel ?? "").trim();
+-  if (current) return current;
+-  const legacy = String(levelKey ?? "").trim();
+-  return legacy || null;
+-}
+-const RANK: Record<string, number> = { member: 0, read_only_member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
++export type Role = "member" | "admin" | "super_admin" | "superadmin";
++export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin"];
++const RANK: Record<string, number> = { member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+ 
+ export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
+ /** Admin, Super Admin or Cloud Administrator. */
+@@ -34,7 +24,38 @@
+   admin: "Admin / Operations Manager",
+   super_admin: "Super Admin",
+   superadmin: "Cloud Administrator",
+-  read_only_member: "Read-only Member",
+ };
+ /** Statuses that must be locked out of the API (Cloud Administrator is never locked out). */
+ export const BLOCKED_STATUSES = new Set(["suspended", "disabled"]);
++
++/**
++ * Canonical role for whatever string is stored on a profile. Tolerates case,
++ * spacing and the common alias spellings so a Cloud Administrator whose stored
++ * value drifted ("Superadmin", "cloud_admin", "Cloud Administrator") is still
++ * recognised instead of silently falling through to "member".
++ * Anything unrecognised resolves to the LEAST privileged role ("member").
++ */
++const ROLE_ALIASES: Record<string, Role> = {
++  member: "member", noc_agent: "member", nocagent: "member",
++  admin: "admin", administrator: "admin", manager: "admin", operations_manager: "admin",
++  super_admin: "super_admin",
++  superadmin: "superadmin", cloud_admin: "superadmin", cloudadmin: "superadmin",
++  cloud_administrator: "superadmin", cloudadministrator: "superadmin",
++};
++export function normalizeRole(value: unknown): Role {
++  const raw = String(value ?? "").trim().toLowerCase();
++  if (!raw) return "member";
++  if ((ROLES as string[]).includes(raw)) return raw as Role;
++  const key = raw.replace(/[\s-]+/g, "_");
++  if (key === "super_admin" || key === "super__admin") return "super_admin";
++  return ROLE_ALIASES[key] ?? "member";
++}
++/** True when the stored value is not already the canonical spelling. */
++export const roleNeedsRepair = (value: unknown) => String(value ?? "") !== normalizeRole(value) && String(value ?? "").trim() !== "";
++
++/**
++ * NOC desk modules (Database Manager, Duplicate Engine) are open to staff and to
++ * NOC agents (a member with a NOC level). Everyone else is refused.
++ */
++export const hasNocDeskAccess = (role: unknown, nocLevel: unknown) =>
++  roleRank(role) >= 1 || (normalizeRole(role) === "member" && String(nocLevel ?? "").trim() !== "");
+=== api-server/src/lib/roles.test.ts ===
+--- /tmp/artifacts-backup/artifacts/api-server/src/lib/roles.test.ts	2026-10-09 20:37:23.994507772 +0000
++++ artifacts/api-server/src/lib/roles.test.ts	2026-10-09 15:21:31.000000000 +0000
+@@ -1,17 +1,35 @@
+-import assert from "node:assert/strict";
+ import test from "node:test";
+-import { resolveAssignedNocLevel } from "./roles.ts";
++import assert from "node:assert/strict";
++import { hasNocDeskAccess, normalizeRole, roleNeedsRepair, roleRank } from "./roles.ts";
+ 
+-test("prefers a non-empty current NOC level", () => {
+-  assert.equal(resolveAssignedNocLevel("l1", "l2"), "l1");
++test("canonical roles are unchanged", () => {
++  for (const r of ["member", "admin", "super_admin", "superadmin"]) assert.equal(normalizeRole(r), r);
+ });
+-
+-test("falls back to legacy levelKey when nocLevel is empty", () => {
+-  assert.equal(resolveAssignedNocLevel("", "l2"), "l2");
+-  assert.equal(resolveAssignedNocLevel("   ", " l3 "), "l3");
++test("Cloud Administrator spellings resolve to superadmin, never member", () => {
++  for (const v of ["Superadmin", "SUPERADMIN", " superadmin ", "cloud_admin", "Cloud Admin", "cloud-admin", "Cloud Administrator"])
++    assert.equal(normalizeRole(v), "superadmin", v);
+ });
+-
+-test("returns null when neither field contains an assigned level", () => {
+-  assert.equal(resolveAssignedNocLevel("", "  "), null);
+-  assert.equal(resolveAssignedNocLevel(null, undefined), null);
++test("Super Admin spellings stay distinct from Cloud Administrator", () => {
++  for (const v of ["Super Admin", "super-admin", "SUPER_ADMIN"]) assert.equal(normalizeRole(v), "super_admin", v);
++});
++test("unknown / empty values get the least privilege", () => {
++  for (const v of ["root", "owner", "", null, undefined, 7]) assert.equal(normalizeRole(v), "member");
++});
++test("roleNeedsRepair only flags drifted values", () => {
++  assert.equal(roleNeedsRepair("superadmin"), false);
++  assert.equal(roleNeedsRepair(undefined), false);
++  assert.equal(roleNeedsRepair("Cloud Administrator"), true);
++});
++test("rank ordering is preserved", () => {
++  assert.ok(roleRank("superadmin") > roleRank("super_admin"));
++  assert.ok(roleRank("super_admin") > roleRank("admin"));
++  assert.ok(roleRank("admin") > roleRank("member"));
++});
++test("NOC desk access: staff and NOC-level agents only", () => {
++  assert.equal(hasNocDeskAccess("member", "l1"), true);
++  assert.equal(hasNocDeskAccess("member", null), false);
++  assert.equal(hasNocDeskAccess("member", ""), false);
++  assert.equal(hasNocDeskAccess("admin", null), true);
++  assert.equal(hasNocDeskAccess("superadmin", null), true);
++  assert.equal(hasNocDeskAccess("root", "l1"), true); // unknown role resolves to member, which has a NOC level
+ });
+=== api-server/src/routes/operation.ts ===
+--- /tmp/artifacts-backup/artifacts/api-server/src/routes/operation.ts	2026-10-09 20:37:23.996350248 +0000
++++ artifacts/api-server/src/routes/operation.ts	2026-10-09 15:21:49.000000000 +0000
+@@ -26,6 +26,7 @@
+   TranslateTextBody,
+   UpdateDatabaseBody,
+   UpdateDatabaseParams,
++  UpdateMemberRoleBody,
+   UpdateMemberRoleParams,
+   UpdateNoticeBody,
+   UpdateNoticeParams,
+@@ -66,7 +67,7 @@
+ import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
+ 
+ import { decideAccess } from "../lib/access-control";
+-import { BLOCKED_STATUSES, resolveAssignedNocLevel } from "../lib/roles";
++import { BLOCKED_STATUSES, hasNocDeskAccess, normalizeRole, roleNeedsRepair } from "../lib/roles";
+ import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
+ const router: IRouter = Router();
+ const startedAt = Date.now();
+@@ -95,18 +96,7 @@
+       auth.userId,
+     );
+   } catch (err) {
+-    const reason = err instanceof Error ? err.message : "";
+-    const safeIdentityErrors = new Set([
+-      "Unable to verify this sign-in with Clerk. Account role was not changed.",
+-      "A verified email is required to create a team-member profile safely.",
+-      "Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.",
+-      "The existing account has no stored role. Ask the Cloud Administrator to repair the roster identity.",
+-    ]);
+-    if (safeIdentityErrors.has(reason)) {
+-      res.status(409).json({ error: reason, accountResolutionRequired: true });
+-    } else {
+-      res.status(500).json({ error: "Failed to resolve account" });
+-    }
++    res.status(500).json({ error: "Failed to resolve account" });
+     return;
+   }
+   // Cloud Administrator controls: maintenance mode + per-page on/off, lock and
+@@ -119,18 +109,10 @@
+       return;
+     }
+   }
+-  const apiPath = (req.originalUrl || req.url || "")
+-    .split("?")[0]
+-    .replace(/^\/api(?=\/|$)/, "");
+-  if (
+-    member?.payload.role === "read_only_member" &&
+-    ["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase()) &&
+-    !["/auth/sign-in-event", "/auth/sign-out-event"].includes(apiPath)
+-  ) {
+-    res.status(403).json({ error: "This account is read-only. Contact the Cloud Administrator to change its role.", readOnly: true });
+-    return;
+-  }
+   if (member) {
++    const apiPath = (req.originalUrl || req.url || "")
++      .split("?")[0]
++      .replace(/^\/api(?=\/|$)/, "");
+     const decision = await decideAccess({
+       isCloudAdmin: member.payload.role === "superadmin",
+       method: req.method,
+@@ -177,7 +159,7 @@
+     email: record.payload.email ?? "",
+     role: (record.payload.role as Role | undefined) ?? "member",
+     status: record.payload.status ?? "active",
+-    nocLevel: resolveAssignedNocLevel(record.payload.nocLevel, record.payload.levelKey),
++    nocLevel: record.payload.nocLevel ?? null,
+     designation: record.payload.designation ?? "",
+     teamIds: Array.isArray(record.payload.teamIds) ? record.payload.teamIds : [],
+     availability: record.payload.availability ?? "available",
+@@ -396,7 +378,7 @@
+   return Number(Array.isArray(value) ? value[0] : value);
+ }
+ 
+-type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
++type Role = "member" | "admin" | "super_admin" | "superadmin";
+ 
+ /**
+  * Secure superadmin bootstrap.
+@@ -426,215 +408,131 @@
+  * never by anything the client sends — this replaces the old
+  * client-controlled "x-role" header, which anyone could spoof.
+  */
+-function storedRoleRank(role: unknown): number {
+-  const rank: Record<string, number> = {
+-    member: 0,
+-    read_only_member: 0,
+-    admin: 1,
+-    super_admin: 2,
+-    superadmin: 3,
+-  };
+-  return rank[String(role ?? "member")] ?? 0;
++const provisioning = new Map<string, Promise<Stored>>();
++/**
++ * Serialises per Clerk user so the several parallel requests a browser fires on
++ * first load cannot each provision their own "member" row.
++ */
++function currentMember(userId: string): Promise<Stored> {
++  const pending = provisioning.get(userId);
++  if (pending) return pending;
++  const run = resolveMember(userId).finally(() => provisioning.delete(userId));
++  provisioning.set(userId, run);
++  return run;
+ }
+ 
+-async function currentMember(userId: string): Promise<Stored> {
++async function resolveMember(userId: string): Promise<Stored> {
+   const all = await records("team-member");
+-  const byClerkId = all.find((item) => item.payload.clerkUserId === userId);
++  let existing = all.find((item) => item.payload.clerkUserId === userId);
+ 
+   let name = "New operator";
+   let email = "";
+-  let verifiedEmail = "";
+-  let verifiedEmails: string[] = [];
+-  let identityLookupSucceeded = false;
++  let emailVerified = false;
+   try {
+     const user = await clerkClient.users.getUser(userId);
+-    identityLookupSucceeded = true;
+-    const primary = user.emailAddresses.find(
+-      (address) => address.id === user.primaryEmailAddressId,
+-    );
+-    const verifiedAddresses = user.emailAddresses.filter(
+-      (address) => address.verification?.status === "verified",
+-    );
+-    const verifiedPrimary = verifiedAddresses.find(
+-      (address) => address.id === user.primaryEmailAddressId,
+-    );
+-    verifiedEmails = [...new Set(
+-      verifiedAddresses.map((address) => String(address.emailAddress ?? "").trim()).filter(Boolean),
+-    )];
+-    verifiedEmail = String(verifiedPrimary?.emailAddress ?? verifiedEmails[0] ?? "").trim();
+-    email = String(primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? verifiedEmail).trim();
++    const primary =
++      user.emailAddresses.find((address) => address.id === user.primaryEmailAddressId) ??
++      user.emailAddresses[0];
++    email = primary?.emailAddress ?? "";
++    emailVerified = primary?.verification?.status === "verified";
+     name =
+       [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+       email ||
+       "New operator";
+   } catch {
+-    // An already-linked identity may continue using its stored role during a
+-    // temporary Clerk lookup outage. Never provision or link a new account
+-    // from an unverified identity.
+-    if (!byClerkId) {
+-      throw new Error("Unable to verify this sign-in with Clerk. Account role was not changed.");
+-    }
+-    name = String(byClerkId.payload.name ?? "New operator");
+-    email = String(byClerkId.payload.email ?? "");
+-  }
+-
+-  const normalizeEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
+-  const ownerEmail = normalizeEmail(process.env.SUPERADMIN_EMAIL);
+-  const verifiedEmailKeys = new Set(verifiedEmails.map(normalizeEmail).filter(Boolean));
+-  const isOwnerEmail = Boolean(
+-    identityLookupSucceeded && ownerEmail && verifiedEmailKeys.has(ownerEmail),
+-  );
+-  const emailMatches = identityLookupSucceeded && verifiedEmailKeys.size
+-    ? all.filter((item) => verifiedEmailKeys.has(normalizeEmail(item.payload.email)))
+-    : [];
++    // Clerk lookup failed (e.g. offline dev environment) — fall back to placeholders.
++  }
++
++  const ownerEmail = process.env.SUPERADMIN_EMAIL?.trim().toLowerCase();
++  const isOwnerEmail =
++    Boolean(ownerEmail) && email.trim().toLowerCase() === ownerEmail;
+ 
+-  // Resolve by exact Clerk identity first, then a unique verified-email match.
+-  // When an earlier release has already created a second default-member row
+-  // for the same signed-in identity, keep the exact-ID row as the live record
+-  // but reconcile its role/profile from the existing verified-email record
+-  // once. This avoids both silent downgrade and repeated re-promotion after an
+-  // intentional later role change. Duplicate source rows are not deleted.
+-  let existing = byClerkId;
+-  if (!existing && emailMatches.length === 1) existing = emailMatches[0];
+-  else if (!existing && emailMatches.length > 1 && isOwnerEmail) {
+-    existing = [...emailMatches].sort((a, b) => storedRoleRank(b.payload.role) - storedRoleRank(a.payload.role))[0];
+-  } else if (!existing && emailMatches.length > 1) {
+-    throw new Error("Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.");
++  // No profile for this Clerk identity yet. If a profile already exists for the
++  // same VERIFIED e-mail (e.g. the account was re-created or signs in through a
++  // different Clerk instance), adopt it so the person keeps their real role
++  // instead of being provisioned as a brand-new NOC "member".
++  if (!existing && email && emailVerified) {
++    const wanted = email.trim().toLowerCase();
++    const sameEmail = all
++      .filter((item) => String(item.payload.email ?? "").trim().toLowerCase() === wanted)
++      .sort((a, b) => roleRankOf(b) - roleRankOf(a) || b.updatedAt.getTime() - a.updatedAt.getTime());
++    if (sameEmail.length) {
++      existing = sameEmail[0];
++      await activity(
++        "Sign-in identity re-linked",
++        "security",
++        `${String(existing.payload.name ?? email)} signed in with a new sign-in identity; the existing profile and role were kept.`,
++      ).catch(() => undefined);
++    }
+   }
+ 
+   if (existing) {
+-    const previousClerkId = String(existing.payload.clerkUserId ?? "").trim();
+-    const emailKey = normalizeEmail(verifiedEmail);
+-    const priorResolvedEmail = normalizeEmail(existing.payload.verifiedEmailRoleResolvedFor);
+-    const roleProfile = emailMatches.length
+-      ? [...emailMatches].sort((a, b) => storedRoleRank(b.payload.role) - storedRoleRank(a.payload.role))[0]
+-      : undefined;
+-    const hasConflictingDuplicateRole = Boolean(
+-      identityLookupSucceeded && verifiedEmails.length && priorResolvedEmail !== emailKey &&
+-      emailMatches.some((item) => item.id !== existing.id && String(item.payload.role ?? "member") !== String(existing!.payload.role ?? "member")),
+-    );
+-    if (hasConflictingDuplicateRole && !isOwnerEmail) {
+-      // Never guess between conflicting role records. In particular, do not
+-      // silently downgrade an administrator to a default member or silently
+-      // elevate a member from another duplicate row. The configured owner is
+-      // handled explicitly by SUPERADMIN_EMAIL below.
+-      throw new Error("Multiple roster records match this verified email. Ask the Cloud Administrator to resolve the duplicate accounts.");
+-    }
+-    const shouldReconcileDuplicateProfile = Boolean(
+-      identityLookupSucceeded && verifiedEmails.length && roleProfile &&
+-      roleProfile.id !== existing.id && priorResolvedEmail !== emailKey &&
+-      (!hasConflictingDuplicateRole || isOwnerEmail),
+-    );
+-    const merged = { ...existing.payload } as Record<string, unknown>;
+-    if (shouldReconcileDuplicateProfile && roleProfile) {
+-      if (storedRoleRank(roleProfile.payload.role) > storedRoleRank(merged.role)) {
+-        merged.role = roleProfile.payload.role;
+-      }
+-      // Retain the live row's non-empty values; fill only gaps from the
+-      // existing verified-email roster record so NOC navigation/assignment
+-      // metadata is not lost if a default duplicate was created earlier.
+-      const fillMissing = [
+-        "nocLevel", "levelKey", "designationId", "designation", "teamIds",
+-        "skills", "managerId", "shiftStart", "shiftEnd", "availability",
+-      ];
+-      for (const field of fillMissing) {
+-        const currentValue = merged[field];
+-        const isEmpty = currentValue === undefined || currentValue === null || currentValue === "" || (Array.isArray(currentValue) && currentValue.length === 0);
+-        if (isEmpty && roleProfile.payload[field] !== undefined && roleProfile.payload[field] !== null && roleProfile.payload[field] !== "") {
+-          merged[field] = roleProfile.payload[field];
+-        }
+-      }
+-      merged.verifiedEmailRoleResolvedFor = emailKey;
++    // Self-heal: if SUPERADMIN_EMAIL identifies this account, make sure it
++    // is (and stays) superadmin even if it was created before the env var
++    // was set, or if its role was ever accidentally changed.
++    const stored = existing.payload.role;
++    const nextRole: Role = isOwnerEmail ? "superadmin" : normalizeRole(stored);
++    if (roleNeedsRepair(stored)) {
++      console.warn(`[auth] profile ${existing.id} had non-canonical role "${String(stored)}" -> "${nextRole}"`);
+     }
+-    // Existing identities must retain their recorded authority. If the stored
+-    // role is absent, fail account resolution instead of silently downgrading
+-    // the identity to the generic member/NOC role. New profiles get an explicit
+-    // bootstrap role in the creation branch below.
+-    if (!isOwnerEmail && (typeof merged.role !== "string" || !merged.role.trim())) {
+-      throw new Error("The existing account has no stored role. Ask the Cloud Administrator to repair the roster identity.");
+-    }
+-    const nextRole = isOwnerEmail ? "superadmin" : (merged.role as Role);
+     const refreshed = await update("team-member", existing.id, {
+-      ...merged,
++      ...existing.payload,
+       clerkUserId: userId,
+-      name: merged.name || name,
+-      email: (normalizeEmail(merged.email) && verifiedEmailKeys.has(normalizeEmail(merged.email)))
+-        ? merged.email
+-        : (verifiedEmail || email || merged.email),
++      name: existing.payload.name || name,
++      email: existing.payload.email || email,
+       role: nextRole,
+-      // Keep suspended/disabled state intact, except the configured Cloud
+-      // Administrator account, which retains the existing owner recovery rule.
+-      status: isOwnerEmail ? "active" : merged.status ?? "active",
++      // A suspended / disabled account stays that way (it used to be reset to
++      // "active" on every request). Only the owner account is always restored.
++      status: isOwnerEmail ? "active" : existing.payload.status ?? "active",
+       lastSeenAt: new Date().toISOString(),
+     });
+-    if (previousClerkId && previousClerkId !== userId && identityLookupSucceeded && verifiedEmail) {
+-      await activity(
+-        "Verified sign-in identity relinked",
+-        "auth",
+-        `Existing team-member profile ${existing.id} was linked by verified email.`,
+-      ).catch(() => undefined);
+-    }
+-    if (shouldReconcileDuplicateProfile && roleProfile) {
+-      await activity(
+-        "Verified-email role/profile reconciled",
+-        "auth",
+-        `Signed-in team-member profile ${existing.id} was reconciled with verified-email profile ${roleProfile.id}; no rows were deleted.`,
+-      ).catch(() => undefined);
+-    }
+     return refreshed ?? existing;
+   }
+ 
+-  if (!identityLookupSucceeded || !verifiedEmail) {
+-    throw new Error("A verified email is required to create a team-member profile safely.");
+-  }
+   const isFirstMemberEver = all.length === 0;
+   return create("team-member", {
+     clerkUserId: userId,
+     name,
+-    email: verifiedEmail,
+-    role: resolveBootstrapRole(verifiedEmail, isFirstMemberEver),
++    email,
++    role: resolveBootstrapRole(email, isFirstMemberEver),
+     status: "active",
+     lastSeenAt: new Date().toISOString(),
+   });
+ }
+ 
++const roleRankOf = (item: Stored) => ({ member: 0, admin: 1, super_admin: 2, superadmin: 3 }[normalizeRole(item.payload.role)] ?? 0);
++
+ function memberRole(req: Request): Role {
+   const member = (req as Request & { member?: Stored }).member;
+-  return (member?.payload.role as Role | undefined) ?? "member";
++  return normalizeRole(member?.payload.role);
+ }
+ 
+ function requireAdmin(
+   req: Request,
+   res: Parameters<IRouter["get"]>[1] extends never ? never : any,
+ ): boolean {
+-  if (!["admin", "super_admin", "superadmin"].includes(memberRole(req))) {
++  if (memberRole(req) === "member") {
+     res.status(403).json({ error: "Admin access required" });
+     return false;
+   }
+   return true;
+ }
+ 
+-/** Database Manager and Duplicate Engine are available to management and
+- * assigned NOC-level agents. Generic members and read-only accounts are denied.
+- * This mirrors the existing NocToolsOnly front-end route gate without granting
+- * broader administrator access to the rest of the API.
++/**
++ * Database Manager / Duplicate Engine: staff, or a NOC agent (member with a NOC
++ * level). Plain members without a NOC level are still refused, and every other
++ * admin-only route keeps using requireAdmin().
+  */
+-function requireNocToolsAccess(
++function requireNocDesk(
+   req: Request,
+   res: Parameters<IRouter["get"]>[1] extends never ? never : any,
+ ): boolean {
+   const member = (req as Request & { member?: Stored }).member;
+-  const role = memberRole(req);
+-  if (role === "read_only_member") {
+-    res.status(403).json({ error: "Read-only accounts cannot access data-management tools." });
++  if (!hasNocDeskAccess(member?.payload.role, member?.payload.nocLevel)) {
++    res.status(403).json({ error: "NOC desk access required" });
+     return false;
+   }
+-  if (["admin", "super_admin", "superadmin"].includes(role)) return true;
+-  const nocLevel = resolveAssignedNocLevel(member?.payload.nocLevel, member?.payload.levelKey);
+-  const hasAssignedNocLevel = Boolean(nocLevel);
+-  if (role === "member" && hasAssignedNocLevel) return true;
+-  res.status(403).json({ error: "NOC-level or administrator access required." });
+-  return false;
++  return true;
+ }
+ 
+ /**
+@@ -793,7 +691,7 @@
+ });
+ 
+ router.get("/databases", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const [items, rows] = await Promise.all([
+     records("database"),
+     records("database-row"),
+@@ -808,7 +706,7 @@
+ });
+ 
+ router.post("/databases", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const parsed = CreateDatabaseBody.safeParse(req.body);
+   if (!parsed.success) {
+     res.status(400).json({ error: parsed.error.message });
+@@ -827,7 +725,7 @@
+ });
+ 
+ router.get("/databases/:databaseId", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const parsed = GetDatabaseParams.safeParse({
+     databaseId: asId(req.params.databaseId),
+   });
+@@ -849,7 +747,7 @@
+ });
+ 
+ router.patch("/databases/:databaseId", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const params = UpdateDatabaseParams.safeParse({
+     databaseId: asId(req.params.databaseId),
+   });
+@@ -880,7 +778,7 @@
+ });
+ 
+ router.delete("/databases/:databaseId", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const parsed = DeleteDatabaseParams.safeParse({
+     databaseId: asId(req.params.databaseId),
+   });
+@@ -900,7 +798,7 @@
+ });
+ 
+ router.get("/databases/:databaseId/rows", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const parsed = ListDatabaseRowsParams.safeParse({
+     databaseId: asId(req.params.databaseId),
+   });
+@@ -921,7 +819,7 @@
+ });
+ 
+ router.post("/databases/:databaseId/rows", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const params = { databaseId: asId(req.params.databaseId) };
+   const parsedParams = ListDatabaseRowsParams.safeParse(params);
+   const body = CreateDatabaseRowBody.safeParse(req.body);
+@@ -944,7 +842,7 @@
+ router.patch(
+   "/databases/:databaseId/rows/:rowId",
+   async (req, res): Promise<void> => {
+-    if (!requireNocToolsAccess(req, res)) return;
++    if (!requireNocDesk(req, res)) return;
+     const params = CreateDatabaseRowBody.safeParse(req.body);
+     const rowId = Number(req.params.rowId);
+     if (!params.success || Number.isNaN(rowId)) {
+@@ -976,7 +874,7 @@
+ router.delete(
+   "/databases/:databaseId/rows/:rowId",
+   async (req, res): Promise<void> => {
+-    if (!requireNocToolsAccess(req, res)) return;
++    if (!requireNocDesk(req, res)) return;
+     const databaseId = Number(req.params.databaseId);
+     const rowId = Number(req.params.rowId);
+     if (Number.isNaN(databaseId) || Number.isNaN(rowId)) {
+@@ -990,13 +888,13 @@
+ );
+ 
+ router.get("/duplicate-analyses", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const items = await records("duplicate-analysis");
+   res.json(items.map((item) => withDates(item)));
+ });
+ 
+ router.post("/duplicate-analyses", async (req, res): Promise<void> => {
+-  if (!requireNocToolsAccess(req, res)) return;
++  if (!requireNocDesk(req, res)) return;
+   const parsed = CreateDuplicateAnalysisBody.safeParse(req.body);
+   if (!parsed.success) {
+     res.status(400).json({ error: parsed.error.message });
+@@ -1044,7 +942,7 @@
+ router.get(
+   "/duplicate-analyses/:analysisId",
+   async (req, res): Promise<void> => {
+-    if (!requireNocToolsAccess(req, res)) return;
++    if (!requireNocDesk(req, res)) return;
+     const parsed = GetDuplicateAnalysisParams.safeParse({
+       analysisId: asId(req.params.analysisId),
+     });
+@@ -3201,9 +3099,8 @@
+     const params = UpdateMemberRoleParams.safeParse({
+       memberId: asId(req.params.memberId),
+     });
+-    const requestedRole = typeof req.body?.role === "string" ? req.body.role : "";
+-    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "superadmin", "read_only_member"]);
+-    if (!params.success || !allowedRoles.has(requestedRole as Role)) {
++    const body = UpdateMemberRoleBody.safeParse(req.body);
++    if (!params.success || !body.success) {
+       res.status(400).json({ error: "Invalid role update" });
+       return;
+     }
+@@ -3219,7 +3116,7 @@
+     }
+     if (
+       current.payload.role === "superadmin" &&
+-      requestedRole !== "superadmin" &&
++      body.data.role !== "superadmin" &&
+       (await records("team-member")).filter((m) => m.payload.role === "superadmin").length < 2
+     ) {
+       res.status(409).json({ error: "This is the last Cloud Administrator and cannot be demoted." });
+@@ -3227,7 +3124,7 @@
+     }
+     const item = await update("team-member", current.id, {
+       ...current.payload,
+-      role: requestedRole as Role,
++      role: body.data.role,
+     });
+     if (!item) {
+       res.status(404).json({ error: "NOC personnel not found" });
+@@ -3236,10 +3133,8 @@
+     await activity(
+       "Team role updated",
+       "team",
+-      `${current.payload.name ?? "Member"} → ${requestedRole}`,
++      `${current.payload.name ?? "Member"} → ${body.data.role}`,
+     );
+-    // Role and permission changes must reach open sessions immediately, even
+-    // when this compatibility endpoint is used instead of /org/users/:id.
+     publish({ type: "member-changed", memberId: current.id });
+     res.json(withDates(item));
+   },
+=== operation-database-system/src/App.tsx ===
+--- /tmp/artifacts-backup/artifacts/operation-database-system/src/App.tsx	2026-10-09 20:37:24.049217329 +0000
++++ artifacts/operation-database-system/src/App.tsx	2026-10-09 20:33:34.000000000 +0000
+@@ -305,8 +305,8 @@
+   { href: "/translator", label: "Translator", icon: Globe2 },
+   { href: "/noc-setup", label: "NOC Setup", icon: Settings, managementOnly: true },
+   { href: "/team", label: "NOC Personnel & Roles", icon: Users, managementOnly: true },
+-  { href: "/databases", label: "Database manager", icon: DatabaseIcon, nocToolOnly: true },
+-  { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocToolOnly: true },
++  { href: "/databases", label: "Database manager", icon: DatabaseIcon, nocDeskOnly: true },
++  { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocDeskOnly: true },
+   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
+   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
+   { href: "/settings", label: "Settings", icon: Settings },
+@@ -365,8 +365,7 @@
+     { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations"] },
+     { id: "support-desk", label: "Support Desk", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
+     { id: "team-communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+-    { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+-    { id: "tools", label: "Tools", icon: Wrench, items: ["/translator"] },
++    { id: "tools", label: "Tools", icon: Wrench, items: ["/databases", "/duplicates", "/translator"] },
+     account,
+   ];
+ }
+@@ -676,7 +675,7 @@
+   });
+   const alerts = useLiveAlerts();
+   useGlobalAutoRefresh();
+-  const { member: me, isError: memberResolutionError } = useCurrentMemberState();
++  const me = useCurrentMember();
+   // The server deduplicates by Clerk session ID, so StrictMode, remounts, and
+   // multiple API requests cannot create repeated sign-in audit entries.
+   useEffect(() => {
+@@ -686,10 +685,7 @@
+   const access = useAccessState();
+   const noc = useNocMeta();
+   const isCloudAdmin = me?.role === "superadmin";
+-  // Render role-specific navigation only after the authoritative member
+-  // profile is available. Do not infer "member" while a privileged profile
+-  // is still resolving.
+-  const navGroups = useMemo(() => me ? buildNavGroups(me.role) : [], [me?.role]);
++  const navGroups = useMemo(() => buildNavGroups(me?.role ?? "member"), [me?.role]);
+   const [openNavGroup, setOpenNavGroup] = useState("");
+   const pageFlags = access.flagsFor(location);
+   // The Cloud Administrator is never restricted; everyone else follows the panel's settings.
+@@ -821,7 +817,7 @@
+           <UserAvatar name={displayName} size={36} />
+           <div>
+             <strong>{displayName}</strong>
+-            <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
++            <small>{me ? (me.unverified ? me.roleLabel : me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
+           </div>
+           <ChevronRight size={14} aria-hidden="true" />
+         </Link>
+@@ -834,7 +830,7 @@
+                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
+                 (!item.cloudOnly || isCloudAdmin) &&
+                 (!item.adminOnly || me?.isAdmin) &&
+-                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || Boolean(me?.nocLevel)) &&
++                (!item.nocDeskOnly || me?.isAdmin || Boolean(me?.nocLevel)) &&
+                 (isCloudAdmin || !access.isDisabled(item.href)),
+             );
+             if (!items.length) return null;
+@@ -968,7 +964,7 @@
+               <UserAvatar name={displayName} size={32} />
+               <div>
+                 <strong>{displayName}</strong>
+-                <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
++                <small>{me ? (me.unverified ? me.roleLabel : me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
+               </div>
+             </Link>
+           </div>
+@@ -977,15 +973,6 @@
+         <SupportChatAlerts />
+         <main className="sb-main">
+           <div className="sb-content">
+-            {user && memberResolutionError && (
+-              <div className="page-lock-banner" role="alert">
+-                <AlertTriangle size={15} aria-hidden="true" />
+-                <div>
+-                  <strong>Account role could not be verified</strong>
+-                  <span>Role-specific navigation is hidden until the account is resolved. Reload or sign in again; if this continues, ask the Cloud Administrator to review the roster identity.</span>
+-                </div>
+-              </div>
+-            )}
+             {isCloudAdmin && maintenanceOn && (
+               <div className="page-lock-banner" role="status">
+                 <Wrench size={15} aria-hidden="true" />
+@@ -5776,13 +5763,6 @@
+ function NocDeskOnly({ children }: { children: React.ReactNode }) {
+   const { member, isLoading } = useCurrentMemberState();
+   if (isLoading) return <AuthLoading />;
+-  return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+-}
+-
+-/** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
+-function NocToolsOnly({ children }: { children: React.ReactNode }) {
+-  const { member, isLoading } = useCurrentMemberState();
+-  if (isLoading) return <AuthLoading />;
+   return member?.isAdmin || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+ }
+ 
+@@ -5881,9 +5861,9 @@
+           path="/databases"
+           component={() => (
+             <ProtectedPage>
+-              <NocToolsOnly>
++              <NocDeskOnly>
+                 <Databases />
+-              </NocToolsOnly>
++              </NocDeskOnly>
+             </ProtectedPage>
+           )}
+         />
+@@ -5891,9 +5871,9 @@
+           path="/duplicates"
+           component={() => (
+             <ProtectedPage>
+-              <NocToolsOnly>
++              <NocDeskOnly>
+                 <Duplicates />
+-              </NocToolsOnly>
++              </NocDeskOnly>
+             </ProtectedPage>
+           )}
+         />
+=== operation-database-system/src/hooks/use-current-member.ts ===
+--- /tmp/artifacts-backup/artifacts/operation-database-system/src/hooks/use-current-member.ts	2026-10-09 20:37:24.046936421 +0000
++++ artifacts/operation-database-system/src/hooks/use-current-member.ts	2026-10-09 20:33:25.000000000 +0000
+@@ -1,7 +1,7 @@
+ import { useUser } from "@clerk/react";
+ import { useGetCurrentMember } from "@workspace/api-client-react";
+ 
+-export type MemberRole = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
++export type MemberRole = "member" | "admin" | "super_admin" | "superadmin";
+ 
+ export type CurrentMember = {
+   id: number;
+@@ -13,6 +13,8 @@
+   nocLevel?: string | null;
+   initials: string;
+   roleLabel: string;
++  /** true until the server has confirmed the role; the role shown is only a least-privilege placeholder */
++  unverified?: boolean;
+ };
+ 
+ function initialsFor(name: string, email: string) {
+@@ -27,8 +29,7 @@
+   if (role === "superadmin") return "Cloud Administrator";
+   if (role === "super_admin") return "Super Admin";
+   if (role === "admin") return "Admin";
+-  if (role === "read_only_member") return "Read-only Member";
+-  return "Team member";
++  return "NOC Agent";
+ }
+ 
+ /**
+@@ -50,7 +51,9 @@
+     role: "member" as const,
+     isAdmin: false,
+     initials: initialsFor(name, email),
+-    roleLabel: roleLabel("member"),
++    // Placeholder only (least privilege). Never presented as a confirmed NOC Agent.
++    roleLabel: "Verifying role…",
++    unverified: true,
+   };
+ }
+ 
+@@ -65,22 +68,16 @@
+   });
+   const fallback = fallbackMember(user);
+   const record = current.data as
+-    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null; levelKey?: string | null }
++    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null }
+     | undefined;
+   if (!record) {
+-    // Never assign a client-side default role while the authoritative API
+-    // profile is loading or unavailable. A fallback "member" here made
+-    // privileged users temporarily appear as NOC Agents and hid their menus.
+     return {
+-      member: undefined,
++      member: fallback,
+       isLoading: Boolean(user) && current.isLoading,
+       isError: current.isError,
+     };
+-  }
++  };
+   const role = record.role ?? "member";
+-  const assignedNocLevel = [record.nocLevel, record.levelKey]
+-    .map((value) => String(value ?? "").trim())
+-    .find(Boolean) || null;
+   const name = record.name || fallback?.name || "You";
+   const email = record.email ?? fallback?.email ?? "";
+   return {
+@@ -91,7 +88,7 @@
+       role,
+       isAdmin: role === "admin" || role === "super_admin" || role === "superadmin",
+       status: record.status ?? "active",
+-      nocLevel: assignedNocLevel,
++      nocLevel: record.nocLevel ?? null,
+       initials: initialsFor(name, email),
+       roleLabel: roleLabel(role),
+     },
+=== operation-database-system/src/components/user-management.tsx ===
+--- /tmp/artifacts-backup/artifacts/operation-database-system/src/components/user-management.tsx	2026-10-09 20:37:24.045976450 +0000
++++ artifacts/operation-database-system/src/components/user-management.tsx	2026-10-09 20:33:34.000000000 +0000
+@@ -5,32 +5,33 @@
+ import { apiFetch } from "@/lib/api-fetch";
+ import { AVAIL_LABEL, useNocMeta } from "@/components/noc-operations";
+ 
+-const ROLE_LABEL = { member: "Member / NOC Agent", admin: "Admin", super_admin: "Super Admin", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+-const ROLE_OPTION_LABEL = { member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+-const RANK = { member: 0, read_only_member: 0, admin: 1, super_admin: 2, superadmin: 3 };
++const ROLE_LABEL = { member: "NOC Agent", admin: "Admin / Operations Manager", super_admin: "Super Admin", superadmin: "Cloud Administrator" };
++const RANK = { member: 0, admin: 1, super_admin: 2, superadmin: 3 };
+ const STATUS_LABEL = { active: "Active", suspended: "Suspended", disabled: "Disabled", inactive: "Inactive" };
+ export const displayRole = (role, level) => (role === "member" && level ? "NOC Agent" : ROLE_LABEL[role] ?? role);
+ 
+ function Editor({ user, meta, cloud, onClose }) {
+   const qc = useQueryClient();
+   const [f, setF] = useState({ role: user.role, nocLevel: user.levelKey ?? "", designationId: user.designationId ?? "", teamIds: user.teamIds, status: ["suspended", "disabled"].includes(user.status) ? user.status : "active", managerId: user.managerId ?? "", shiftStart: user.shiftStart, shiftEnd: user.shiftEnd, availability: user.availability, reason: "" });
+-  const roles = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
++  const roles = cloud ? ["member", "admin", "super_admin", "superadmin"] : ["member", "admin"];
+   const save = useMutation({
+-    mutationFn: () => {
+-      const payload = { ...f, designationId: Number(f.designationId) || 0, managerId: Number(f.managerId) || 0 };
+-      // Non-Cloud administrators may edit operational profile fields, never roles.
+-      if (!cloud) delete payload.role;
+-      return apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify(payload) });
++    mutationFn: () => apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ ...f, designationId: Number(f.designationId) || 0, managerId: Number(f.managerId) || 0 }) }),
++    onSuccess: () => { void qc.invalidateQueries(); onClose(); },
++  });
++  // Promote / Demote one NOC level: saved immediately (previously this only edited the
++  // form and nothing was persisted until "Apply changes" was also clicked).
++  const levelOrder = meta.levels.filter((l) => l.active);
++  const levelIdx = levelOrder.findIndex((l) => l.key === user.levelKey);
++  const quickSave = useMutation({
++    mutationFn: (dir) => {
++      const next = levelOrder[dir === "up" ? Math.min(levelOrder.length - 1, levelIdx + 1) : Math.max(0, levelIdx < 0 ? 0 : levelIdx - 1)];
++      const des = meta.designations.find((d) => d.active !== false && d.levelKey === next?.key);
++      return apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ nocLevel: next?.key ?? "", ...(des ? { designationId: des.id } : {}), reason: f.reason }) });
+     },
+     onSuccess: () => { void qc.invalidateQueries(); onClose(); },
+   });
+-  const quick = (dir) => {
+-    const order = meta.levels.filter((l) => l.active);
+-    const i = order.findIndex((l) => l.key === f.nocLevel);
+-    const next = order[dir === "up" ? Math.min(order.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)];
+-    const des = meta.designations.find((d) => d.active !== false && d.levelKey === next?.key);
+-    setF((x) => ({ ...x, nocLevel: next?.key ?? "", designationId: des?.id ?? x.designationId }));
+-  };
++  const quick = (dir) => quickSave.mutate(dir);
++  const busy = save.isPending || quickSave.isPending;
+   const pickDes = (e) => { const d = meta.designations.find((x) => String(x.id) === e.target.value); setF((x) => ({ ...x, designationId: e.target.value, nocLevel: d?.levelKey || x.nocLevel })); };
+   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+   const toggleTeam = (id) => setF((x) => ({ ...x, teamIds: x.teamIds.includes(id) ? x.teamIds.filter((t) => t !== id) : [...x.teamIds, id] }));
+@@ -38,11 +39,11 @@
+     <div className="tk-card tk-detail">
+       <div className="tk-detail-head"><div><p className="tk-ref">Canonical profile</p><h2>{user.name}</h2><p className="tk-muted">{user.email} · now: {displayRole(user.role, user.levelKey)}</p></div><button type="button" className="tk-icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
+       <div className="nc-actions">
+-        <button type="button" className="tk-btn tk-btn-ghost" onClick={() => quick("up")}><ArrowUp size={13} /> Promote one NOC level</button>
+-        <button type="button" className="tk-btn tk-btn-ghost" onClick={() => quick("down")}><ArrowDown size={13} /> Demote one NOC level</button>
++        <button type="button" className="tk-btn tk-btn-ghost" disabled={busy || !levelOrder.length || levelIdx >= levelOrder.length - 1} onClick={() => quick("up")}><ArrowUp size={13} /> Promote one NOC level</button>
++        <button type="button" className="tk-btn tk-btn-ghost" disabled={busy || levelIdx < 0} onClick={() => quick("down")}><ArrowDown size={13} /> Demote one NOC level</button>
+       </div>
+       <div className="tk-props">
+-        {cloud ? <label>Role (Cloud Administrator only)<select className="tk-input" value={f.role} onChange={set("role")}>{roles.map((r) => <option key={r} value={r}>{ROLE_OPTION_LABEL[r]}</option>)}</select></label> : <div><p className="tk-sub">Role (permissions)</p><p className="tk-muted">{displayRole(user.role, user.levelKey)} · Only the Cloud Administrator can change roles.</p></div>}
++        <label>Role (permissions)<select className="tk-input" value={f.role} onChange={set("role")}>{roles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
+         <label>NOC level<select className="tk-input" value={f.nocLevel} onChange={set("nocLevel")}><option value="">Not a NOC agent</option>{meta.levels.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}</select></label>
+         <label>Designation<select className="tk-input" value={f.designationId} onChange={pickDes}><option value="">None</option>{meta.designations.filter((d) => d.active !== false || d.id === user.designationId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+         <label>Account status<select className="tk-input" value={f.status} onChange={set("status")}><option value="active">Active</option><option value="suspended">Suspended (blocked, restorable)</option><option value="disabled">Disabled</option></select></label>
+@@ -54,7 +55,8 @@
+       <div><p className="tk-sub">Teams</p><div className="tk-tags">{meta.teams.filter((t) => t.active !== false).map((t) => <label key={t.id} className={`nc-chip ${f.teamIds.includes(t.id) ? "on" : ""}`}><input type="checkbox" checked={f.teamIds.includes(t.id)} onChange={() => toggleTeam(t.id)} />{t.name}</label>)}</div></div>
+       <label className="tk-block">Reason (saved in the audit trail)<input className="tk-input" maxLength={300} value={f.reason} onChange={set("reason")} placeholder="e.g. Promoted after L1 review" /></label>
+       {save.isError && <p className="tk-error">{save.error.message}</p>}
+-      <div className="tk-actions"><button type="button" className="tk-btn tk-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Apply changes</button></div>
++      {quickSave.isError && <p className="tk-error">{quickSave.error.message}</p>}
++      <div className="tk-actions"><button type="button" className="tk-btn tk-btn-primary" disabled={busy} onClick={() => save.mutate()}>{save.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Apply changes</button></div>
+       <p className="tk-muted">Takes effect on the person's very next request; if they are signed in their browser re-validates within seconds. Role, NOC level, designation and team stay separate fields.</p>
+     </div>
+   );

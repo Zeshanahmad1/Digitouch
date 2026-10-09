@@ -1,6 +1,6 @@
 /**
  * Lightweight, dependency-free notification sounds generated with the Web
- * Audio API. No binary asset is shipped â€” every tone is synthesized at
+ * Audio API. No binary asset is shipped — every tone is synthesized at
  * playback time, so there is nothing to download and nothing that can 404.
  */
 

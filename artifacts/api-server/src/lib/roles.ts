@@ -12,6 +12,16 @@
  */
 export type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
 export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
+
+/** Resolve the current NOC assignment while supporting legacy `levelKey` rows.
+ * Empty strings are treated as missing; `??` alone is not sufficient here.
+ */
+export function resolveAssignedNocLevel(nocLevel: unknown, levelKey: unknown): string | null {
+  const current = String(nocLevel ?? "").trim();
+  if (current) return current;
+  const legacy = String(levelKey ?? "").trim();
+  return legacy || null;
+}
 const RANK: Record<string, number> = { member: 0, read_only_member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
 
 export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;

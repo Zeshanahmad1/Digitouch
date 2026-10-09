@@ -21,6 +21,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db, operationRecordsTable } from "@workspace/db";
 import { publish } from "./realtime";
 import { logger } from "./logger";
+import { resolveAssignedNocLevel } from "./roles";
 import { newPortalTrackToken, portalTrackUrl } from "./portal-links";
 
 export type Kind = "ticket" | "complaint";
@@ -301,7 +302,7 @@ export async function getAgents(): Promise<Agent[]> {
   }
   return members.map((m) => {
     const p = m.payload;
-    const levelKey = clean(p.nocLevel) || null;
+    const levelKey = resolveAssignedNocLevel(p.nocLevel, p.levelKey);
     const designationId = p.designationId == null || p.designationId === "" ? null : Number(p.designationId);
     return {
       id: m.id, name: clean(p.name) || clean(p.email), email: clean(p.email), role: clean(p.role) || "member",

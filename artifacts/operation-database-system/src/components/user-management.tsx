@@ -16,8 +16,8 @@ function Editor({ user, meta, cloud, onClose }) {
   const [f, setF] = useState({ role: user.role, nocLevel: user.levelKey ?? "", designationId: user.designationId ?? "", teamIds: user.teamIds, status: ["suspended", "disabled"].includes(user.status) ? user.status : "active", managerId: user.managerId ?? "", shiftStart: user.shiftStart, shiftEnd: user.shiftEnd, availability: user.availability, reason: "" });
   const roles = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
   const save = useMutation({
-    mutationFn: () => {
-      const payload = { ...f, designationId: Number(f.designationId) || 0, managerId: Number(f.managerId) || 0 };
+    mutationFn: (override) => {
+      const payload = { ...f, ...(override ?? {}), designationId: Number((override ?? f).designationId ?? f.designationId) || 0, managerId: Number(f.managerId) || 0 };
       // Non-Cloud administrators may edit operational profile fields, never roles.
       if (!cloud) delete payload.role;
       return apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify(payload) });
@@ -29,7 +29,10 @@ function Editor({ user, meta, cloud, onClose }) {
     const i = order.findIndex((l) => l.key === f.nocLevel);
     const next = order[dir === "up" ? Math.min(order.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)];
     const des = meta.designations.find((d) => d.active !== false && d.levelKey === next?.key);
-    setF((x) => ({ ...x, nocLevel: next?.key ?? "", designationId: des?.id ?? x.designationId }));
+    const change = { nocLevel: next?.key ?? "", designationId: des?.id ?? f.designationId };
+    setF((x) => ({ ...x, ...change }));
+    // Promote / Demote now saves straight away (it used to only edit the form until "Apply changes").
+    if (change.nocLevel !== (f.nocLevel ?? "")) save.mutate(change);
   };
   const pickDes = (e) => { const d = meta.designations.find((x) => String(x.id) === e.target.value); setF((x) => ({ ...x, designationId: e.target.value, nocLevel: d?.levelKey || x.nocLevel })); };
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -38,8 +41,8 @@ function Editor({ user, meta, cloud, onClose }) {
     <div className="tk-card tk-detail">
       <div className="tk-detail-head"><div><p className="tk-ref">Canonical profile</p><h2>{user.name}</h2><p className="tk-muted">{user.email} · now: {displayRole(user.role, user.levelKey)}</p></div><button type="button" className="tk-icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
       <div className="nc-actions">
-        <button type="button" className="tk-btn tk-btn-ghost" onClick={() => quick("up")}><ArrowUp size={13} /> Promote one NOC level</button>
-        <button type="button" className="tk-btn tk-btn-ghost" onClick={() => quick("down")}><ArrowDown size={13} /> Demote one NOC level</button>
+        <button type="button" className="tk-btn tk-btn-ghost" disabled={save.isPending} onClick={() => quick("up")}><ArrowUp size={13} /> Promote one NOC level</button>
+        <button type="button" className="tk-btn tk-btn-ghost" disabled={save.isPending} onClick={() => quick("down")}><ArrowDown size={13} /> Demote one NOC level</button>
       </div>
       <div className="tk-props">
         {cloud ? <label>Role (Cloud Administrator only)<select className="tk-input" value={f.role} onChange={set("role")}>{roles.map((r) => <option key={r} value={r}>{ROLE_OPTION_LABEL[r]}</option>)}</select></label> : <div><p className="tk-sub">Role (permissions)</p><p className="tk-muted">{displayRole(user.role, user.levelKey)} · Only the Cloud Administrator can change roles.</p></div>}
