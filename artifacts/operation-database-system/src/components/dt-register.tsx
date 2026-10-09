@@ -397,6 +397,8 @@ export function DtRegister({
                 return (
                   <tr
                     key={r.id}
+                    tabIndex={onReplyInInbox && (r.kind === "DTI" || r.kind === "FOLLOW_UP") ? 0 : undefined}
+                    aria-label={onReplyInInbox && (r.kind === "DTI" || r.kind === "FOLLOW_UP") ? `Reply to ${r.requesterName || r.requesterEmail || r.subject}` : undefined}
                     className="zd-row"
                     data-selected={selected.includes(r.id) || undefined}
                     data-clickable={onReplyInInbox && (r.kind === "DTI" || r.kind === "FOLLOW_UP") ? "" : undefined}
@@ -404,6 +406,13 @@ export function DtRegister({
                       if (!onReplyInInbox || !(r.kind === "DTI" || r.kind === "FOLLOW_UP")) return;
                       if ((e.target as HTMLElement).closest("input,select,button,a,textarea,[data-edit]")) return;
                       startReply(r);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!onReplyInInbox || !(r.kind === "DTI" || r.kind === "FOLLOW_UP")) return;
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        startReply(r);
+                      }
                     }}
                   >
                     {isAdmin && (

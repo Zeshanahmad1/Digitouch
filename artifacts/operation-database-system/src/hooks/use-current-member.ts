@@ -1,7 +1,7 @@
 import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
 
-export type MemberRole = "member" | "admin" | "superadmin";
+export type MemberRole = "member" | "admin" | "super_admin" | "superadmin";
 
 export type CurrentMember = {
   id: number;
@@ -9,6 +9,8 @@ export type CurrentMember = {
   email: string;
   role: MemberRole;
   isAdmin: boolean;
+  status?: string;
+  nocLevel?: string | null;
   initials: string;
   roleLabel: string;
 };
@@ -22,9 +24,10 @@ function initialsFor(name: string, email: string) {
 }
 
 export function roleLabel(role: MemberRole): string {
-  if (role === "superadmin") return "Superadmin";
+  if (role === "superadmin") return "Cloud Administrator";
+  if (role === "super_admin") return "Super Admin";
   if (role === "admin") return "Admin";
-  return "Team member";
+  return "NOC Agent";
 }
 
 /**
@@ -52,12 +55,16 @@ function fallbackMember(user: ReturnType<typeof useUser>["user"]) {
 
 export function useCurrentMemberState() {
   const { user } = useUser();
+  // Re-validated every 15 s and on window focus (plus instantly on a realtime
+  // "member-changed" event), so a promotion / demotion / suspension reaches an
+  // already signed-in browser without a manual refresh. The API itself always
+  // re-reads the canonical profile on every request.
   const current = useGetCurrentMember({
-    query: { enabled: Boolean(user) },
+    query: { enabled: Boolean(user), refetchInterval: 15000, refetchOnWindowFocus: true },
   });
   const fallback = fallbackMember(user);
   const record = current.data as
-    | { id: number; name?: string; email?: string; role?: MemberRole }
+    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null }
     | undefined;
   if (!record) {
     return {
@@ -75,7 +82,9 @@ export function useCurrentMemberState() {
       name,
       email,
       role,
-      isAdmin: role === "admin" || role === "superadmin",
+      isAdmin: role === "admin" || role === "super_admin" || role === "superadmin",
+      status: record.status ?? "active",
+      nocLevel: record.nocLevel ?? null,
       initials: initialsFor(name, email),
       roleLabel: roleLabel(role),
     },

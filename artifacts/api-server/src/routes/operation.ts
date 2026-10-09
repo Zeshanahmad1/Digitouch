@@ -49,6 +49,7 @@ import {
   testImapConnection,
   testSmtpConnection,
   toConfig,
+  isInboxAutoSyncRunning,
 } from "../lib/support-inbox";
 import { publish } from "../lib/realtime";
 import {
@@ -63,7 +64,11 @@ import {
   outboundSubject,
 } from "../lib/ticket-tags";
 import { buildChatLink, chatButtonHtml, chatButtonText } from "../lib/support-chat";
+import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
+import { decideAccess } from "../lib/access-control";
+import { BLOCKED_STATUSES } from "../lib/roles";
+import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
 const router: IRouter = Router();
 const startedAt = Date.now();
 
@@ -93,6 +98,30 @@ router.use(async (req, res, next) => {
   } catch (err) {
     res.status(500).json({ error: "Failed to resolve account" });
     return;
+  }
+  // Cloud Administrator controls: maintenance mode + per-page on/off, lock and
+  // read-only. Enforced here for every authenticated API request.
+  const member = (req as Request & { member?: Stored }).member;
+  if (member && member.payload.role !== "superadmin" && BLOCKED_STATUSES.has(String(member.payload.status ?? ""))) {
+    const p = (req.originalUrl || req.url || "").split("?")[0].replace(/^\/api(?=\/|$)/, "");
+    if (!(p === "/team/me" || p.startsWith("/access"))) {
+      res.status(403).json({ error: "Your account is suspended. Contact the Cloud Administrator.", accountStatus: String(member.payload.status) });
+      return;
+    }
+  }
+  if (member) {
+    const apiPath = (req.originalUrl || req.url || "")
+      .split("?")[0]
+      .replace(/^\/api(?=\/|$)/, "");
+    const decision = await decideAccess({
+      isCloudAdmin: member.payload.role === "superadmin",
+      method: req.method,
+      apiPath,
+    });
+    if (!decision.allowed) {
+      res.status(decision.status).json(decision.body);
+      return;
+    }
   }
   next();
 });
@@ -130,6 +159,10 @@ function memberView(record: Stored): Payload {
     email: record.payload.email ?? "",
     role: (record.payload.role as Role | undefined) ?? "member",
     status: record.payload.status ?? "active",
+    nocLevel: record.payload.nocLevel ?? null,
+    designation: record.payload.designation ?? "",
+    teamIds: Array.isArray(record.payload.teamIds) ? record.payload.teamIds : [],
+    availability: record.payload.availability ?? "available",
     lastSeenAt: record.payload.lastSeenAt ?? null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
@@ -248,17 +281,33 @@ async function chatRecipients(conversation: Stored, senderId: number) {
   return memberIds.filter((id) => id > 0 && id !== senderId);
 }
 
+function canViewConversation(conversation: Stored, member: Stored): boolean {
+  const role = String(member.payload.role ?? "member");
+  if (["superadmin", "super_admin", "admin"].includes(role)) return true;
+  const kind = String(conversation.payload.kind ?? "");
+  if (kind === "broadcast") return true;
+  const memberIds = Array.isArray(conversation.payload.memberIds) ? conversation.payload.memberIds.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+  // A direct or group conversation must explicitly include its participant.
+  return memberIds.includes(member.id);
+}
+
 async function decorateChatMessage(
   message: Stored,
   conversation: Stored | undefined,
+  viewerId = 0,
 ) {
   const senderId = Number(message.payload.senderId ?? 0);
   const recipients = conversation
     ? await chatRecipients(conversation, senderId)
     : [];
 
+  const reactionRows = (await records("chat-message-reaction")).filter((row) => Number(row.payload.messageId) === message.id);
+  const reactions = ["👍", "❤️", "😂", "👀", "✅"].map((emoji) => {
+    const people = reactionRows.filter((row) => row.payload.emoji === emoji);
+    return { emoji, count: people.length, reacted: people.some((row) => Number(row.payload.memberId) === viewerId) };
+  }).filter((item) => item.count > 0);
   if (recipients.length === 0) {
-    return { ...withDates(message), deliveryStatus: "sent" };
+    return { ...withDates(message), deliveryStatus: "sent", reactions };
   }
 
   const receipts = await records("chat-message-receipt");
@@ -287,6 +336,7 @@ async function decorateChatMessage(
   return {
     ...withDates(message),
     deliveryStatus: allRead ? "read" : allDelivered ? "delivered" : "sent",
+    reactions,
   };
 }
 
@@ -328,7 +378,7 @@ function asId(value: string | string[]): number {
   return Number(Array.isArray(value) ? value[0] : value);
 }
 
-type Role = "member" | "admin" | "superadmin";
+type Role = "member" | "admin" | "super_admin" | "superadmin";
 
 /**
  * Secure superadmin bootstrap.
@@ -394,7 +444,9 @@ async function currentMember(userId: string): Promise<Stored> {
       name: existing.payload.name || name,
       email: existing.payload.email || email,
       role: nextRole,
-      status: "active",
+      // A suspended / disabled account stays that way (it used to be reset to
+      // "active" on every request). Only the owner account is always restored.
+      status: isOwnerEmail ? "active" : existing.payload.status ?? "active",
       lastSeenAt: new Date().toISOString(),
     });
     return refreshed ?? existing;
@@ -427,19 +479,110 @@ function requireAdmin(
   return true;
 }
 
-/** Gate for the Superadmin Panel: user-role management and system logs. */
+/**
+ * Gate for the Cloud Administrator panel: user-role management and system
+ * logs. Anyone else gets a plain 404 so the panel's existence is not revealed.
+ * (The stored role value stays "superadmin" so existing accounts keep working.)
+ */
 function requireSuperadmin(
   req: Request,
   res: Parameters<IRouter["get"]>[1] extends never ? never : any,
 ): boolean {
   if (memberRole(req) !== "superadmin") {
-    res.status(403).json({ error: "Superadmin access required" });
+    res.status(404).json({ error: "Not found" });
     return false;
   }
   return true;
 }
 
-router.get("/dashboard/summary", async (_req, res): Promise<void> => {
+type EmailProbeState = "checking" | "ready" | "unavailable" | "unconfigured";
+let emailProbeCache: { smtp: { state: EmailProbeState }; imap: { state: EmailProbeState }; checkedAt: string | null } = {
+  smtp: { state: "checking" }, imap: { state: "checking" }, checkedAt: null,
+};
+let emailProbeCheckedAt = 0;
+let emailProbeInFlight: Promise<void> | null = null;
+function emailProbeState(result: { ok: boolean; message: string }): EmailProbeState {
+  if (result.ok) return "ready";
+  return /incomplete|required|not configured|credentials are not configured/i.test(result.message)
+    ? "unconfigured"
+    : "unavailable";
+}
+function startCachedEmailProbe(config: ReturnType<typeof toConfig>) {
+  if (!emailProbeInFlight && (!emailProbeCheckedAt || Date.now() - emailProbeCheckedAt > 60_000)) {
+    emailProbeCache = { ...emailProbeCache, smtp: { state: "checking" }, imap: { state: "checking" } };
+    emailProbeInFlight = Promise.all([
+      testSmtpConnection(config, false),
+      testImapConnection({ imapHost: config.imapHost, imapPort: config.imapPort, imapSecure: config.imapSecure, imapUsername: config.imapUsername, imapPassword: config.imapPassword }),
+    ]).then(([smtp, imap]) => {
+      emailProbeCache = { smtp: { state: emailProbeState(smtp) }, imap: { state: emailProbeState(imap) }, checkedAt: new Date().toISOString() };
+      emailProbeCheckedAt = Date.now();
+    }).catch(() => {
+      emailProbeCache = { smtp: { state: "unavailable" }, imap: { state: "unavailable" }, checkedAt: new Date().toISOString() };
+      emailProbeCheckedAt = Date.now();
+    }).finally(() => { emailProbeInFlight = null; });
+  }
+  return emailProbeCache;
+}
+
+router.get("/monitoring/health", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const checkedAt = new Date().toISOString();
+  let database = "healthy";
+  let databaseError: string | null = null;
+  try { await db.select({ id: operationRecordsTable.id }).from(operationRecordsTable).limit(1); }
+  catch (error) { database = "unavailable"; databaseError = error instanceof Error ? error.message.slice(0, 180) : "Database probe failed"; }
+  let mailbox: Record<string, unknown> = { state: "unknown" };
+  let emailProbe = emailProbeCache;
+  try {
+    const config = toConfig(await getSupportEmailRecord());
+    emailProbe = startCachedEmailProbe(config);
+    mailbox = {
+      state: !config.email ? "unconfigured" : config.verified ? "verified" : "unverified",
+      autoSyncEnabled: config.autoSyncEnabled === true,
+      lastSyncedAt: config.lastSyncedAt ?? null,
+      syncWorkerRunning: isInboxAutoSyncRunning(),
+    };
+  } catch { mailbox = { state: "unavailable", syncWorkerRunning: isInboxAutoSyncRunning() }; }
+  let activeMembers = 0; let openTickets = 0;
+  if (database === "healthy") {
+    const [members, tickets] = await Promise.all([records("team-member"), records("ticket")]);
+    activeMembers = members.filter((m) => String(m.payload.status ?? "active") === "active").length;
+    openTickets = tickets.filter((t) => !["resolved", "closed"].includes(String(t.payload.status ?? "").toLowerCase())).length;
+  }
+  const services = [
+    { service: "database", state: database },
+    { service: "api", state: "healthy" },
+    { service: "ticket-routing", state: database === "healthy" ? (activeMembers ? "ready" : "no-active-members") : "unavailable" },
+    { service: "email-integration", state: String(mailbox.state) },
+    { service: "smtp-outbound", state: emailProbe.smtp.state },
+    { service: "imap-inbox", state: emailProbe.imap.state },
+    { service: "email-background-sync", state: isInboxAutoSyncRunning() ? (mailbox.autoSyncEnabled ? "running" : "idle") : "not-running" },
+    { service: "noc-auto-escalation", state: isAutoEscalationRunning() ? "running" : "not-running" },
+  ];
+  res.json({ checkedAt, emailProbeCheckedAt: emailProbe.checkedAt, databaseError, services, metrics: { activeMembers, openTickets, uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000) } });
+});
+
+router.get("/monitoring/alerts/acknowledgements", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const items = await records("monitoring-alert-ack");
+  res.json(items.map((item) => ({ id: item.id, key: item.payload.key, acknowledgedAt: item.payload.acknowledgedAt, acknowledgedBy: item.payload.acknowledgedBy })).slice(0, 500));
+});
+
+router.post("/monitoring/alerts/acknowledgements", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const key = typeof req.body?.key === "string" ? req.body.key.trim().slice(0, 700) : "";
+  if (!key) { res.status(400).json({ error: "Alert identity key is required." }); return; }
+  const existing = (await records("monitoring-alert-ack")).find((item) => item.payload.key === key);
+  if (existing) { res.json({ acknowledged: true, duplicate: true }); return; }
+  const member = (req as Request & { member?: Stored }).member;
+  const actorName = String(member?.payload.name ?? member?.payload.email ?? "Administrator");
+  await create("monitoring-alert-ack", { key, acknowledgedAt: new Date().toISOString(), acknowledgedBy: actorName, memberId: member?.id ?? null });
+  await activity("Monitoring alert acknowledged", "monitoring", key.slice(0, 220));
+  res.json({ acknowledged: true, duplicate: false });
+});
+
+router.get("/dashboard/summary", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
   const entities = await Promise.all([
     records("database"),
     records("database-row"),
@@ -491,7 +634,8 @@ router.get("/activity", async (_req, res): Promise<void> => {
   );
 });
 
-router.get("/databases", async (_req, res): Promise<void> => {
+router.get("/databases", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
   const [items, rows] = await Promise.all([
     records("database"),
     records("database-row"),
@@ -525,6 +669,7 @@ router.post("/databases", async (req, res): Promise<void> => {
 });
 
 router.get("/databases/:databaseId", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
   const parsed = GetDatabaseParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -597,6 +742,7 @@ router.delete("/databases/:databaseId", async (req, res): Promise<void> => {
 });
 
 router.get("/databases/:databaseId/rows", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
   const parsed = ListDatabaseRowsParams.safeParse({
     databaseId: asId(req.params.databaseId),
   });
@@ -685,7 +831,8 @@ router.delete(
   },
 );
 
-router.get("/duplicate-analyses", async (_req, res): Promise<void> => {
+router.get("/duplicate-analyses", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
   const items = await records("duplicate-analysis");
   res.json(items.map((item) => withDates(item)));
 });
@@ -1311,11 +1458,11 @@ router.post("/operations/handovers", async (req, res): Promise<void> => {
   res.status(201).json(withDates(item));
 });
 
-router.get("/support/tickets", async (_req, res): Promise<void> => {
+router.get("/support/tickets", async (req, res): Promise<void> => {
   const items = await records("ticket");
   // Historical tickets must keep their existing references. Do not generate
   // a new DTI just because a legacy record has no recent reference.
-  res.json(items.map((item) => withDates(item)));
+  res.json(items.map((item) => ({ ...withDates(item), trackUrl: portalTrackUrl(item.payload.trackToken, req) })));
 });
 
 router.post("/support/tickets", async (req, res): Promise<void> => {
@@ -1340,8 +1487,10 @@ router.post("/support/tickets", async (req, res): Promise<void> => {
     dtReference,
     dttNumber: dtReference,
     dtiNumber: await issueTimestampRef("DTI"),
+    trackToken: newPortalTrackToken(),
   });
   await activity("Support ticket created", "tickets", parsed.data.subject);
+  void afterTicketCreated("ticket", item.id, "manual");
   await create("ticket-activity", {
     ticketId: item.id,
     timestamp: new Date().toISOString(),
@@ -1372,10 +1521,21 @@ router.patch("/support/tickets/:ticketId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Ticket not found" });
     return;
   }
-  const item = await update("ticket", current.id, {
-    ...current.payload,
-    ...body.data,
-  });
+  const merged: Payload = { ...current.payload, ...body.data };
+  // Keep every screen in sync: the register reads `managementStatus`, the inbox
+  // reads `status` (same mapping the inline grid uses).
+  const nextStatus = String((body.data as Payload).status ?? "");
+  if (nextStatus && nextStatus !== current.payload.status) {
+    const label =
+      nextStatus === "resolved" ? "Resolved" : nextStatus === "in-progress" ? "In Progress" : "New";
+    merged.managementStatus = label;
+    merged.progressStage = label;
+    merged.resolvedAt = label === "Resolved" ? new Date().toISOString() : null;
+    if (label === "Resolved") merged.progressPercent = 100;
+    merged.lastAction = `Status set to ${label}`;
+    merged.lastActionAt = new Date().toISOString();
+  }
+  const item = await update("ticket", current.id, merged);
   if (!item) {
     res.status(404).json({ error: "Ticket not found" });
     return;
@@ -1439,10 +1599,19 @@ router.get(
 router.post(
   "/support/tickets/:ticketId/replies",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
     const params = SendTicketReplyParams.safeParse({
       ticketId: asId(req.params.ticketId),
     });
+    {
+      // Admin+ may reply to any ticket; a NOC agent only to tickets assigned to them.
+      const actor = (req as Request & { member?: Stored }).member;
+      const probe = params.success ? await one("ticket", params.data.ticketId) : undefined;
+      const mine = Boolean(probe && actor && Number(probe.payload.assignedTo) === actor.id);
+      if (memberRole(req) === "member" && !mine) {
+        res.status(403).json({ error: "Only the assigned NOC agent or an admin can reply to this ticket" });
+        return;
+      }
+    }
     const body = SendTicketReplyBody.safeParse(req.body);
     if (!params.success || !body.success) {
       res.status(400).json({ error: "Invalid reply" });
@@ -1528,6 +1697,12 @@ router.post(
       : cleanSubject(
           String(ticket.payload.originalSubject ?? ticket.payload.subject ?? ""),
         );
+    let portalToken = String(ticket.payload.trackToken ?? '').trim();
+    if (!/^[a-f0-9]{48}$/i.test(portalToken)) {
+      portalToken = newPortalTrackToken();
+      const refreshed = await update('ticket', ticket.id, { ...ticket.payload, trackToken: portalToken });
+      if (refreshed) Object.assign(ticket, refreshed);
+    }
     const result = await sendSupportEmailReply({
       to: recipient,
       replyTo: recipient,
@@ -1537,6 +1712,7 @@ router.post(
       messageId: ticket.payload.messageId as string | null | undefined,
       inReplyTo: thread.inReplyTo,
       references: thread.references,
+      portalUrl: portalTrackUrl(portalToken, req),
     });
     const item = await create("ticket-reply", {
       ticketId: params.data.ticketId,
@@ -1748,6 +1924,12 @@ router.post("/support/ticket-ids/dto", async (req, res): Promise<void> => {
 
   const emailSubject = `[${dtReference}] ${subject}`;
 
+  let linkedPortalToken = linkedTicket ? String(linkedTicket.payload.trackToken ?? '').trim() : '';
+  if (linkedTicket && !/^[a-f0-9]{48}$/i.test(linkedPortalToken)) {
+    linkedPortalToken = newPortalTrackToken();
+    const refreshed = await update('ticket', linkedTicket.id, { ...linkedTicket.payload, trackToken: linkedPortalToken });
+    if (refreshed) linkedTicket = refreshed;
+  }
   const emailResult = linkedTicket
     ? await sendSupportEmailReply({
         to: recipient,
@@ -1762,6 +1944,7 @@ Your support request has been processed under outgoing ticket reference ${dtRefe
 Regards,
 ${agent || "Support Team"}`,
         messageId: linkedTicket.payload.messageId as string | null | undefined,
+        portalUrl: portalTrackUrl(linkedPortalToken, req),
       })
     : {
         ok: false,
@@ -2076,10 +2259,22 @@ router.delete("/support/email-config", async (req, res): Promise<void> => {
   res.status(204).end();
 });
 
+router.get("/chat/presence", async (req, res): Promise<void> => {
+  const viewer = (req as Request & { member?: Stored }).member;
+  if (!viewer) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const now = Date.now();
+  const people = (await records("team-member")).filter((item) => String(item.payload.status ?? "active") === "active");
+  res.json(people.map((item) => {
+    const lastSeenAt = String(item.payload.lastSeenAt ?? "");
+    const seen = Date.parse(lastSeenAt);
+    return { id: item.id, name: String(item.payload.name ?? "Operator"), role: String(item.payload.role ?? "member"), lastSeenAt: lastSeenAt || null, online: Number.isFinite(seen) && now - seen <= 90_000 };
+  }));
+});
+
 router.get("/chat/conversations", async (req, res): Promise<void> => {
-  const member = (req as Request & { member?: Stored }).member;
-  const memberId = Number(member?.id ?? 0);
-  const items = await records("conversation");
+  const currentMember = (req as Request & { member?: Stored }).member;
+  const memberId = Number(currentMember?.id ?? 0);
+  const items = (await records("conversation")).filter((item) => currentMember && canViewConversation(item, currentMember));
   const messages = await records("chat-message");
   const receipts = await records("chat-message-receipt");
 
@@ -2204,6 +2399,7 @@ router.get(
     const member = (req as Request & { member?: Stored }).member;
     const memberId = Number(member?.id ?? 0);
     const conversation = await one("conversation", parsed.data.conversationId);
+    if (!conversation || !member || !canViewConversation(conversation, member)) { res.status(404).json({ error: "Conversation not found" }); return; }
 
     if (memberId > 0) {
       await markConversationDelivered(parsed.data.conversationId, memberId);
@@ -2216,7 +2412,7 @@ router.get(
 
     const result = [];
     for (const item of filtered) {
-      result.push(await decorateChatMessage(item, conversation));
+      result.push(await decorateChatMessage(item, conversation, memberId));
     }
 
     res.json(result);
@@ -2242,6 +2438,8 @@ router.post(
       return;
     }
     const member = (req as Request & { member?: Stored }).member;
+    const conversation = await one("conversation", conversationId);
+    if (!member || !conversation || !canViewConversation(conversation, member)) { res.status(404).json({ error: "Conversation not found" }); return; }
     let quotedBody: string | null = null;
     if (params.data.quotedMessageId) {
       const quoted = await one("chat-message", params.data.quotedMessageId);
@@ -2288,7 +2486,7 @@ router.post(
     }
 
     const conversation = await one("conversation", conversationId);
-    if (!conversation) {
+    if (!conversation || !member || !canViewConversation(conversation, member)) {
       res.status(404).json({ error: "Conversation not found" });
       return;
     }
@@ -2298,6 +2496,35 @@ router.post(
     res.sendStatus(204);
   },
 );
+
+router.post("/chat/messages/:messageId/pin", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const messageId = asId(req.params.messageId);
+  const message = Number.isInteger(messageId) ? await one("chat-message", messageId) : undefined;
+  if (!message) { res.status(404).json({ error: "Message not found" }); return; }
+  const pinnedAt = message.payload.pinnedAt ? null : new Date().toISOString();
+  const saved = await update("chat-message", message.id, { ...message.payload, pinnedAt, pinnedBy: pinnedAt ? Number((req as Request & { member?: Stored }).member?.id ?? 0) : null });
+  await activity(pinnedAt ? "Chat message pinned" : "Chat message unpinned", "chat", `Message #${message.id}`);
+  publish({ type: "chat", conversationId: Number(message.payload.conversationId), messageId: message.id, senderId: 0, senderName: "System" });
+  res.json(saved ? withDates(saved) : { id: message.id, pinnedAt });
+});
+
+router.post("/chat/messages/:messageId/reactions", async (req, res): Promise<void> => {
+  const messageId = asId(req.params.messageId);
+  const member = (req as Request & { member?: Stored }).member;
+  const emoji = String(req.body?.emoji ?? "");
+  const allowed = new Set(["👍", "❤️", "😂", "👀", "✅"]);
+  if (!Number.isInteger(messageId) || !member || !allowed.has(emoji)) { res.status(400).json({ error: "Choose a supported reaction." }); return; }
+  const message = await one("chat-message", messageId);
+  if (!message) { res.status(404).json({ error: "Message not found" }); return; }
+  const conversation = await one("conversation", Number(message.payload.conversationId));
+  if (!conversation || !canViewConversation(conversation, member)) { res.status(404).json({ error: "Conversation not found" }); return; }
+  const rows = await records("chat-message-reaction");
+  const existing = rows.find((row) => Number(row.payload.messageId) === messageId && Number(row.payload.memberId) === member.id && row.payload.emoji === emoji);
+  if (existing) await remove("chat-message-reaction", existing.id);
+  else await create("chat-message-reaction", { messageId, memberId: member.id, memberName: String(member.payload.name ?? "Operator"), emoji, at: new Date().toISOString() });
+  res.json({ changed: true, active: !existing });
+});
 
 router.delete("/chat/messages/:messageId", async (req, res): Promise<void> => {
   if (!requireAdmin(req, res)) return;
@@ -2321,7 +2548,7 @@ router.get("/notifications", async (req, res): Promise<void> => {
     return;
   }
 
-  const [messages, notices, meetings, tickets, followUps, receipts] =
+  const [messages, notices, meetings, tickets, followUps, receipts, conversations] =
     await Promise.all([
       records("chat-message"),
       records("notice"),
@@ -2329,7 +2556,9 @@ router.get("/notifications", async (req, res): Promise<void> => {
       records("ticket"),
       records("ticket-followup"),
       records("notification-receipt"),
+      records("conversation"),
     ]);
+  const conversationsById = new Map(conversations.map((item) => [item.id, item]));
 
   // Receipts are indexed once. The previous receipts.some() inside every loop
   // made each poll O(items x receipts), which stalled the API under load.
@@ -2349,6 +2578,8 @@ router.get("/notifications", async (req, res): Promise<void> => {
 
   for (const message of messages.slice(-80)) {
     if (Number(message.payload.senderId ?? 0) === memberId) continue;
+    const conversation = conversationsById.get(Number(message.payload.conversationId));
+    if (!conversation || !member || !canViewConversation(conversation, member)) continue;
     result.push({
       id: `chat-${message.id}`,
       kind: "chat",
@@ -2360,7 +2591,9 @@ router.get("/notifications", async (req, res): Promise<void> => {
     });
   }
 
+  const currentMemberForNotifications = (req as Request & { member?: Stored }).member;
   for (const notice of notices.slice(-80)) {
+    if (!currentMemberForNotifications || !noticeVisibleToMember(notice.payload, currentMemberForNotifications)) continue;
     result.push({
       id: `notice-${notice.id}`,
       kind: "notice",
@@ -2372,23 +2605,43 @@ router.get("/notifications", async (req, res): Promise<void> => {
     });
   }
 
+  const reminderNow = Date.now();
   for (const meeting of meetings.slice(-50)) {
+    if (!currentMemberForNotifications || !meetingVisibleToMember(meeting.payload, currentMemberForNotifications)) continue;
+    const title = String(meeting.payload.title ?? "Meeting");
+    const scheduledAt = String(meeting.payload.scheduledAt ?? "");
     result.push({
       id: `meeting-${meeting.id}`,
       kind: "meeting",
       targetId: meeting.id,
-      title: String(meeting.payload.title ?? "Meeting"),
-      body: `Scheduled for ${String(meeting.payload.scheduledAt ?? "")}`,
+      title,
+      body: `Scheduled for ${scheduledAt}`,
       createdAt: meeting.createdAt.toISOString(),
       read: isRead("meeting", meeting.id),
     });
+    const startsAt = Date.parse(scheduledAt);
+    // On-demand reminder visible to the intended audience in the 30 minutes
+    // before start; receipt persistence prevents repeated unread reminders.
+    if (Number.isFinite(startsAt) && startsAt >= reminderNow && startsAt <= reminderNow + 30 * 60_000) {
+      const minutes = Math.max(1, Math.ceil((startsAt - reminderNow) / 60_000));
+      result.push({
+        id: `meeting-reminder-${meeting.id}`,
+        kind: "meeting-reminder",
+        targetId: meeting.id,
+        title: `Meeting reminder: ${title}`,
+        body: `Starts in about ${minutes} minute(s) · ${scheduledAt}`,
+        createdAt: new Date(reminderNow).toISOString(),
+        read: isRead("meeting-reminder", meeting.id),
+      });
+    }
   }
 
   for (const ticket of tickets.slice(-80)) {
     const assignedTo = String(ticket.payload.assignedTo ?? "");
     const sender = String(ticket.payload.sender ?? "");
     const email = String(member?.payload.email ?? "");
-    if (assignedTo && assignedTo !== email) continue;
+    // assignedTo stores the member id (older rows may hold the e-mail).
+    if (assignedTo && assignedTo !== email && Number(assignedTo) !== memberId) continue;
     if (!assignedTo && sender && sender === email) continue;
     result.push({
       id: `ticket-${ticket.id}`,
@@ -2409,7 +2662,7 @@ router.get("/notifications", async (req, res): Promise<void> => {
   // existing ticket alerts the assignee even though no new ticket was created.
   const ticketById = new Map(tickets.map((t) => [t.id, t]));
   const myEmail = String(member?.payload.email ?? "").toLowerCase();
-  const isAdminMember = ["admin", "superadmin", "manager"].includes(
+  const isAdminMember = ["admin", "super_admin", "superadmin", "manager"].includes(
     String(member?.payload.role ?? ""),
   );
   for (const followUp of followUps.slice(0, 80)) {
@@ -2428,6 +2681,20 @@ router.get("/notifications", async (req, res): Promise<void> => {
       body: String(followUp.payload.subject ?? followUp.payload.body ?? ""),
       createdAt: followUp.createdAt.toISOString(),
       read: followUp.payload.status !== "new" || isRead("followup", followUp.id),
+    });
+  }
+
+  // Persisted NOC notices for this person: assignments, escalations, shifts.
+  for (const n of (await records("noc-notification")).filter((r) => Number(r.payload.memberId) === memberId).slice(0, 60)) {
+    result.push({
+      id: `noc-${n.id}`,
+      kind: "noc",
+      targetId: n.id,
+      title: String(n.payload.title ?? "NOC update"),
+      body: String(n.payload.body ?? ""),
+      link: String(n.payload.link ?? ""),
+      createdAt: n.createdAt.toISOString(),
+      read: isRead("noc", n.id),
     });
   }
 
@@ -2456,7 +2723,7 @@ router.post(
     if (
       !memberId ||
       !targetId ||
-      !["chat", "notice", "meeting", "ticket", "followup"].includes(kind)
+      !["chat", "notice", "meeting", "meeting-reminder", "ticket", "followup", "noc"].includes(kind)
     ) {
       res.status(400).json({ error: "Invalid notification" });
       return;
@@ -2494,13 +2761,16 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
     return;
   }
 
-  const [messages, notices, meetings, tickets, receipts] = await Promise.all([
+  const [messages, notices, meetings, tickets, receipts, conversations, followUps] = await Promise.all([
     records("chat-message"),
     records("notice"),
     records("meeting"),
     records("ticket"),
     records("notification-receipt"),
+    records("conversation"),
+    records("ticket-followup"),
   ]);
+  const conversationsById = new Map(conversations.map((item) => [item.id, item]));
   const existing = (kind: string, targetId: number) =>
     receipts.find(
       (row) =>
@@ -2527,21 +2797,83 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
     }
   };
 
+  const currentMember = (req as Request & { member?: Stored }).member;
   for (const message of messages) {
-    if (Number(message.payload.senderId ?? 0) !== memberId) {
+    const conversation = conversationsById.get(Number(message.payload.conversationId));
+    if (Number(message.payload.senderId ?? 0) !== memberId && currentMember && conversation && canViewConversation(conversation, currentMember)) {
       await mark("chat", message.id);
     }
   }
-  for (const notice of notices) await mark("notice", notice.id);
-  for (const meeting of meetings) await mark("meeting", meeting.id);
-  for (const ticket of tickets) await mark("ticket", ticket.id);
+  for (const notice of notices) {
+    if (currentMember && noticeVisibleToMember(notice.payload, currentMember)) await mark("notice", notice.id);
+  }
+  const reminderNow = Date.now();
+  for (const meeting of meetings) {
+    if (!currentMember || !meetingVisibleToMember(meeting.payload, currentMember)) continue;
+    await mark("meeting", meeting.id);
+    const startsAt = Date.parse(String(meeting.payload.scheduledAt ?? ""));
+    if (Number.isFinite(startsAt) && startsAt >= reminderNow && startsAt <= reminderNow + 30 * 60_000) {
+      await mark("meeting-reminder", meeting.id);
+    }
+  }
+  const email = String(currentMember?.payload.email ?? "");
+  const isAdminMember = ["admin", "super_admin", "superadmin", "manager"].includes(String(currentMember?.payload.role ?? ""));
+  for (const ticket of tickets) {
+    const assignedTo = String(ticket.payload.assignedTo ?? "");
+    const sender = String(ticket.payload.sender ?? "");
+    if (assignedTo && assignedTo !== email && Number(assignedTo) !== memberId) continue;
+    if (!assignedTo && sender && sender === email) continue;
+    await mark("ticket", ticket.id);
+  }
+  const ticketsById = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  for (const followUp of followUps) {
+    const ticket = ticketsById.get(Number(followUp.payload.ticketId));
+    const assignedTo = ticket?.payload.assignedTo;
+    const assignedToMe = assignedTo != null && (Number(assignedTo) === memberId || String(assignedTo).toLowerCase() === email.toLowerCase());
+    if (assignedTo && !assignedToMe && !isAdminMember) continue;
+    if (followUp.payload.status === "new") await mark("followup", followUp.id);
+  }
+  for (const n of (await records("noc-notification")).filter((r) => Number(r.payload.memberId) === memberId)) await mark("noc", n.id);
 
   res.status(204).end();
 });
 
-router.get("/notices", async (_req, res): Promise<void> => {
-  const items = await records("notice");
+function noticeMetadata(body: Record<string, unknown>) {
+  const roleValue = String(body.targetRole ?? "all").trim();
+  const allowedRoles = new Set(["all", "member", "admin", "super_admin", "superadmin"]);
+  if (!allowedRoles.has(roleValue)) throw new Error("Choose a valid target role.");
+  const teamIds = String(body.targetTeamIds ?? "").split(/[ ,]+/).map((v) => Number(v)).filter((id) => Number.isInteger(id) && id > 0).slice(0, 100);
+  const priority = String(body.priority ?? "normal").toLowerCase();
+  if (!["normal", "high", "critical"].includes(priority)) throw new Error("Choose a valid notice priority.");
+  const expiresRaw = String(body.expiresAt ?? "").trim();
+  const expiresAt = expiresRaw ? new Date(expiresRaw).toISOString() : null;
+  if (expiresRaw && !expiresAt) throw new Error("Enter a valid expiry date.");
+  return { targetRoles: roleValue === "all" ? [] : [roleValue], targetTeamIds: [...new Set(teamIds)], priority, pinned: body.pinned === true, expiresAt };
+}
+
+function noticeVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
+  const roles = Array.isArray(payload.targetRoles) ? payload.targetRoles.map(String) : [];
+  const teams = Array.isArray(payload.targetTeamIds) ? payload.targetTeamIds.map(Number) : [];
+  const role = String(member.payload.role ?? "member");
+  const memberTeams = Array.isArray(member.payload.teamIds) ? member.payload.teamIds.map(Number) : [];
+  if (roles.length && !roles.includes(role)) return false;
+  if (teams.length && !teams.some((id) => memberTeams.includes(id))) return false;
+  const expiry = String(payload.expiresAt ?? "");
+  if (expiry && Date.parse(expiry) <= Date.now() && !["superadmin", "super_admin", "admin"].includes(role)) return false;
+  return true;
+}
+
+router.get("/notices", async (req, res): Promise<void> => {
+  const member = (req as Request & { member?: Stored }).member;
+  if (!member) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const items = (await records("notice")).filter((item) => noticeVisibleToMember(item.payload, member)).sort((a, b) => Number(Boolean(b.payload.pinned)) - Number(Boolean(a.payload.pinned)) || b.createdAt.getTime() - a.createdAt.getTime());
   res.json(items.map((item) => withDates(item)));
+});
+
+router.get("/notices/history", async (req, res): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const items = await records("notice-history");
+  res.json(items.slice(0, 100).map((item) => withDates(item)));
 });
 
 router.get("/notices/acknowledgements", async (req, res): Promise<void> => {
@@ -2569,6 +2901,7 @@ router.post(
       return;
     }
     const member = (req as Request & { member?: Stored }).member;
+    if (!member || !noticeVisibleToMember(notice.payload, member)) { res.status(404).json({ error: "Notice not found" }); return; }
     const memberId = Number(member?.id ?? 0);
     if (!memberId) {
       res.status(401).json({ error: "Unauthorized" });
@@ -2608,21 +2941,20 @@ router.post("/notices", async (req, res): Promise<void> => {
     return;
   }
   const member = (req as Request & { member?: Stored }).member;
+  let metadata: ReturnType<typeof noticeMetadata>;
+  try { metadata = noticeMetadata((req.body ?? {}) as Record<string, unknown>); }
+  catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Invalid notice targeting." }); return; }
   const item = await create("notice", {
-    ...parsed.data,
+    ...parsed.data, ...metadata,
     authorName: String(member?.payload.name ?? "Operator"),
     authorEmail: member?.payload.email ?? null,
     authorRole: member?.payload.role ?? "member",
   });
+  await create("notice-history", { noticeId: item.id, action: "published", title: String(item.payload.title ?? ""), body: String(item.payload.body ?? ""), by: String(member?.payload.name ?? "Operator"), at: item.createdAt.toISOString() });
   await activity("Notice published", "notices", parsed.data.title);
-  publish({
-    type: "notice",
-    id: item.id,
-    title: String(item.payload.title ?? ""),
-    body: String(item.payload.body ?? ""),
-    authorName: String(item.payload.authorName ?? "Operator"),
-    createdAt: item.createdAt.toISOString(),
-  });
+  // Broadcast only a change signal, not protected announcement text; clients fetch
+  // the notice through the role/team-filtered API before displaying it.
+  publish({ type: "notice-changed", id: item.id, priority: String(item.payload.priority ?? "normal"), createdAt: item.createdAt.toISOString() });
   res.status(201).json(withDates(item));
 });
 
@@ -2641,14 +2973,13 @@ router.patch("/notices/:noticeId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Notice not found" });
     return;
   }
-  const item = await update("notice", current.id, {
-    ...current.payload,
-    ...body.data,
-  });
-  if (!item) {
-    res.status(404).json({ error: "Notice not found" });
-    return;
-  }
+  const member = (req as Request & { member?: Stored }).member;
+  let metadata: ReturnType<typeof noticeMetadata>;
+  try { metadata = noticeMetadata({ ...current.payload, ...(req.body ?? {}) as Record<string, unknown> }); }
+  catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Invalid notice targeting." }); return; }
+  await create("notice-history", { noticeId: current.id, action: "edited", title: String(current.payload.title ?? ""), body: String(current.payload.body ?? ""), by: String(member?.payload.name ?? "Operator"), at: new Date().toISOString() });
+  const item = await update("notice", current.id, { ...current.payload, ...body.data, ...metadata });
+  if (!item) { res.status(404).json({ error: "Notice not found" }); return; }
   res.json(withDates(item));
 });
 
@@ -2661,6 +2992,9 @@ router.delete("/notices/:noticeId", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const current = await one("notice", parsed.data.noticeId);
+  const member = (req as Request & { member?: Stored }).member;
+  if (current) await create("notice-history", { noticeId: current.id, action: "deleted", title: String(current.payload.title ?? ""), body: String(current.payload.body ?? ""), by: String(member?.payload.name ?? "Operator"), at: new Date().toISOString() });
   await remove("notice", parsed.data.noticeId);
   await activity("Notice deleted", "notices");
   res.sendStatus(204);
@@ -2693,7 +3027,8 @@ router.get("/team/me", async (req, res): Promise<void> => {
 });
 
 router.get("/team/members", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  const role = memberRole(req);
+  if (role !== "superadmin" && role !== "super_admin") { res.status(404).json({ error: "Not found" }); return; }
   const items = await records("team-member");
   res.json(items.map((item) => memberView(item)));
 });
@@ -2701,7 +3036,7 @@ router.get("/team/members", async (req, res): Promise<void> => {
 router.patch(
   "/team/members/:memberId/role",
   async (req, res): Promise<void> => {
-    // Only the Superadmin Panel can assign or change roles — admins have
+    // Only the Cloud Administrator panel can assign or change roles — admins have
     // full CRUD everywhere else, but never over other people's roles.
     if (!requireSuperadmin(req, res)) return;
     const params = UpdateMemberRoleParams.safeParse({
@@ -2714,7 +3049,20 @@ router.patch(
     }
     const current = await one("team-member", params.data.memberId);
     if (!current) {
-      res.status(404).json({ error: "Team member not found" });
+      res.status(404).json({ error: "NOC personnel not found" });
+      return;
+    }
+    const actorM = (req as Request & { member?: Stored }).member;
+    if (actorM && current.id === actorM.id) {
+      res.status(403).json({ error: "You cannot change your own role." });
+      return;
+    }
+    if (
+      current.payload.role === "superadmin" &&
+      body.data.role !== "superadmin" &&
+      (await records("team-member")).filter((m) => m.payload.role === "superadmin").length < 2
+    ) {
+      res.status(409).json({ error: "This is the last Cloud Administrator and cannot be demoted." });
       return;
     }
     const item = await update("team-member", current.id, {
@@ -2722,7 +3070,7 @@ router.patch(
       role: body.data.role,
     });
     if (!item) {
-      res.status(404).json({ error: "Team member not found" });
+      res.status(404).json({ error: "NOC personnel not found" });
       return;
     }
     await activity(
@@ -2743,12 +3091,12 @@ router.delete("/team/members/:memberId", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
   const memberId = asId(req.params.memberId);
   if (Number.isNaN(memberId)) {
-    res.status(400).json({ error: "Invalid team member" });
+    res.status(400).json({ error: "Invalid NOC personnel" });
     return;
   }
   const target = await one("team-member", memberId);
   if (!target) {
-    res.status(404).json({ error: "Team member not found" });
+    res.status(404).json({ error: "NOC personnel not found" });
     return;
   }
   const caller = (req as Request & { member?: Stored }).member;
@@ -2758,7 +3106,7 @@ router.delete("/team/members/:memberId", async (req, res): Promise<void> => {
   }
   await remove("team-member", memberId);
   await activity(
-    "Team member removed",
+    "NOC personnel removed",
     "team",
     String(target.payload.name ?? "Member"),
   );
@@ -2794,21 +3142,71 @@ router.post("/admin/bootstrap-superadmin", async (req, res): Promise<void> => {
     role: "superadmin" as Role,
   });
   await activity(
-    "Superadmin bootstrap",
+    "Cloud Administrator bootstrap",
     "team",
     String(member.payload.name ?? "Operator"),
   );
   res.json(withDates(item ?? member));
 });
 
-/** Superadmin-only visibility into recent system activity across the app. */
+/** One audit event per authenticated Clerk session. The server derives the
+ * session identity from verified auth, never from request-body input. */
+const signInEventInFlight = new Set<string>();
+router.post("/auth/sign-in-event", async (req, res): Promise<void> => {
+  const auth = getAuth(req);
+  const sessionId = String(auth.sessionId ?? "").trim();
+  const member = (req as Request & { member?: Stored }).member;
+  if (!auth.userId || !sessionId || !member) {
+    res.status(401).json({ error: "Authenticated session required" });
+    return;
+  }
+  if (signInEventInFlight.has(sessionId)) {
+    res.status(200).json({ recorded: false, reason: "already-recording" });
+    return;
+  }
+  signInEventInFlight.add(sessionId);
+  try {
+    const existing = (await records("activity")).find((item) => item.payload.action === "User signed in" && item.payload.sessionId === sessionId);
+    if (existing) {
+      res.status(200).json({ recorded: false, reason: "already-recorded" });
+      return;
+    }
+    // The activity row itself is the canonical audit record and idempotency marker.
+    // Avoid a second marker write that could split the audit trail on partial failure.
+    await create("activity", { action: "User signed in", category: "auth", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}`, sessionId, eventSource: "authenticated-shell" });
+    res.status(201).json({ recorded: true });
+  } finally {
+    signInEventInFlight.delete(sessionId);
+  }
+});
+
+/** One sign-out audit record per authenticated Clerk session, without affecting sign-in idempotency. */
+const signOutEventInFlight = new Set<string>();
+router.post("/auth/sign-out-event", async (req, res): Promise<void> => {
+  const auth = getAuth(req);
+  const sessionId = String(auth.sessionId ?? "").trim();
+  const member = (req as Request & { member?: Stored }).member;
+  if (!auth.userId || !sessionId || !member) { res.status(401).json({ error: "Authenticated session required" }); return; }
+  if (signOutEventInFlight.has(sessionId)) { res.status(200).json({ recorded: false, reason: "already-recording" }); return; }
+  signOutEventInFlight.add(sessionId);
+  try {
+    const existing = (await records("activity")).find((item) => item.payload.action === "User signed out" && item.payload.sessionId === sessionId);
+    if (existing) { res.status(200).json({ recorded: false, reason: "already-recorded" }); return; }
+    await create("activity", { action: "User signed out", category: "auth", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}`, sessionId, eventSource: "sign-out-control" });
+    res.status(201).json({ recorded: true });
+  } finally { signOutEventInFlight.delete(sessionId); }
+});
+
+/** Cloud Administrator-only visibility into recent system activity across the app. */
 router.get("/admin/system-log", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
+  // Session-scoped idempotency happens in /auth/sign-in-event. Do not collapse
+  // events by user/time here: a user can legitimately create two sessions close together.
   const items = await records("activity");
   res.json(items.slice(0, 200).map((item) => withDates(item)));
 });
 
-/** Superadmin-only: permanently wipes the system activity log. */
+/** Cloud Administrator-only: permanently wipes the system activity log. */
 router.delete("/admin/system-log", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
   await db
@@ -2817,7 +3215,7 @@ router.delete("/admin/system-log", async (req, res): Promise<void> => {
   res.status(204).end();
 });
 
-/** Superadmin-only: removes a single log entry (row-level clear, not a bulk wipe). */
+/** Cloud Administrator-only: removes a single log entry (row-level clear, not a bulk wipe). */
 router.delete("/admin/system-log/:entryId", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
   const entryId = asId(req.params.entryId);
@@ -2829,9 +3227,42 @@ router.delete("/admin/system-log/:entryId", async (req, res): Promise<void> => {
   res.status(204).end();
 });
 
-router.get("/meetings", async (_req, res): Promise<void> => {
-  const items = await records("meeting");
-  res.json(items.map((item) => withDates(item)));
+function meetingVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
+  const roleTarget = String(payload.targetRole ?? "all");
+  const teams = Array.isArray(payload.targetTeamIds) ? payload.targetTeamIds.map(Number) : [];
+  const memberTeams = Array.isArray(member.payload.teamIds) ? member.payload.teamIds.map(Number) : [];
+  const role = String(member.payload.role ?? "member");
+  if (roleTarget !== "all" && roleTarget !== role) return false;
+  if (teams.length && !teams.some((id) => memberTeams.includes(id))) return false;
+  const invites = Array.isArray(payload.inviteeIds) ? payload.inviteeIds.map(Number) : [];
+  if (invites.length && !invites.includes(member.id)) return false;
+  return true;
+}
+
+router.get("/meetings", async (req, res): Promise<void> => {
+  const member = (req as Request & { member?: Stored }).member;
+  if (!member) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const role = String(member.payload.role ?? "member");
+  const items = (await records("meeting")).filter((item) => ["superadmin", "super_admin", "admin"].includes(role) || meetingVisibleToMember(item.payload, member));
+  const rsvps = await records("meeting-rsvp");
+  res.json(items.map((item) => ({ ...withDates(item), rsvpStatus: String(rsvps.find((r) => Number(r.payload.meetingId) === item.id && Number(r.payload.memberId) === member.id)?.payload.status ?? "none") })));
+});
+
+router.post("/meetings/:meetingId/rsvp", async (req, res): Promise<void> => {
+  const meetingId = asId(req.params.meetingId);
+  const member = (req as Request & { member?: Stored }).member;
+  const status = String(req.body?.status ?? "");
+  if (!member || !Number.isInteger(meetingId) || !["accepted", "declined", "tentative"].includes(status)) { res.status(400).json({ error: "Choose accepted, declined or tentative." }); return; }
+  const meeting = await one("meeting", meetingId);
+  const role = String(member.payload.role ?? "member");
+  const canManageAllMeetings = ["superadmin", "super_admin", "admin"].includes(role);
+  if (!meeting || (!canManageAllMeetings && !meetingVisibleToMember(meeting.payload, member))) { res.status(404).json({ error: "Meeting not found" }); return; }
+  const rows = await records("meeting-rsvp");
+  const current = rows.find((row) => Number(row.payload.meetingId) === meetingId && Number(row.payload.memberId) === member.id);
+  const payload = { meetingId, memberId: member.id, memberName: String(member.payload.name ?? "Operator"), status, updatedAt: new Date().toISOString() };
+  if (current) await update("meeting-rsvp", current.id, { ...current.payload, ...payload }); else await create("meeting-rsvp", payload);
+  await activity("Meeting RSVP updated", "meetings", `#${meetingId}: ${status}`);
+  res.json({ meetingId, status });
 });
 
 const MEETING_PROVIDERS = ["internal", "zoom", "google-meet", "teams"] as const;
@@ -2881,6 +3312,17 @@ router.post("/meetings", async (req, res): Promise<void> => {
     joinUrl = rawJoinUrl;
   }
 
+  const targetRole = typeof body.targetRole === "string" ? body.targetRole : "all";
+  const allowedTargetRoles = new Set(["all", "member", "admin", "super_admin", "superadmin"]);
+  if (!allowedTargetRoles.has(targetRole)) {
+    res.status(400).json({ error: "Invalid meeting audience role." });
+    return;
+  }
+  const targetTeamIds = Array.isArray(body.targetTeamIds)
+    ? [...new Set(body.targetTeamIds.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 100)
+    : String(body.targetTeamIds ?? "").split(/[ ,]+/).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, 100);
+  const agenda = typeof body.agenda === "string" ? body.agenda.trim().slice(0, 4000) : "";
+  const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 8000) : "";
   const item = await create("meeting", {
     title: parsed.data.title,
     provider,
@@ -2888,6 +3330,10 @@ router.post("/meetings", async (req, res): Promise<void> => {
     roomName,
     scheduledAt: parsed.data.scheduledAt,
     anydeskId: rawAnydeskId || null,
+    agenda,
+    notes,
+    targetRole,
+    targetTeamIds,
   });
   await activity("Meeting created", "meetings", parsed.data.title);
 

@@ -33,7 +33,7 @@ const clean = (value: unknown) => String(value ?? "").trim();
 
 function isAdmin(req: Request): boolean {
   const member = (req as Request & { member?: Stored }).member;
-  return ["admin", "superadmin", "manager"].includes(clean(member?.payload.role));
+  return ["admin", "super_admin", "superadmin", "manager"].includes(clean(member?.payload.role));
 }
 
 function idParam(value: string | string[] | undefined): number {

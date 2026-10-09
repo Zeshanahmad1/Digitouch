@@ -10,7 +10,7 @@
  * This file re-implements the same hook names / query-key names that
  * src/App.tsx, src/hooks/use-current-member.ts,
  * src/components/new-group-modal.tsx and
- * src/components/superadmin-panel.tsx import, wired directly to the real
+ * src/components/cloud-administrator-panel.tsx import, wired directly to the real
  * REST endpoints in api-server/src/routes/operation.ts via the existing
  * apiFetch() helper + @tanstack/react-query. No other file needs to
  * change — vite.config.ts and tsconfig.json alias

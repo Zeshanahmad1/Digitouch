@@ -32,7 +32,7 @@ function memberOf(req: Request): Stored | undefined {
 
 function isAdmin(req: Request): boolean {
   const role = String(memberOf(req)?.payload.role ?? "member");
-  return role === "admin" || role === "superadmin";
+  return role === "admin" || role === "super_admin" || role === "superadmin";
 }
 
 function requireAdmin(req: Request, res: Response): boolean {

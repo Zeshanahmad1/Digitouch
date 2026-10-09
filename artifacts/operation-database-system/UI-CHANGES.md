@@ -1,3 +1,4 @@
+- Refined live notice marquee alignment, increased banner height, and slowed the scroll for easier reading.
 # UI replacement — Operation Database System
 - `src/index.css` is now the single stylesheet / design system (tokens → Tailwind map → base → shell → components → modules → responsive).
 - Removed: `saas-theme.css`, `ui-design-system.css`, `App-fixed.tsx`, ~40 `.bak`/`.backup` files, legacy `dt-*`, `ds-*`, `zl-*` CSS.

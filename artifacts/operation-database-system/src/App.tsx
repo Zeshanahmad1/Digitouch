@@ -8,7 +8,7 @@ import ManagementCenter from "./components/management-center";
 // Object.entries on an `any` value). This does not affect how the app
 // actually runs — Vite/esbuild does not type-check — it only silences the
 // separate `tsc --noEmit` gate in the build/typecheck script.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -39,6 +39,7 @@ import {
   CalendarDays,
   Check,
   CheckCheck,
+  Clock,
   Headphones,
   ClipboardList,
   Copy,
@@ -53,6 +54,11 @@ import {
   LayoutDashboard,
   Loader2,
   LockKeyhole,
+  LifeBuoy,
+  Wrench,
+  Contact,
+  Eye,
+  ChevronRight,
   Mail,
   MessageCircle,
   LogOut,
@@ -63,6 +69,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Pencil,
+  Lock,
   Plus,
   RefreshCw,
   Sun,
@@ -77,6 +84,7 @@ import {
   Table2,
   Trash2,
   Upload,
+  UserRound,
   Users,
   Video,
   Wifi,
@@ -90,7 +98,17 @@ import { EmailSetupPanel } from "@/components/email-setup-panel";
 import { DtRegister } from "@/components/dt-register";
 import { MeetingAiPanel } from "@/components/meeting-ai-panel";
 import { InlineText } from "@/components/inline-cell";
-import { SuperadminPanel } from "@/components/superadmin-panel";
+import { useAccessState, usePublicMaintenance, pageIdFor } from "@/hooks/use-access-state";
+import { UserAvatar } from "@/components/user-avatar";
+import { MaintenancePage } from "@/components/maintenance-page";
+import ComplaintsCenter from "@/components/complaints-center";
+import CustomersCenter from "@/components/customers-center";
+import ProfilePage from "@/components/profile-editor";
+import { CustomerPortal, PortalTrack } from "@/components/portal";
+import NocOperations, { useNocMeta } from "@/components/noc-operations";
+const NocSetup = lazy(() => import("@/components/noc-setup"));
+// Loaded on demand so the control code is only downloaded by the Cloud Administrator.
+const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
 import LiveMonitor from "@/components/live-monitor";
 import { useConfirmDelete } from "@/components/confirm-delete";
 import {
@@ -109,6 +127,7 @@ import { AttachmentThumbs } from "@/components/attachment-thumbs";
 import { LiveSupportConsole, PublicSupportChat, SupportChatAlerts, SupportChatNavBadge } from "@/components/support-chat";
 import {
   useCurrentMember,
+  useCurrentMemberState,
   useIsAdmin,
   roleLabel,
 } from "@/hooks/use-current-member";
@@ -233,16 +252,16 @@ const clerkAppearance = {
     logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
   },
   variables: {
-    colorPrimary: "#2563EB",
-    colorForeground: "#0f172a",
-    colorMutedForeground: "#64748b",
-    colorDanger: "#dc2626",
-    colorBackground: "#ffffff",
-    colorInput: "#F8FAFC",
-    colorInputForeground: "#0f172a",
-    colorNeutral: "#E2E8F0",
-    fontFamily: "Manrope, sans-serif",
-    borderRadius: "0.65rem",
+    colorPrimary: "#1A7770",
+    colorForeground: "#1D3439",
+    colorMutedForeground: "#627779",
+    colorDanger: "#C84B3D",
+    colorBackground: "#FBFAF5",
+    colorInput: "#F2F0E8",
+    colorInputForeground: "#1D3439",
+    colorNeutral: "#D6D4C9",
+    fontFamily: "DM Sans, sans-serif",
+    borderRadius: "0.7rem",
   },
   elements: {
     rootBox: "w-full flex justify-center",
@@ -262,7 +281,7 @@ const clerkAppearance = {
     logoBox: "h-16",
     logoImage: "max-h-16 max-w-[180px] object-contain",
     socialButtonsBlockButton: "border-border bg-card hover:bg-muted/50",
-    formButtonPrimary: "bg-blue-600 hover:bg-blue-700",
+    formButtonPrimary: "bg-primary hover:brightness-95",
     formFieldInput: "border-border bg-muted/50 text-foreground",
     footerAction: "bg-transparent",
     dividerLine: "bg-muted",
@@ -274,30 +293,82 @@ const clerkAppearance = {
 };
 
 const nav = [
-  {
-    href: "/",
-    label: "Live dashboard",
-    icon: LayoutDashboard,
-    adminOnly: true,
-  },
-  { href: "/databases", label: "Database manager", icon: DatabaseIcon },
-  { href: "/duplicates", label: "Duplicate engine", icon: Copy },
-  { href: "/translator", label: "Translator", icon: Globe2 },
-  { href: "/tickets", label: "Support inbox", icon: ClipboardList },
+  { href: "/", label: "Live dashboard", icon: LayoutDashboard, adminOnly: true },
+  { href: "/noc-operations", label: "NOC Operations", icon: Server, nocOnly: true },
+  { href: "/complaints", label: "Customer Complaints", icon: LifeBuoy },
+  { href: "/tickets", label: "Ticket Management", icon: ClipboardList },
   { href: "/live-support", label: "Live support", icon: Headphones },
+  { href: "/monitoring", label: "Monitoring", icon: Activity, adminOnly: true },
   { href: "/chat", label: "Team chat", icon: MessageCircle },
   { href: "/notices", label: "Notice board", icon: Bell },
-  { href: "/monitoring", label: "Monitoring", icon: Activity, adminOnly: true },
-  { href: "/team", label: "Team & roles", icon: Users },
   { href: "/meetings", label: "Meetings", icon: CalendarDays },
+  { href: "/translator", label: "Translator", icon: Globe2 },
+  { href: "/noc-setup", label: "NOC Setup", icon: Settings, managementOnly: true },
+  { href: "/team", label: "NOC Personnel & Roles", icon: Users, managementOnly: true },
+  { href: "/databases", label: "Database manager", icon: DatabaseIcon, adminOnly: true },
+  { href: "/duplicates", label: "Duplicate engine", icon: Copy, adminOnly: true },
+  { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
+  { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
-  {
-    href: "/superadmin",
-    label: "Superadmin",
-    icon: ShieldCheck,
-    superadminOnly: true,
-  },
+  { href: "/profile", label: "My Profile", icon: UserRound },
 ];
+
+
+function buildNavGroups(role: string) {
+  // Role is supplied by the canonical signed-in member profile. Keep the stored
+  // role values compatible with the existing database/auth model.
+  const account = {
+    id: "my-workspace",
+    label: "My Workspace",
+    icon: Settings,
+    items: ["/profile", "/settings"],
+  };
+
+  if (role === "superadmin") {
+    return [
+      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/"] },
+      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator"] },
+      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/noc-setup", "/team"] },
+      { id: "customer-support", label: "Customers & Support", icon: LifeBuoy, items: ["/customers", "/complaints", "/tickets", "/live-support"] },
+      { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
+      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+      account,
+    ];
+  }
+
+  if (role === "super_admin") {
+    return [
+      { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
+      { id: "noc-management", label: "NOC Management", icon: Server, items: ["/noc-operations", "/noc-setup", "/team"] },
+      { id: "support-oversight", label: "Support & Escalations", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
+      { id: "system-tools", label: "Monitoring & Data Tools", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
+      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+      account,
+    ];
+  }
+
+  if (role === "admin") {
+    return [
+      { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
+      { id: "operations", label: "NOC & Operations", icon: Wrench, items: ["/noc-operations", "/monitoring"] },
+      { id: "support-desk", label: "Customer Support", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
+      { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates", "/translator"] },
+      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+      account,
+    ];
+  }
+
+  // The normal team-member profile is the app's NOC/team-user role. The NOC
+  // Operations link itself is still filtered unless the server confirms NOC
+  // access (or the signed-in member is a management role).
+  return [
+    { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations"] },
+    { id: "support-desk", label: "Support Desk", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
+    { id: "team-communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+    { id: "tools", label: "Tools", icon: Wrench, items: ["/translator"] },
+    account,
+  ];
+}
 
 const languages = [
   ["en", "English"],
@@ -597,6 +668,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       : "light";
   });
   const { user } = useUser();
+  const { sessionId } = useAuth();
   const { signOut } = useClerk();
   const health = useHealthCheck({
     query: { queryKey: ["/api/healthz"], refetchInterval: 30000 },
@@ -604,8 +676,30 @@ function Shell({ children }: { children: React.ReactNode }) {
   const alerts = useLiveAlerts();
   useGlobalAutoRefresh();
   const me = useCurrentMember();
+  // The server deduplicates by Clerk session ID, so StrictMode, remounts, and
+  // multiple API requests cannot create repeated sign-in audit entries.
+  useEffect(() => {
+    if (!user || !sessionId || !me?.id) return;
+    void apiFetch("/auth/sign-in-event", { method: "POST", body: JSON.stringify({}) }).catch(() => undefined);
+  }, [user?.id, sessionId, me?.id]);
+  const access = useAccessState();
+  const noc = useNocMeta();
+  const isCloudAdmin = me?.role === "superadmin";
+  const navGroups = useMemo(() => buildNavGroups(me?.role ?? "member"), [me?.role]);
+  const [openNavGroup, setOpenNavGroup] = useState("");
+  const pageFlags = access.flagsFor(location);
+  // The Cloud Administrator is never restricted; everyone else follows the panel's settings.
+  const pageIsLocked = !isCloudAdmin && pageFlags.locked === true;
+  const pageIsOff = !isCloudAdmin && pageFlags.enabled === false;
+  const pageIsReadOnly = !isCloudAdmin && pageFlags.readOnly === true;
+  const maintenanceOn = Boolean(access.state?.maintenance.enabled);
   const active =
     nav.find((item) => item.href === location)?.label ?? "Workspace";
+
+  useEffect(() => {
+    const current = navGroups.find((group) => group.items.includes(location));
+    setOpenNavGroup(current?.id ?? navGroups[0]?.id ?? "");
+  }, [location, navGroups]);
 
   useEffect(() => {
     const applyThemePreference = (preference: string | null) => {
@@ -675,7 +769,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem("ops-sidebar-collapsed") === "1";
+      return localStorage.getItem("ops-sidebar-collapsed-v2") === "1";
     } catch {
       return false;
     }
@@ -683,7 +777,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const toggleCollapsed = () =>
     setCollapsed((value) => {
       try {
-        localStorage.setItem("ops-sidebar-collapsed", value ? "0" : "1");
+        localStorage.setItem("ops-sidebar-collapsed-v2", value ? "0" : "1");
       } catch {
         /* preference is optional */
       }
@@ -709,32 +803,77 @@ function Shell({ children }: { children: React.ReactNode }) {
             <DatabaseIcon size={18} />
           </div>
           <div className="sb-brand-copy">
-            <strong>Operation Database System</strong>
-            <span>Operations workspace</span>
+            <strong>Digi-Touch Operations</strong>
+            <span>{me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : me?.nocLevel ? "NOC Team Workspace" : "Team Member Workspace"}</span>
           </div>
         </div>
+        <Link
+          href="/profile"
+          className="sb-profile-card"
+          title="View your profile"
+          onClick={() => setMobileOpen(false)}
+          data-testid="link-profile"
+        >
+          <UserAvatar name={displayName} size={36} />
+          <div>
+            <strong>{displayName}</strong>
+            <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
+          </div>
+          <ChevronRight size={14} aria-hidden="true" />
+        </Link>
         <nav id="primary-navigation" className="sb-nav" aria-label="Main">
-          {nav
-            .filter(
+          {navGroups.map((group) => {
+            const items = nav.filter(
               (item) =>
-                (!item.superadminOnly || me?.role === "superadmin") &&
-                (!item.adminOnly || me?.isAdmin),
-            )
-            .map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                data-testid={`link-nav-${label.toLowerCase().replaceAll(" ", "-")}`}
-                className={location === href ? "active" : ""}
-                aria-current={location === href ? "page" : undefined}
-                title={label}
-                onClick={() => setMobileOpen(false)}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-                {href === "/live-support" && <SupportChatNavBadge />}
-              </Link>
-            ))}
+                group.items.includes(item.href) &&
+                (!item.nocOnly || me?.isAdmin || Boolean(noc.data)) &&
+                (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
+                (!item.cloudOnly || isCloudAdmin) &&
+                (!item.adminOnly || me?.isAdmin) &&
+                (isCloudAdmin || !access.isDisabled(item.href)),
+            );
+            if (!items.length) return null;
+            const expanded = openNavGroup === group.id;
+            const GroupIcon = group.icon;
+            return (
+              <div key={group.id} className="sb-nav-group">
+                <button
+                  type="button"
+                  className={`sb-nav-group-head ${expanded ? "open" : ""}`}
+                  aria-label={group.label}
+                  aria-expanded={expanded}
+                  onClick={() => setOpenNavGroup((current) => current === group.id ? "" : group.id)}
+                  title={group.label}
+                >
+                  <GroupIcon size={14} aria-hidden="true" />
+                  <span>{group.label}</span>
+                  {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+                </button>
+                {expanded && (
+                  <div className="sb-nav-group-items">
+                    {items.map(({ href, label, icon: Icon }) => (
+                      <Link
+                        key={href}
+                        href={href}
+                        data-testid={`link-nav-${label.toLowerCase().replaceAll(" ", "-")}`}
+                        className={location === href ? "active" : ""}
+                        aria-current={location === href ? "page" : undefined}
+                        title={label}
+                        onClick={() => setMobileOpen(false)}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        <span>{label}</span>
+                        {access.isLocked(href) && (
+                          <Lock size={12} className="sb-lock-icon" aria-label="Locked by the Cloud Administrator" />
+                        )}
+                        {href === "/live-support" && <SupportChatNavBadge />}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </nav>
         <div className="sb-sidebar-status">
           <span className={health.isError ? "status-dot warn" : "status-dot"} />
@@ -750,18 +889,15 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <div className="sb-user">
-          <span className="sb-avatar" aria-hidden="true">
-            {initials}
-          </span>
           <div>
-            <strong>{displayName}</strong>
-            <small>{me ? roleLabel(me.role) : "Operator"}</small>
+            <strong>Signed in</strong>
+            <small>{displayName}</small>
           </div>
           <button
             type="button"
             aria-label="Sign out"
             title="Sign out"
-            onClick={() => signOut({ redirectUrl: basePath || "/" })}
+            onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}
           >
             <LogOut size={15} />
           </button>
@@ -799,6 +935,8 @@ function Shell({ children }: { children: React.ReactNode }) {
               {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
             <span className="truncate text-sm font-semibold">{active}</span>
+            {pageIsLocked && <Lock size={14} className="sb-lock-icon" aria-label="Locked by the Cloud Administrator" />}
+            {pageIsReadOnly && <Eye size={14} className="sb-lock-icon" aria-label="Read-only" />}
           </div>
           <div className="sb-header-actions">
             <div className="sb-time">
@@ -821,22 +959,50 @@ function Shell({ children }: { children: React.ReactNode }) {
               {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
             </button>
             <GlobalNotificationCenter />
-            <div className="sb-profile">
-              <span className="sb-avatar" aria-hidden="true">
-                {initials}
-              </span>
+            <Link href="/profile" className="sb-profile" title="View your profile">
+              <UserAvatar name={displayName} size={32} />
               <div>
                 <strong>{displayName}</strong>
-                <small>{me ? roleLabel(me.role) : "Operator"}</small>
+                <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
               </div>
-            </div>
+            </Link>
           </div>
         </header>
         <NoticeMarquee />
         <SupportChatAlerts />
         <main className="sb-main">
           <div className="sb-content">
-            <div className="flex-1">{children}</div>
+            {isCloudAdmin && maintenanceOn && (
+              <div className="page-lock-banner" role="status">
+                <Wrench size={15} aria-hidden="true" />
+                <div>
+                  <strong>Maintenance mode is ON</strong>
+                  <span>Everyone except the Cloud Administrator currently sees the maintenance page.</span>
+                </div>
+              </div>
+            )}
+            {pageIsReadOnly && !pageIsLocked && !pageIsOff && (
+              <div className="page-lock-banner" role="status">
+                <Eye size={15} aria-hidden="true" />
+                <div>
+                  <strong>Read-only mode</strong>
+                  <span>You can view this page, but changes are not saved right now.</span>
+                </div>
+              </div>
+            )}
+            <div className="flex-1">
+              {pageIsOff ? (
+                <NotFound />
+              ) : pageIsLocked ? (
+                <div className="tk-card tk-empty" role="status">
+                  <Lock size={22} aria-hidden="true" />
+                  <h2>This page is locked</h2>
+                  <p>It has been locked by the Cloud Administrator and cannot be opened right now.</p>
+                </div>
+              ) : (
+                children
+              )}
+            </div>
             <footer className="sb-footer">
               Developed by Zeeshan-labs
             </footer>
@@ -1858,6 +2024,8 @@ function Translator() {
     translatedText: string;
     provider: string;
   } | null>(null);
+  const [history, setHistory] = useState<Array<{ source: string; translatedText: string; from: string; to: string }>>([]);
+  const [copyState, setCopyState] = useState("");
   const translate = useTranslateText();
   const run = () =>
     translate.mutate(
@@ -1869,7 +2037,11 @@ function Translator() {
           autoDetect: from === "auto",
         },
       },
-      { onSuccess: setResult },
+      { onSuccess: (value) => {
+          setResult(value);
+          setHistory((items) => [{ source, translatedText: value.translatedText, from, to }, ...items.filter((item) => item.source !== source || item.to !== to)].slice(0, 8));
+          setCopyState("");
+        } },
     );
   const swap = () => {
     if (from === "auto") {
@@ -1954,11 +2126,11 @@ function Translator() {
               placeholder="Paste text to translate…"
               className="min-h-[250px] w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground/55"
             />
-            <div className="mt-3 flex justify-end">
-              <Button
-                onClick={run}
-                disabled={!source.trim() || translate.isPending}
-              >
+            <div className="mt-3 flex flex-wrap justify-between gap-2">
+              <Button variant="quiet" onClick={() => { setSource(""); setResult(null); setCopyState(""); }} disabled={!source && !result}>
+                <X size={13} /> Clear
+              </Button>
+              <Button onClick={run} disabled={!source.trim() || translate.isPending}>
                 <Globe2 size={14} />
                 {translate.isPending ? "Translating…" : "Translate"}
               </Button>
@@ -1970,9 +2142,12 @@ function Translator() {
                 Translation
               </span>
               {result && (
-                <span className="font-mono text-[10px] text-primary">
-                  {result.provider}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] text-primary">{result.provider}</span>
+                  <Button variant="quiet" onClick={() => { if (navigator.clipboard?.writeText) { void navigator.clipboard.writeText(result.translatedText).then(() => setCopyState("Copied"), () => setCopyState("Copy unavailable")); } else { setCopyState("Copy unavailable"); } }}>
+                    <Copy size={12} /> {copyState || "Copy"}
+                  </Button>
+                </div>
               )}
             </div>
             {translate.isError ? (
@@ -1994,6 +2169,23 @@ function Translator() {
             )}
           </div>
         </div>
+        {history.length > 0 && (
+          <div className="border-t border-border p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-xs font-extrabold">Recent translations (this session)</h3>
+              <Button variant="quiet" onClick={() => setHistory([])}>Clear history</Button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {history.map((item, index) => (
+                <button key={`${item.source}-${item.to}-${index}`} type="button" onClick={() => { setSource(item.source); setFrom(item.from); setTo(item.to); setResult({ translatedText: item.translatedText, provider: "History" }); }} className="rounded-lg border border-border p-3 text-left hover:bg-muted/50">
+                  <span className="block text-[10px] font-bold text-muted-foreground">{languageName(item.from)} → {languageName(item.to)}</span>
+                  <span className="mt-1 block line-clamp-2 text-xs">{item.source}</span>
+                  <span className="mt-1 block line-clamp-2 text-xs text-primary">{item.translatedText}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </Panel>
     </>
   );
@@ -2761,6 +2953,17 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                     <option>high</option>
                     <option>urgent</option>
                   </select>
+
+                  {active.trackUrl && (
+                    <a
+                      href={active.trackUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 px-3 py-2 text-[10px] font-extrabold text-primary hover:bg-primary/5"
+                    >
+                      <ExternalLink size={13} /> Customer Portal
+                    </a>
+                  )}
 
                   {isAdmin && (
                     <button
@@ -3561,7 +3764,7 @@ function Support() {
   );
 }
 
-function RoleBadge({ role }: { role: "member" | "admin" | "superadmin" }) {
+function RoleBadge({ role }: { role: string }) {
   return (
     <span
       className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${
@@ -3640,7 +3843,12 @@ function GlobalNotificationCenter() {
   }, []);
 
   const markRead = async (item: (typeof items)[number]) => {
-    if (actionBusy || item.read) return;
+    const go = () => {
+      const link = (item as { link?: string }).link;
+      if (link) window.location.assign(`${basePath}${link}`);
+    };
+    if (item.read) return go();
+    if (actionBusy) return;
     setActionBusy(true);
     setActionError("");
     try {
@@ -3654,6 +3862,7 @@ function GlobalNotificationCenter() {
         ),
       );
       setUnread((count) => Math.max(0, count - 1));
+      go();
     } catch (e) {
       setActionError(
         e instanceof Error ? e.message : "Could not mark notification as read.",
@@ -3798,7 +4007,7 @@ function GlobalNotificationCenter() {
                   key={item.id}
                   type="button"
                   onClick={() => void markRead(item)}
-                  disabled={actionBusy || item.read}
+                  disabled={actionBusy}
                   className={`flex w-full gap-3 border-b border-border px-4 py-3 text-left transition hover:bg-muted/50 ${
                     item.read ? "opacity-60" : "bg-primary/[.035]"
                   }`}
@@ -3855,9 +4064,22 @@ function Chat() {
     query: { queryKey: getListConversationsQueryKey(), refetchInterval: 8000 },
   });
   const [selected, setSelected] = useState<number | null>(null);
+  const [conversationSearch, setConversationSearch] = useState("");
+  const [messageSearch, setMessageSearch] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [chatTargetLanguage, setChatTargetLanguage] = useState("ur");
+  const [translatedChatMessages, setTranslatedChatMessages] = useState<Record<number, string>>({});
+  const presence = useQuery({
+    queryKey: ["chat-presence"],
+    queryFn: () => apiFetch<any[]>("/chat/presence"),
+    refetchInterval: 15000,
+  });
+  const filteredConversations = (conversations.data ?? []).filter((item: any) =>
+    String(item.name ?? "").toLowerCase().includes(conversationSearch.toLowerCase()),
+  );
   const active =
-    conversations.data?.find((item) => item.id === selected) ??
-    conversations.data?.[0];
+    filteredConversations.find((item) => item.id === selected) ??
+    filteredConversations[0];
   const messages = useListMessages(active?.id ?? 0, {
     query: {
       queryKey: getListMessagesQueryKey(active?.id ?? 0),
@@ -3865,6 +4087,10 @@ function Chat() {
       refetchInterval: 5000,
     },
   });
+  const visibleMessages = (messages.data ?? []).filter((message: any) =>
+    (!messageSearch.trim() || String(message.body ?? "").toLowerCase().includes(messageSearch.trim().toLowerCase()) || String(message.senderName ?? "").toLowerCase().includes(messageSearch.trim().toLowerCase())) &&
+    (!pinnedOnly || Boolean(message.pinnedAt))
+  );
   const [body, setBody] = useState("");
   const [quote, setQuote] = useState<{ id: number; body: string } | null>(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -3904,6 +4130,20 @@ function Chat() {
   const refresh = () =>
     active &&
     void qc.invalidateQueries({ queryKey: getListMessagesQueryKey(active.id) });
+
+  const translateChatMessage = async (messageId: number, text: string) => {
+    try {
+      const value = await apiFetch<any>("/translations", {
+        method: "POST",
+        body: JSON.stringify({ text, toLanguage: chatTargetLanguage, autoDetect: true }),
+      });
+      if (!value?.translatedText) throw new Error("Translation provider returned no translation.");
+      setTranslatedChatMessages((items) => ({ ...items, [messageId]: String(value.translatedText) }));
+      setSendError(null);
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : "Translation service unavailable.");
+    }
+  };
 
   const sendAttachment = (
     attachmentUrl: string,
@@ -3994,7 +4234,7 @@ function Chat() {
         <Panel className="overflow-hidden">
           <PanelHead
             title="Conversations"
-            detail={`${conversations.data?.length ?? 0} active`}
+            detail={`${filteredConversations.length} shown · ${conversations.data?.length ?? 0} active`}
             action={
               active && (
                 <div className="flex items-center gap-1">
@@ -4038,8 +4278,18 @@ function Chat() {
               detail="Start a group to open a collaboration channel."
             />
           ) : (
+            <>
+            <div className="border-b border-border p-3">
+              <input aria-label="Search conversations" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="Search conversations…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+              <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Team online presence">
+                <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Team presence</span>
+                {(presence.data ?? []).filter((person: any) => person.online).slice(0, 6).map((person: any) => <span key={person.id} title={`${person.name} is online`} className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-[10px]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{person.name}</span>)}
+                {!(presence.data ?? []).some((person: any) => person.online) && <span className="text-[10px] text-muted-foreground">No teammates active in the last 90 seconds</span>}
+                {presence.isError && <span className="text-[10px] text-amber-600">Presence unavailable</span>}
+              </div>
+            </div>
             <div className="divide-y divide-border">
-              {conversations.data.map((conversation) => {
+              {filteredConversations.map((conversation) => {
                 const avatarUrl = (
                   conversation as unknown as { avatarUrl?: string | null }
                 ).avatarUrl;
@@ -4106,6 +4356,7 @@ function Chat() {
                 );
               })}
             </div>
+            </>
           )}
         </Panel>
         <Panel className="min-w-0 overflow-hidden">
@@ -4142,6 +4393,7 @@ function Chat() {
             />
           ) : (
             <div className="flex h-[calc(610px-58px)] flex-col">
+              <div className="flex flex-wrap gap-2 border-b border-border p-3"><input aria-label="Search messages" value={messageSearch} onChange={(event) => setMessageSearch(event.target.value)} placeholder="Search messages in this conversation…" className="min-w-[180px] flex-1 rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" /><label className="inline-flex items-center gap-2 px-2 text-[11px]"><input type="checkbox" checked={pinnedOnly} onChange={(event) => setPinnedOnly(event.target.checked)} />Pinned only</label><label className="flex items-center gap-1 text-[11px] text-muted-foreground">Translate to<select aria-label="Translate chat messages to" value={chatTargetLanguage} onChange={(event) => setChatTargetLanguage(event.target.value)} className="rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground"><option value="ur">Urdu</option><option value="en">English</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="fr">French</option></select></label></div>
               <div className="chat-wallpaper flex-1 overflow-y-auto p-5">
                 {messages.isLoading ? (
                   <Busy />
@@ -4151,8 +4403,10 @@ function Chat() {
                     title="No messages yet"
                     detail="Send the first message in this channel."
                   />
+                ) : !visibleMessages.length ? (
+                  <Empty icon={Search} title="No matching messages" detail="Change the search text or turn off Pinned only." />
                 ) : (
-                  messages.data.map((message) => {
+                  visibleMessages.map((message) => {
                     const senderEmail = (
                       message as unknown as { senderEmail?: string | null }
                     ).senderEmail;
@@ -4196,9 +4450,12 @@ function Chat() {
                               {message.quotedBody}
                             </div>
                           )}
-                          <p className="whitespace-pre-wrap text-[13.5px] leading-5">
-                            {message.body}
-                          </p>
+                          {(message as any).pinnedAt && <div className="mb-1 text-[9px] font-black uppercase tracking-wide text-primary">📌 Pinned message</div>}
+                          <p className="whitespace-pre-wrap text-[13.5px] leading-5">{message.body}</p>
+                          <button type="button" onClick={() => void translateChatMessage(Number(message.id), String(message.body ?? ""))} className="mt-1 text-[10px] font-bold text-primary hover:underline">Translate message</button>
+                          {translatedChatMessages[Number(message.id)] && <div className="mt-1 rounded-md border border-primary/20 bg-background/70 p-2 text-xs"><div className="mb-1 text-[9px] font-bold uppercase tracking-wide text-primary">Translation · {chatTargetLanguage.toUpperCase()}</div><p className="whitespace-pre-wrap leading-5">{translatedChatMessages[Number(message.id)]}</p></div>}
+                          {!!(message as any).reactions?.length && <div className="mt-2 flex flex-wrap gap-1">{(message as any).reactions.map((reaction: any) => <button key={reaction.emoji} type="button" title={`${reaction.count} reaction(s)`} onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji: reaction.emoji }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Reaction failed."); } }} className={`rounded-full border px-2 py-0.5 text-[10px] ${reaction.reacted ? "border-primary bg-primary/10" : "border-border bg-background"}`}>{reaction.emoji} {reaction.count}</button>)}</div>}
+                          <div className="mt-2 flex flex-wrap gap-1">{["👍", "❤️", "😂", "👀", "✅"].map((emoji) => <button key={emoji} type="button" aria-label={`React ${emoji}`} title={`React ${emoji}`} onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Reaction failed."); } }} className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-background">{emoji}</button>)}</div>
                           {message.attachmentUrl &&
                             isAudioAttachment(message) && (
                               <audio
@@ -4239,6 +4496,11 @@ function Chat() {
                                 className="transition-opacity hover:text-primary"
                               >
                                 Quote
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button type="button" onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/pin`, { method: "POST", body: JSON.stringify({ pinned: !(message as any).pinnedAt }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Pin update failed."); } }} className="transition-opacity hover:text-primary">
+                                {(message as any).pinnedAt ? "Unpin" : "Pin"}
                               </button>
                             )}
                             {isAdmin && (
@@ -4369,8 +4631,20 @@ function Notices() {
   const remove = useDeleteNotice();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [noticeSearch, setNoticeSearch] = useState("");
+  const [noticePriority, setNoticePriority] = useState("normal");
+  const [noticeTargetRole, setNoticeTargetRole] = useState("all");
+  const [noticeTargetTeamIds, setNoticeTargetTeamIds] = useState("");
+  const [noticeExpiresAt, setNoticeExpiresAt] = useState("");
+  const [noticePinned, setNoticePinned] = useState(false);
+  const [showNoticeHistory, setShowNoticeHistory] = useState(false);
+  const [noticeHistory, setNoticeHistory] = useState<any[]>([]);
+  const [noticeHistoryError, setNoticeHistoryError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [viewingNotice, setViewingNotice] = useState<any | null>(null);
+  const [noticeTargetLanguage, setNoticeTargetLanguage] = useState("ur");
+  const [noticeTranslation, setNoticeTranslation] = useState("");
+  const [noticeTranslationError, setNoticeTranslationError] = useState("");
   const [acknowledgedIds, setAcknowledgedIds] = useState<
     Record<number, boolean>
   >({});
@@ -4379,6 +4653,19 @@ function Notices() {
 
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: getListNoticesQueryKey() });
+
+  const translateOpenNotice = async () => {
+    if (!viewingNotice?.body) return;
+    setNoticeTranslation("");
+    setNoticeTranslationError("");
+    try {
+      const value = await apiFetch<any>("/translations", { method: "POST", body: JSON.stringify({ text: String(viewingNotice.body), toLanguage: noticeTargetLanguage, autoDetect: true }) });
+      if (!value?.translatedText) throw new Error("Translation provider returned no translation.");
+      setNoticeTranslation(String(value.translatedText));
+    } catch (error) {
+      setNoticeTranslationError(error instanceof Error ? error.message : "Translation service unavailable.");
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -4405,7 +4692,7 @@ function Notices() {
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (!title.trim() || !body.trim()) return;
-    const data = { title, body };
+    const data = { title, body, priority: noticePriority, targetRole: noticeTargetRole, targetTeamIds: noticeTargetTeamIds, expiresAt: noticeExpiresAt ? new Date(noticeExpiresAt).toISOString() : null, pinned: noticePinned };
     if (editing) {
       update.mutate(
         { noticeId: editing, data },
@@ -4414,6 +4701,11 @@ function Notices() {
             setEditing(null);
             setTitle("");
             setBody("");
+            setNoticePriority("normal");
+            setNoticeTargetRole("all");
+            setNoticeTargetTeamIds("");
+            setNoticeExpiresAt("");
+            setNoticePinned(false);
             refresh();
           },
         },
@@ -4425,6 +4717,11 @@ function Notices() {
           onSuccess: () => {
             setTitle("");
             setBody("");
+            setNoticePriority("normal");
+            setNoticeTargetRole("all");
+            setNoticeTargetTeamIds("");
+            setNoticeExpiresAt("");
+            setNoticePinned(false);
             refresh();
           },
         },
@@ -4459,18 +4756,9 @@ function Notices() {
         eyebrow="Admin comms · published internally"
         title="Notice board"
         detail="Give the whole team a reliable source of truth for changes, incidents, and operational decisions."
-        action={
-          isAdmin && (
-            <Button
-              variant="quiet"
-              onClick={() => document.getElementById("notice-title")?.focus()}
-            >
-              <Plus size={14} />
-              Draft notice
-            </Button>
-          )
-        }
+        action={isAdmin && <div className="flex gap-2"><Button variant="quiet" onClick={async () => { const next = !showNoticeHistory; setShowNoticeHistory(next); if (next) { setNoticeHistoryError(""); try { setNoticeHistory(await apiFetch<any[]>("/notices/history")); } catch (e) { setNoticeHistoryError(e instanceof Error ? e.message : "History could not be loaded."); } } }}><Clock size={14} />{showNoticeHistory ? "Hide history" : "Notice history"}</Button><Button onClick={() => document.getElementById("notice-title")?.focus()}><Plus size={14} />Draft notice</Button></div>}
       />
+      {isAdmin && showNoticeHistory && <Panel className="mb-5"><PanelHead title="Notice history" detail="Create, update and delete snapshots from the audit history." action={<Clock size={14} />} />{noticeHistoryError && <p role="alert" className="p-3 text-xs text-destructive">{noticeHistoryError}</p>}<div className="divide-y divide-border">{noticeHistory.length ? noticeHistory.map((item: any, index: number) => <div key={`${item.id ?? index}-${index}`} className="flex flex-wrap items-start justify-between gap-3 p-3 text-xs"><div><p className="font-bold">{item.title ?? item.payload?.title ?? "Notice snapshot"}</p><p className="mt-1 text-muted-foreground">{item.action ?? item.payload?.action ?? "Changed"} · {formatDate(item.createdAt ?? item.payload?.createdAt)}</p></div><span className="max-w-xl whitespace-pre-wrap text-muted-foreground">{String(item.body ?? item.payload?.body ?? "").slice(0, 260)}</span></div>) : <p className="p-4 text-xs text-muted-foreground">No saved notice history is available.</p>}</div></Panel>}
       <div
         className={
           isAdmin ? "grid gap-5 xl:grid-cols-[1.3fr_.7fr]" : "grid gap-5"
@@ -4484,10 +4772,13 @@ function Notices() {
                 ? "Loading notices…"
                 : list.isError
                   ? "Notice list unavailable"
-                  : `${list.data?.length ?? 0} active notices`
+                  : `${(list.data ?? []).filter((item: any) => `${item.title ?? ""} ${item.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase())).length} shown · ${list.data?.length ?? 0} active`
             }
             action={<Bell size={15} className="text-primary" />}
           />
+          <div className="border-b border-border p-3">
+            <input aria-label="Search notices" value={noticeSearch} onChange={(event) => setNoticeSearch(event.target.value)} placeholder="Search notices and announcements…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+          </div>
           {ackError && (
             <p
               role="alert"
@@ -4508,7 +4799,7 @@ function Notices() {
             />
           ) : (
             <div className="divide-y divide-border">
-              {list.data.map((notice) => {
+              {(list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase())).map((notice) => {
                 const acknowledged = Boolean(
                   acknowledgedIds[Number(notice.id)],
                 );
@@ -4522,9 +4813,8 @@ function Notices() {
                         <h3 className="text-base font-extrabold tracking-tight">
                           {notice.title}
                         </h3>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {notice.authorName} · {formatDate(notice.updatedAt)}
-                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">{notice.authorName} · {formatDate(notice.updatedAt)}</p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">{(notice.pinned || notice.priority === "critical" || notice.priority === "high") && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-black uppercase text-primary">{notice.pinned ? "Pinned · " : ""}{notice.priority ?? "normal"}</span>}{notice.expiresAt && <span className="rounded-full bg-muted px-2 py-0.5 text-[9px] font-bold text-muted-foreground">Expires {formatDate(notice.expiresAt)}</span>}</div>
                         <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground">
                           {notice.body}
                         </p>
@@ -4532,7 +4822,7 @@ function Notices() {
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setViewingNotice(notice)}
+                          onClick={() => { setViewingNotice(notice); setNoticeTranslation(""); setNoticeTranslationError(""); }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-extrabold hover:bg-muted"
                         >
                           <ExternalLink size={13} />
@@ -4560,6 +4850,11 @@ function Notices() {
                                 setEditing(notice.id);
                                 setTitle(notice.title);
                                 setBody(notice.body);
+                                setNoticePriority(notice.priority ?? "normal");
+                                setNoticeTargetRole(notice.targetRole ?? notice.targetRoles?.[0] ?? "all");
+                                setNoticeTargetTeamIds(Array.isArray(notice.targetTeamIds) ? notice.targetTeamIds.join(",") : String(notice.targetTeamIds ?? ""));
+                                setNoticeExpiresAt(notice.expiresAt ? new Date(notice.expiresAt).toISOString().slice(0,16) : "");
+                                setNoticePinned(Boolean(notice.pinned));
                               }}
                               className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"
                             >
@@ -4614,6 +4909,13 @@ function Notices() {
                 placeholder="What does the team need to know?"
                 className="min-h-[150px] w-full resize-none rounded-md border border-input bg-background p-3 text-sm leading-6 outline-none"
               />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-[11px] font-bold">Priority<select value={noticePriority} onChange={(event) => setNoticePriority(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+                <label className="space-y-1 text-[11px] font-bold">Audience role<select value={noticeTargetRole} onChange={(event) => setNoticeTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="superadmin">Cloud Administrator</option></select></label>
+                <label className="space-y-1 text-[11px] font-bold">Target team IDs (optional)<input value={noticeTargetTeamIds} onChange={(event) => setNoticeTargetTeamIds(event.target.value)} placeholder="e.g. 2, 4" className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
+                <label className="space-y-1 text-[11px] font-bold">Expiry (optional)<input type="datetime-local" value={noticeExpiresAt} onChange={(event) => setNoticeExpiresAt(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={noticePinned} onChange={(event) => setNoticePinned(event.target.checked)} />Pin notice to top</label>
               <div className="flex gap-2">
                 <Button
                   type="submit"
@@ -4629,6 +4931,11 @@ function Notices() {
                       setEditing(null);
                       setTitle("");
                       setBody("");
+                      setNoticePriority("normal");
+                      setNoticeTargetRole("all");
+                      setNoticeTargetTeamIds("");
+                      setNoticeExpiresAt("");
+                      setNoticePinned(false);
                     }}
                   >
                     Cancel
@@ -4667,7 +4974,7 @@ function Notices() {
               <button
                 type="button"
                 aria-label="Close notice"
-                onClick={() => setViewingNotice(null)}
+                onClick={() => { setViewingNotice(null); setNoticeTranslation(""); setNoticeTranslationError(""); }}
                 className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"
               >
                 <X size={16} />
@@ -4677,13 +4984,19 @@ function Notices() {
               <div className="whitespace-pre-wrap text-sm leading-7 text-foreground">
                 {viewingNotice.body}
               </div>
+              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                <label className="text-xs font-bold">Translate notice to<select aria-label="Translate notice to" value={noticeTargetLanguage} onChange={(event) => { setNoticeTargetLanguage(event.target.value); setNoticeTranslation(""); setNoticeTranslationError(""); }} className="ml-2 rounded-md border border-input bg-background px-2 py-1.5 font-normal"><option value="ur">Urdu</option><option value="en">English</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="fr">French</option></select></label>
+                <Button variant="quiet" onClick={() => void translateOpenNotice()}>Translate notice</Button>
+              </div>
+              {noticeTranslationError && <p role="alert" className="mt-3 text-xs text-destructive">{noticeTranslationError}</p>}
+              {noticeTranslation && <div className="mt-3 rounded-lg border border-primary/20 bg-primary/[.03] p-3"><div className="mb-1 text-[9px] font-bold uppercase tracking-wide text-primary">Translated notice · {noticeTargetLanguage.toUpperCase()}</div><p className="whitespace-pre-wrap text-sm leading-7">{noticeTranslation}</p><Button variant="quiet" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(noticeTranslation).catch(() => setNoticeTranslationError("Clipboard access is unavailable.")); else setNoticeTranslationError("Clipboard access is unavailable."); }}> <Copy size={12} /> Copy translation</Button></div>}
             </div>
             <div className="flex flex-col gap-3 border-t border-border bg-muted/25 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-xs text-muted-foreground">
                 Please acknowledge after reading this notice.
               </span>
               <div className="flex gap-2">
-                <Button variant="quiet" onClick={() => setViewingNotice(null)}>
+                <Button variant="quiet" onClick={() => { setViewingNotice(null); setNoticeTranslation(""); setNoticeTranslationError(""); }}>
                   Close
                 </Button>
                 <Button
@@ -4833,8 +5146,8 @@ function Team() {
     <>
       <PageIntro
         eyebrow="Access control · accountable ownership"
-        title="Team & roles"
-        detail="See who is active and what access they hold. Role changes are handled exclusively in the Superadmin panel."
+        title="NOC & roles"
+        detail="See NOC personnel, operational access and current account state. Role changes remain under Cloud Administrator control."
         action={
           <Button variant="quiet" onClick={() => list.refetch()}>
             <RefreshCw size={14} />
@@ -4845,7 +5158,7 @@ function Team() {
       <Panel>
         <PanelHead
           title="Operator roster"
-          detail={`${list.data?.length ?? 0} team members`}
+          detail={`${list.data?.length ?? 0} NOC personnel / operators`}
           action={<Users size={15} className="text-primary" />}
         />
         {list.isLoading ? (
@@ -4853,8 +5166,8 @@ function Team() {
         ) : !list.data?.length ? (
           <Empty
             icon={Users}
-            title="No team members"
-            detail="Connect authentication to populate the roster with real accounts."
+            title="No NOC personnel"
+            detail="Connect authentication to populate the roster with real NOC/operator accounts."
           />
         ) : (
           <div className="divide-y divide-border">
@@ -4888,34 +5201,24 @@ function Team() {
   );
 }
 
-function Superadmin() {
-  const me = useCurrentMember();
-  if (!me || me.role !== "superadmin") {
-    return (
-      <>
-        <PageIntro
-          eyebrow="Restricted"
-          title="Superadmin panel"
-          detail="This area is limited to superadmins."
-        />
-        <Panel>
-          <Empty
-            icon={ShieldCheck}
-            title="Superadmin access required"
-            detail="Ask an existing superadmin to promote your account from this panel."
-          />
-        </Panel>
-      </>
-    );
-  }
+function CloudAdministrator() {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  // Stealth: everyone else gets an ordinary "not found" page.
+  if (member?.role !== "superadmin") return <NotFound />;
+  const pages = nav
+    .filter((item) => !["/cloud-administrator", "/customers", "/profile"].includes(item.href))
+    .map((item) => ({ href: item.href, label: item.label }));
   return (
     <>
       <PageIntro
-        eyebrow="Absolute authority · secret elevation"
-        title="Superadmin panel"
-        detail="Assign roles and review system-wide activity. Nothing here is visible to admins or team members."
+        eyebrow="Restricted"
+        title="Cloud Administrator"
+        detail="Control page access, lock or read-only mode, maintenance, the customer portal, user roles and system activity."
       />
-      <SuperadminPanel />
+      <Suspense fallback={<AuthLoading />}>
+        <CloudAdministratorPanel pages={pages} />
+      </Suspense>
     </>
   );
 }
@@ -4950,6 +5253,10 @@ function Meetings() {
   const [provider, setProvider] = useState("internal");
   const [joinUrl, setJoinUrl] = useState("");
   const [anydeskId, setAnydeskId] = useState("");
+  const [agenda, setAgenda] = useState("");
+  const [notes, setNotes] = useState("");
+  const [meetingTargetRole, setMeetingTargetRole] = useState("all");
+  const [meetingTargetTeamIds, setMeetingTargetTeamIds] = useState("");
   const [formError, setFormError] = useState("");
   const [call, setCall] = useState<{
     room: string;
@@ -4957,7 +5264,16 @@ function Meetings() {
     meetingId: number;
   } | null>(null);
   const [aiFor, setAiFor] = useState<number | null>(null);
+  const [meetingView, setMeetingView] = useState("upcoming");
   const needsLink = provider !== "internal";
+  const visibleMeetings = (list.data ?? []).filter((meeting: any) => {
+    const scheduled = Date.parse(String(meeting.scheduledAt ?? ""));
+    return meetingView === "all" || (meetingView === "upcoming" ? !Number.isFinite(scheduled) || scheduled >= Date.now() : Number.isFinite(scheduled) && scheduled < Date.now());
+  });
+  const setMeetingRsvp = async (meetingId: number, status: string) => {
+    try { await apiFetch(`/meetings/${meetingId}/rsvp`, { method: "POST", body: JSON.stringify({ status }) }); await qc.invalidateQueries({ queryKey: getListMeetingsQueryKey() }); }
+    catch (error) { setFormError(error instanceof Error ? error.message : "Meeting RSVP could not be saved."); }
+  };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     setFormError("");
@@ -4981,6 +5297,10 @@ function Meetings() {
           provider,
           joinUrl: needsLink ? joinUrl.trim() : undefined,
           anydeskId: anydeskId.trim() || undefined,
+          agenda: agenda.trim(),
+          notes: notes.trim(),
+          targetRole: meetingTargetRole,
+          targetTeamIds: meetingTargetTeamIds,
         },
       },
       {
@@ -4990,6 +5310,10 @@ function Meetings() {
           setProvider("internal");
           setJoinUrl("");
           setAnydeskId("");
+          setAgenda("");
+          setNotes("");
+          setMeetingTargetRole("all");
+          setMeetingTargetTeamIds("");
           void qc.invalidateQueries({ queryKey: getListMeetingsQueryKey() });
         },
       },
@@ -5092,6 +5416,10 @@ function Meetings() {
                   className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-xs outline-none focus:border-primary"
                 />
               </div>
+              <label className="block space-y-1 text-[11px] font-bold">Agenda<textarea value={agenda} onChange={(event) => setAgenda(event.target.value)} rows={2} maxLength={4000} placeholder="Topics to cover" className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-normal" /></label>
+              <label className="block space-y-1 text-[11px] font-bold">Meeting notes<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} maxLength={8000} placeholder="Preparation notes or notes from prior planning" className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-normal" /></label>
+              <label className="block space-y-1 text-[11px] font-bold">Audience<select value={meetingTargetRole} onChange={(event) => setMeetingTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="superadmin">Cloud Administrator</option></select></label>
+              <label className="block space-y-1 text-[11px] font-bold">Target team IDs (optional)<input value={meetingTargetTeamIds} onChange={(event) => setMeetingTargetTeamIds(event.target.value)} placeholder="e.g. 2, 4" className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs" /></label>
               <Button
                 type="submit"
                 disabled={
@@ -5126,7 +5454,7 @@ function Meetings() {
         )}
         <Panel>
           <PanelHead
-            title="Upcoming meetings"
+            title="Meeting schedule"
             detail={
               list.isLoading
                 ? "Loading meetings…"
@@ -5147,8 +5475,13 @@ function Meetings() {
               detail="Create a meeting when a handoff needs a room, a time, and a clear owner."
             />
           ) : (
-            <div className="divide-y divide-border">
-              {list.data.map((meeting) => (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
+                <div><div className="text-xs font-extrabold">Meeting schedule and history</div><div className="mt-1 text-[10px] text-muted-foreground">{visibleMeetings.length} meeting(s) shown · RSVP status is saved per member</div></div>
+                <select aria-label="Meeting history filter" value={meetingView} onChange={(event) => setMeetingView(event.target.value)} className="rounded-md border border-input bg-background px-3 py-2 text-xs"><option value="upcoming">Upcoming</option><option value="past">Past history</option><option value="all">All meetings</option></select>
+              </div>
+              <div className="divide-y divide-border rounded-lg border border-border">
+              {visibleMeetings.length ? visibleMeetings.map((meeting) => (
                 <div key={meeting.id}>
                 <div
                   className="flex flex-wrap items-center gap-4 px-5 py-5"
@@ -5171,8 +5504,13 @@ function Meetings() {
                         (option) => option.value === meeting.provider,
                       )?.label ?? meeting.provider}
                     </p>
+                    {meeting.agenda && <p className="mt-2 whitespace-pre-wrap text-[11px] text-muted-foreground"><strong>Agenda:</strong> {meeting.agenda}</p>}
+                    {meeting.notes && <p className="mt-1 whitespace-pre-wrap text-[11px] text-muted-foreground"><strong>Notes:</strong> {meeting.notes}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 rounded-lg border border-border p-1" aria-label="Meeting RSVP">
+                      {[["accepted", "Accept"], ["tentative", "Maybe"], ["declined", "Decline"]].map(([status, label]) => <button key={status} type="button" onClick={() => void setMeetingRsvp(Number(meeting.id), status)} className={`rounded px-2 py-1 text-[10px] font-extrabold ${meeting.rsvpStatus === status ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{label}</button>)}
+                    </div>
                     {meeting.provider === "internal" ? (
                       <button
                         onClick={() => {
@@ -5254,7 +5592,8 @@ function Meetings() {
                   </div>
                 )}
                 </div>
-              ))}
+              )) : <div className="p-5 text-xs text-muted-foreground">No {meetingView === "past" ? "past" : "upcoming"} meetings in this view.</div>}
+              </div>
             </div>
           )}
         </Panel>
@@ -5287,7 +5626,7 @@ function AuthLoading() {
 
 function Landing() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-5">
+    <div className="ods-auth-screen flex min-h-[100dvh] items-center justify-center bg-background px-5">
       <div className="w-full max-w-4xl rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-10">
         <div className="grid items-center gap-10 md:grid-cols-[1.1fr_.9fr]">
           <div>
@@ -5300,7 +5639,7 @@ function Landing() {
               Digi-Touch operations
             </p>
             <h1 className="mt-2 text-3xl font-extrabold tracking-[-.04em] sm:text-5xl">
-              Operation Database System
+              Digi-Touch Operations
             </h1>
             <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
               A secure control room for operational data, duplicate analysis,
@@ -5352,7 +5691,7 @@ function Landing() {
 
 function SignInPage() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
+    <div className="ods-auth-screen ods-clerk-screen flex min-h-[100dvh] items-center justify-center bg-background px-4">
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
@@ -5367,7 +5706,7 @@ function SignInPage() {
 
 function SignUpPage() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
+    <div className="ods-auth-screen ods-clerk-screen flex min-h-[100dvh] items-center justify-center bg-background px-4">
       <SignUp
         routing="path"
         path={`${basePath}/sign-up`}
@@ -5399,9 +5738,95 @@ function HomeRedirect() {
   );
 }
 
+/** Cloud Administrator-only pages: everyone else gets a plain 404. */
+function CloudOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "superadmin" ? <>{children}</> : <NotFound />;
+}
+
+function ManagementOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "superadmin" || member?.role === "super_admin" ? <>{children}</> : <NotFound />;
+}
+
+/** Staff-only routes must remain unavailable when a URL is typed directly. */
+function StaffOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.isAdmin ? <>{children}</> : <NotFound />;
+}
+
+/** NOC Operations is for verified NOC-level members or staff management roles. */
+function NocDeskOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.isAdmin || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+}
+
+/** Customers records are Cloud Administrator only; everyone else sees a plain 404. */
+function CustomersGate() {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "superadmin" ? <CustomersCenter /> : <NotFound />;
+}
+
+/**
+ * Maintenance mode: everyone except the Cloud Administrator (including the
+ * public portal and start page) sees the maintenance page. /sign-in stays open
+ * so the Cloud Administrator can still log in. Turning it OFF restores the app
+ * on the next poll / realtime event.
+ */
+function MaintenanceGuard({ children }: { children: React.ReactNode }) {
+  const [location] = useLocation();
+  const { isLoaded, isSignedIn } = useAuth();
+  const { signOut } = useClerk();
+  const status = usePublicMaintenance();
+  const { member, isLoading } = useCurrentMemberState();
+  if (!status.data?.enabled) return <>{children}</>;
+  if (location.startsWith("/sign-in")) return <>{children}</>;
+  if (!isLoaded || (isSignedIn && isLoading)) return <AuthLoading />;
+  if (isSignedIn && member?.role === "superadmin") return <>{children}</>;
+  return (
+    <MaintenancePage note={status.data.note}>
+      {isSignedIn && (
+        <button
+          type="button"
+          className="mt-link"
+          onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}
+        >
+          Sign out
+        </button>
+      )}
+    </MaintenancePage>
+  );
+}
+
+/** Suspended / disabled accounts see a clear message; the API refuses them as well. */
+function AccountGuard({ children }: { children: React.ReactNode }) {
+  const { isSignedIn } = useAuth();
+  const { signOut } = useClerk();
+  const { member } = useCurrentMemberState();
+  const blocked = Boolean(isSignedIn && member && member.role !== "superadmin" && ["suspended", "disabled"].includes(member.status ?? ""));
+  if (!blocked) return <>{children}</>;
+  return (
+    <div className="mt-screen" role="alert">
+      <div className="mt-card">
+        <p className="mt-eyebrow">Digi-Touch Operations</p>
+        <h1 className="mt-title">Account {member?.status}</h1>
+        <div className="mt-banner">Your account is currently {member?.status}. Please contact the Cloud Administrator or your Super Admin to restore access.</div>
+        <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>
+      </div>
+    </div>
+  );
+}
+
 function AppRouter() {
   return (
     <ErrorBoundary>
+      <MaintenanceGuard>
+      <AccountGuard>
       <Switch>
         <Route
           path="/settings"
@@ -5435,7 +5860,9 @@ function AppRouter() {
           path="/databases"
           component={() => (
             <ProtectedPage>
-              <Databases />
+              <StaffOnly>
+                <Databases />
+              </StaffOnly>
             </ProtectedPage>
           )}
         />
@@ -5443,7 +5870,9 @@ function AppRouter() {
           path="/duplicates"
           component={() => (
             <ProtectedPage>
-              <Duplicates />
+              <StaffOnly>
+                <Duplicates />
+              </StaffOnly>
             </ProtectedPage>
           )}
         />
@@ -5489,7 +5918,9 @@ function AppRouter() {
           path="/monitoring"
           component={() => (
             <ProtectedPage>
-              <Monitoring />
+              <StaffOnly>
+                <Monitoring />
+              </StaffOnly>
             </ProtectedPage>
           )}
         />
@@ -5497,7 +5928,31 @@ function AppRouter() {
           path="/team"
           component={() => (
             <ProtectedPage>
-              <Team />
+              <ManagementOnly>
+                <Team />
+              </ManagementOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/noc-operations"
+          component={() => (
+            <ProtectedPage>
+              <NocDeskOnly>
+                <NocOperations />
+              </NocDeskOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/noc-setup"
+          component={() => (
+            <ProtectedPage>
+              <ManagementOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <NocSetup />
+                </Suspense>
+              </ManagementOnly>
             </ProtectedPage>
           )}
         />
@@ -5510,15 +5965,48 @@ function AppRouter() {
           )}
         />
         <Route
-          path="/superadmin"
+          path="/cloud-administrator"
           component={() => (
             <ProtectedPage>
-              <Superadmin />
+              <CloudOnly>
+                <CloudAdministrator />
+              </CloudOnly>
             </ProtectedPage>
           )}
         />
+        <Route
+          path="/complaints"
+          component={() => (
+            <ProtectedPage>
+              <ComplaintsCenter />
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/customers"
+          component={() => (
+            <ProtectedPage>
+              <CustomersGate />
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/profile"
+          component={() => (
+            <ProtectedPage>
+              <ProfilePage />
+            </ProtectedPage>
+          )}
+        />
+        <Route path="/portal" component={CustomerPortal} />
+        <Route
+          path="/portal/track/:token"
+          component={({ params }) => <PortalTrack token={params.token} />}
+        />
         <Route component={NotFound} />
       </Switch>
+      </AccountGuard>
+      </MaintenanceGuard>
     </ErrorBoundary>
   );
 }

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useReverification, useUser } from "@clerk/react";
 import encodeQR from "qr";
+import { ProfileEditor } from "@/components/profile-editor";
 import {
   UserCircle2,
   Palette,
@@ -124,7 +125,12 @@ function Select({ value, onChange, ariaLabel, children }: any) {
 
 export default function SettingsCenter() {
   const { isLoaded, user } = useUser();
-  const [section, setSection] = useState<Section>("profile");
+  const [section, setSection] = useState<Section>(() => {
+    const wanted = new URLSearchParams(window.location.search).get("section");
+    return ["profile", "appearance", "notifications", "security", "twofactor", "about"].includes(wanted ?? "")
+      ? (wanted as Section)
+      : "profile";
+  });
   const [settings, setSettings] = useState<LocalSettings>(() => readSettings());
   const [saved, setSaved] = useState(false);
   const [totp, setTotp] = useState<any>(null);
@@ -202,10 +208,11 @@ export default function SettingsCenter() {
         throw new Error("Clerk did not return a TOTP setup resource.");
       setTotp(resource);
     } catch (err) {
+      const raw = err?.errors?.[0]?.longMessage || (err instanceof Error ? err.message : "");
       setError(
-        err instanceof Error
-          ? err.message
-          : "Could not start authenticator setup.",
+        /not (enabled|allowed)|strategy|disabled/i.test(raw)
+          ? "Authenticator-app 2FA is not switched on for this app yet. In the Clerk Dashboard open Configure → User & authentication → Multi-factor and enable \"Authenticator application\"."
+          : raw || "Could not start authenticator setup.",
       );
     } finally {
       setBusy(false);
@@ -221,7 +228,16 @@ export default function SettingsCenter() {
     setError("");
     try {
       const result = await verifyTOTP(code);
-      const generated = result?.backupCodes ?? [];
+      let generated = result?.backupCodes ?? [];
+      if (!generated.length) {
+        // Some Clerk configurations do not return codes on verify: request them explicitly.
+        try {
+          const fresh = await createBackupCode();
+          generated = fresh?.codes ?? [];
+        } catch {
+          /* the user can still press "Generate new codes" */
+        }
+      }
       await user?.reload();
       setTotp(null);
       setCode("");
@@ -241,8 +257,10 @@ export default function SettingsCenter() {
   };
 
   const remove2FA = async () => {
-    if (!window.confirm("Disable authenticator-app 2FA for this account?"))
-      return;
+    const typed = window.prompt(
+      "Type DISABLE to turn off authenticator-app 2FA. You may be asked to confirm your password or a verification code.",
+    );
+    if (typed?.trim().toUpperCase() !== "DISABLE") return;
     setBusy(true);
     setError("");
     try {
@@ -281,14 +299,14 @@ export default function SettingsCenter() {
   const downloadBackupCodes = () => {
     const blob = new Blob(
       [
-        `Operation Database System\nClerk recovery codes\n\n${backupCodes.join("\n")}\n`,
+        `Digi-Touch Operations\nRecovery codes\n\n${backupCodes.join("\n")}\n`,
       ],
       { type: "text/plain" },
     );
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "operation-database-recovery-codes.txt";
+    a.download = "digi-touch-recovery-codes.txt";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -306,8 +324,8 @@ export default function SettingsCenter() {
       <div className="flex min-h-[680px] flex-col lg:flex-row">
         <aside className="w-full border-b border-border/70 p-4 lg:w-[250px] lg:border-b-0 lg:border-r lg:p-5">
           <div className="mb-5 flex items-center gap-3 px-2">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-blue-600 text-white font-black">
-              OD
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground font-black shadow-sm">
+              DT
             </div>
             <div>
               <p className="text-sm font-extrabold">Settings</p>
@@ -406,23 +424,13 @@ export default function SettingsCenter() {
             <section className="rounded-2xl border border-border bg-background/60 p-5">
               <h2 className="text-base font-extrabold">Profile</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Personal workspace preferences.
+                Your picture and details. They also appear in the sidebar and on your profile page.
               </p>
               <div className="mt-5">
-                <Row title="Display name" detail="Name shown in the workspace.">
-                  <input
-                    aria-label="Display name"
-                    value={settings.displayName}
-                    onChange={(e) =>
-                      setSettings((v) => ({
-                        ...v,
-                        displayName: e.target.value,
-                      }))
-                    }
-                    placeholder={userName}
-                    className="w-[220px] rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
-                  />
-                </Row>
+                <ProfileEditor />
+              </div>
+              <h3 className="mt-8 text-sm font-extrabold">Preferences</h3>
+              <div className="mt-2">
                 <Row
                   title="Timezone"
                   detail="Used for dates and operational timestamps."
@@ -834,7 +842,7 @@ export default function SettingsCenter() {
                 OD
               </div>
               <h2 className="mt-4 text-xl font-extrabold">
-                Operation Database System
+                Digi-Touch Operations
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 A secure operations workspace with Clerk-managed authentication.

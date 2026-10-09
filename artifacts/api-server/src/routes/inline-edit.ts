@@ -2,7 +2,7 @@
 /**
  * Endpoints behind the Excel-like grids and the clean reply workspace.
  *
- *   GET    /support/inline/assignees            active team members (dropdown source)
+ *   GET    /support/inline/assignees            active NOC personnel (dropdown source)
  *   POST   /support/inline/tickets              create a ticket row (DTT-XXXXXX)
  *   PATCH  /support/inline/tickets/:id          patch ONE OR MORE whitelisted cells
  *   PATCH  /support/inline/members/:id          designation / status (NOC workload grid)
@@ -231,7 +231,7 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
           next.assignedName = null;
         } else {
           const target = members.find((m) => m.id === Number(raw));
-          if (!target) throw new Error("Choose an active team member");
+          if (!target) throw new Error("Choose an active NOC person");
           next.assignedTo = target.id;
           next.assignedName = target.name;
           next.agent = target.name;
@@ -254,7 +254,7 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
         }
       } else if (field === "agent" && members.length) {
         const name = clean(raw);
-        if (name && !members.some((m) => m.name === name)) throw new Error("Choose an active team member");
+        if (name && !members.some((m) => m.name === name)) throw new Error("Choose an active NOC person");
         next.agent = name;
         audit.push(`Agent -> ${name || "none"}`);
       } else if (FIELD_RULES[field]) {
@@ -273,16 +273,18 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
     return;
   }
 
+  // ROOT CAUSE of "Resolved does not save": this used to reject the change with
+  // a 422 unless a resolution summary was typed, but the status dropdown only
+  // ever sends { status } — so choosing "Resolved" always failed and the cell
+  // snapped back. The summary is now optional; when none was given a default
+  // one is recorded so the audit trail still shows who resolved it and when.
   if (
     next.status === "resolved" &&
     next.status !== ticket.payload.status &&
     !clean(next.resolutionSummary)
   ) {
-    res.status(422).json({
-      error: "Nothing was saved",
-      errors: { status: "A resolution summary is required to resolve a ticket." },
-    });
-    return;
+    next.resolutionSummary = `Marked resolved by ${clean(member?.payload.name) || "Operator"} on ${new Date().toISOString().slice(0, 10)}`;
+    audit.push("resolutionSummary -> (auto)");
   }
 
   if (next.status && next.status !== ticket.payload.status) {
@@ -323,7 +325,7 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
 
 /**
  * Team-member cells shown in the NOC Team Workload grid. Only the operational
- * fields are editable; role changes stay in the Superadmin panel.
+ * fields are editable; role changes stay in the Cloud Administrator panel.
  */
 router.patch("/support/inline/members/:id", async (req, res) => {
   if (!isAdmin(req)) {
@@ -333,7 +335,7 @@ router.patch("/support/inline/members/:id", async (req, res) => {
   const id = idParam(req.params.id);
   const member = id ? await one("team-member", id) : undefined;
   if (!member) {
-    res.status(404).json({ error: "Team member not found" });
+    res.status(404).json({ error: "NOC personnel not found" });
     return;
   }
   const changes: Record<string, unknown> =

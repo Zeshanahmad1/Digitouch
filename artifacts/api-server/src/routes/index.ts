@@ -9,11 +9,18 @@ import inlineEditRouter from "./inline-edit";
 import meetingAiRouter from "./meeting-ai";
 import realtimeRouter from "./realtime";
 import { publicSupportChatRouter, agentSupportChatRouter } from "./support-chat";
+import cloudRouter, { publicAccessRouter } from "./cloud";
+import complaintsRouter, { publicPortalRouter } from "./complaints";
+import nocRouter from "./noc";
+import orgRouter from "./org";
+import shiftsRouter from "./shifts";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 // Token-authenticated guest chat: must be mounted before the authenticated routers.
+router.use(publicAccessRouter);
+router.use(publicPortalRouter);
 router.use(publicSupportChatRouter);
 router.use(operationRouter);
 router.use(ticketAutomationRouter);
@@ -24,5 +31,10 @@ router.use(agentSupportChatRouter);
 router.use(inlineEditRouter);
 router.use(meetingAiRouter);
 router.use(realtimeRouter);
+router.use(cloudRouter);
+router.use(complaintsRouter);
+router.use(nocRouter);
+router.use(orgRouter);
+router.use(shiftsRouter);
 
 export default router;

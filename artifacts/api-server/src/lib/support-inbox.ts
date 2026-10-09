@@ -2,10 +2,12 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { publish as publishRealtime } from "./realtime";
+import { afterTicketCreated, logEvent as nocLog, notifyCurrentAssignee, routeTicket } from "./noc-engine";
 import nodemailer from "nodemailer";
 import { logger } from "./logger";
 import { DIGI_TOUCH_LOGO_B64 } from "./brand-logo";
 import { generateTicketId } from "./ticket-id";
+import { newPortalTrackToken, portalButtonHtml, portalButtonText } from "./portal-links";
 import { issueTimestampRef, recordRegisterRow, ensureTicketNumbers } from "./dt-register";
 import { isDuplicateFollowUp, recordFollowUp, type FollowUpMatch } from "./followups";
 import {
@@ -119,6 +121,41 @@ export { saveConfig as saveSupportEmailConfig };
  * successful login and mailbox open is proof the account and credentials
  * are correct and reachable.
  */
+/** imapflow throws a bare "Command failed" for NO/BAD replies; the real reason is on the error object. */
+export function describeImapError(err: unknown): string {
+  if (!(err instanceof Error)) return "Unknown error";
+  const e = err as any;
+  const parts: string[] = [];
+  const base = err.message || "Unknown error";
+  const server = typeof e.responseText === "string" ? e.responseText.trim() : "";
+  if (server) parts.push(server);
+  else parts.push(base);
+  if (e.serverResponseCode && !parts[0].includes(String(e.serverResponseCode)))
+    parts.push(`[${e.serverResponseCode}]`);
+  if (e.executedCommand) parts.push(`(command: ${String(e.executedCommand).split(" ")[0]})`);
+  if (e.authenticationFailed || /AUTHENTICATIONFAILED|invalid credentials/i.test(parts.join(" ")))
+    parts.push("— login rejected: re-enter the app password and click Verify again");
+  return parts.join(" ");
+}
+
+/** Single source of truth for IMAP client options, used by both the verify test and the sync. */
+function imapClientOptions(
+  config: Pick<
+    SupportEmailConfig,
+    "imapHost" | "imapPort" | "imapSecure" | "imapUsername" | "imapPassword"
+  >,
+) {
+  const host = (config.imapHost ?? "").trim();
+  const user = (config.imapUsername ?? "").trim();
+  const knownAppPasswordHost = /gmail|google|outlook|office365|hotmail|yahoo/i.test(host);
+  const pass = knownAppPasswordHost
+    ? (config.imapPassword ?? "").replace(/\s+/g, "")
+    : (config.imapPassword ?? "");
+  const port = config.imapPort || 993;
+  const secure = port === 993 ? true : port === 143 ? false : config.imapSecure;
+  return { host, port, secure, auth: { user, pass } };
+}
+
 export async function testImapConnection(
   config: Pick<
     SupportEmailConfig,
@@ -170,7 +207,7 @@ export async function testImapConnection(
       } catch {
         // already disconnected
       }
-      const reason = err instanceof Error ? err.message : "Unknown error";
+      const reason = describeImapError(err);
       return { ok: false, message: `Could not connect: ${reason}` };
     }
   };
@@ -391,6 +428,7 @@ function explainSmtpError(
 /** Real login test against the SMTP server (no mail is sent). Tries the alternate port too and saves the one that works. */
 export async function testSmtpConnection(
   config: SupportEmailConfig,
+  persistAlternate = true,
 ): Promise<{ ok: boolean; message: string }> {
   const primary = resolveSmtp(config);
   if ("error" in primary) return { ok: false, message: primary.error };
@@ -398,11 +436,11 @@ export async function testSmtpConnection(
   for (const [i, plan] of [primary, alternatePlan(primary)].entries()) {
     try {
       await transportFor(plan).verify();
-      if (i > 0)
+      if (i > 0 && persistAlternate)
         await saveConfig({ smtpPort: plan.port, smtpSecure: plan.secure });
       return {
         ok: true,
-        message: `SMTP ready — ${plan.host}:${plan.port}${i > 0 ? " (switched automatically and saved)" : ""}.`,
+        message: `SMTP ready — ${plan.host}:${plan.port}${i > 0 ? (persistAlternate ? " (switched automatically and saved)" : " (alternate port works; settings unchanged)") : ""}.`,
       };
     } catch (err) {
       if (i === 0) last = explainSmtpError(err, plan);
@@ -426,6 +464,7 @@ export async function sendSupportEmailReply(args: {
   /** Message being answered (latest inbound). Defaults to `messageId`. */
   inReplyTo?: string | null;
   replyTo?: string | null;
+  portalUrl?: string | null;
 }): Promise<{ ok: boolean; message: string; messageId?: string }> {
   const config = toConfig(await getSupportEmailRecord());
   if (!config.email || (!config.smtpPassword && !config.imapPassword))
@@ -450,6 +489,16 @@ export async function sendSupportEmailReply(args: {
   // Signature logo: the editor shows it from the app; in the real email it is
   // embedded inline (cid) so Gmail/Outlook show it without "load images".
   let html = args.html ?? null;
+  const portalText = portalButtonText(args.portalUrl ?? null);
+  const portalHtml = portalButtonHtml(args.portalUrl ?? null);
+  const textBody = `${args.body}${portalText}`;
+  const finalHtml = portalHtml
+    ? html
+      ? /<\/body>/i.test(html)
+        ? html.replace(/<\/body>/i, `${portalHtml}</body>`)
+        : `${html}${portalHtml}`
+      : portalHtml
+    : html;
   const attachments: Array<Record<string, unknown>> = [];
   if (html && LOGO_SRC.test(html)) {
     html = html.replace(
@@ -474,8 +523,8 @@ export async function sendSupportEmailReply(args: {
         subject: args.subject.startsWith("Re:")
           ? args.subject
           : `Re: ${args.subject}`,
-        text: args.body,
-        ...(html ? { html } : {}),
+        text: textBody,
+        ...(finalHtml ? { html: finalHtml } : {}),
         ...(attachments.length ? { attachments } : {}),
         inReplyTo: args.inReplyTo || args.messageId || undefined,
         references: args.references?.length
@@ -505,7 +554,7 @@ export async function sendSupportEmailReply(args: {
 
 /**
  * Internal alert mail (follow-up arrived, etc.) from the support mailbox to
- * team members. Reuses the same SMTP plan + port fallback as customer replies.
+ * NOC personnel. Reuses the same SMTP plan + port fallback as customer replies.
  * Mail from the support address to itself is ignored by the inbox sync, so an
  * alert can never be re-ingested as a customer message.
  */
@@ -514,6 +563,8 @@ export async function sendSupportAlertEmail(args: {
   subject: string;
   text: string;
   html?: string;
+  /** Display name for the From header (defaults to the NOC alert sender). */
+  fromName?: string;
 }): Promise<{ ok: boolean; message: string }> {
   const config = toConfig(await getSupportEmailRecord());
   if (!config.email || (!config.smtpPassword && !config.imapPassword))
@@ -528,7 +579,7 @@ export async function sendSupportAlertEmail(args: {
   for (const plan of [primary, alternatePlan(primary)]) {
     try {
       await transportFor(plan).sendMail({
-        from: { name: "Digi-Touch NOC Alerts", address: config.email },
+        from: { name: args.fromName || "Digi-Touch NOC Alerts", address: config.email },
         to: recipients,
         subject: args.subject,
         text: args.text,
@@ -671,7 +722,7 @@ async function findExistingTicket(args: {
         ...(Array.isArray(t.payload.followUpMessageIds) ? t.payload.followUpMessageIds : []),
       ].map(normalizeMessageId);
       const hit = known.find((m) => m && ids.has(m));
-      if (hit) return { ticket: t, match: { matchedBy: kindOf(hit), matchedValue: hit } };
+      if (hit) return { ticket: t, match: { matchedBy: kindOf(String(hit)), matchedValue: String(hit) } };
     }
   }
   return undefined;
@@ -701,6 +752,7 @@ export function syncSupportInbox(): Promise<SyncResult> {
 
 /** Hard ceiling so a stalled IMAP socket can never hang the server or the UI. */
 const SYNC_DEADLINE_MS = 90_000;
+let lastProgressSavedAt = 0;
 const MAX_MESSAGES_PER_SYNC = 200;
 
 async function runSupportInboxSync(): Promise<SyncResult> {
@@ -719,10 +771,7 @@ async function runSupportInboxSync(): Promise<SyncResult> {
   }
 
   const client = new ImapFlow({
-    host: config.imapHost,
-    port: config.imapPort || 993,
-    secure: config.imapSecure,
-    auth: { user: config.imapUsername, pass: config.imapPassword },
+    ...imapClientOptions(config),
     logger: false,
     connectionTimeout: 20_000,
     greetingTimeout: 15_000,
@@ -742,15 +791,17 @@ async function runSupportInboxSync(): Promise<SyncResult> {
     }
   }, SYNC_DEADLINE_MS);
 
-  // Message-IDs we already stored, so a re-delivered mail can never duplicate.
   const seenMessageIds = new Set<string>();
-  for (const t of await records("ticket")) {
-    seenMessageIds.add(normalizeMessageId(t.payload.messageId));
-    if (Array.isArray(t.payload.followUpMessageIds))
-      for (const m of t.payload.followUpMessageIds)
-        seenMessageIds.add(normalizeMessageId(m));
-  }
-  seenMessageIds.delete("");
+  const loadSeenMessageIds = async () => {
+    // Message-IDs we already stored, so a re-delivered mail can never duplicate.
+    for (const t of await records("ticket")) {
+      seenMessageIds.add(normalizeMessageId(t.payload.messageId));
+      if (Array.isArray(t.payload.followUpMessageIds))
+        for (const m of t.payload.followUpMessageIds)
+          seenMessageIds.add(normalizeMessageId(m));
+    }
+    seenMessageIds.delete("");
+  };
 
   let created = 0;
   let attached = 0; // follow-ups added to existing tickets
@@ -768,12 +819,24 @@ async function runSupportInboxSync(): Promise<SyncResult> {
 
   try {
     await client.connect();
-    await client.mailboxOpen("INBOX");
+    const opened: any = await client.mailboxOpen("INBOX");
+    // If the saved high-water mark is beyond the mailbox (mailbox re-created /
+    // UIDVALIDITY changed) nothing would ever sync again. Message-ID dedupe
+    // protects against duplicates, so restart from the beginning.
+    const uidNext = Number(opened?.uidNext ?? 0);
+    if (uidNext > 0 && config.lastUid >= uidNext) {
+      logger.warn({ lastUid: config.lastUid, uidNext }, "Saved UID is ahead of mailbox; resetting");
+      config.lastUid = 0;
+      highestUid = 0;
+    }
 
     // Pull the raw messages first and release the IMAP fetch cursor, so the
     // slow database work below never runs while the server connection idles.
     const batch: Array<{ uid: number; source?: Buffer; envelope?: any }> = [];
-    for await (const message of client.fetch(
+    // `N:*` always returns the newest message even when nothing is newer than
+    // N, which would re-download a full mail every 5 s. Skip when idle.
+    const nothingNew = uidNext > 0 && uidNext <= config.lastUid + 1;
+    for await (const message of nothingNew ? [] : client.fetch(
       `${config.lastUid + 1}:*`,
       { envelope: true, source: true },
       { uid: true },
@@ -783,6 +846,9 @@ async function runSupportInboxSync(): Promise<SyncResult> {
       if (batch.length >= MAX_MESSAGES_PER_SYNC) break;
     }
     batch.sort((x, y) => x.uid - y.uid);
+    // Only load the dedupe index when there is mail to process; at a 5 s poll
+    // rate an idle inbox must stay cheap.
+    if (batch.length) await loadSeenMessageIds();
 
     for (const message of batch) {
       try {
@@ -807,7 +873,8 @@ async function runSupportInboxSync(): Promise<SyncResult> {
     }
     await client.logout();
   } catch (err) {
-    connectionError = err instanceof Error ? err.message : "Unknown error";
+    connectionError = describeImapError(err);
+    logger.warn({ err: connectionError }, "IMAP sync failed");
     try {
       await client.logout();
     } catch {
@@ -819,7 +886,12 @@ async function runSupportInboxSync(): Promise<SyncResult> {
 
   // Progress is saved even after a mid-run connection error, so mails that
   // were already processed are never read (and counted) twice.
-  await progress().catch((err) => logger.error({ err }, "Could not save sync progress"));
+  const changed =
+    created > 0 || attached > 0 || failed > 0 || highestUid !== config.lastUid || Boolean(connectionError);
+  if (changed || Date.now() - lastProgressSavedAt > 60_000) {
+    lastProgressSavedAt = Date.now();
+    await progress().catch((err) => logger.error({ err }, "Could not save sync progress"));
+  }
 
   if (created > 0) {
     await activity(
@@ -945,6 +1017,11 @@ async function processInboundMessage(
       lastAction: `Customer follow-up #${followUps}${reopened ? " (ticket reopened)" : ""}`,
       lastActionAt: nowIso,
     });
+    void nocLog("ticket", existing.id, reopened ? "Customer replied · ticket reopened" : "Customer replied (email)", "customer");
+    void (async () => {
+      const notified = await notifyCurrentAssignee("ticket", existing.id, reopened ? "Customer replied and reopened this ticket" : "Customer replied by email");
+      if (!notified) await routeTicket("ticket", existing.id, { by: "Router" });
+    })().catch(() => undefined);
     const nums = await ensureTicketNumbers(existing);
     await recordRegisterRow({
       key: `FU:${followUpRow.id}`,
@@ -1038,7 +1115,10 @@ async function processInboundMessage(
     dtoTagEnabled: true,
     receivedAt,
     retentionFlag: false,
+    trackToken: newPortalTrackToken(),
   });
+  // Mandatory router: [auto reply] -> route to team / level / agent (never throws).
+  void afterTicketCreated("ticket", ticket.id, "email");
   await recordRegisterRow({
     key: `DTI:${ticket.id}`,
     kind: "DTI",
@@ -1242,7 +1322,9 @@ export function startRetentionSweeper() {
 }
 
 let autoSyncTimer: ReturnType<typeof setInterval> | null = null;
-const AUTO_SYNC_INTERVAL_MS = 60 * 1000;
+export function isInboxAutoSyncRunning() { return autoSyncTimer !== null; }
+const AUTO_SYNC_INTERVAL_MS = 5 * 1000;
+let autoSyncBackoffUntil = 0;
 
 /**
  * Starts the background auto-sync loop for the process lifetime. Safe to
@@ -1253,11 +1335,15 @@ export function startInboxAutoSync() {
   startRetentionSweeper();
   if (autoSyncTimer) return;
   autoSyncTimer = setInterval(async () => {
+    // Never stack runs, and back off after a failure so a bad password or a
+    // provider rate limit is not hammered every 5 seconds.
+    if (syncInFlight || Date.now() < autoSyncBackoffUntil) return;
     try {
       const config = toConfig(await getSupportEmailRecord());
       if (!config.autoSyncEnabled || !config.verified) return;
       const result = await syncSupportInbox();
       if (!result.ok) {
+        autoSyncBackoffUntil = Date.now() + 30_000;
         logger.warn(
           { message: result.message },
           "Support inbox auto-sync skipped",

@@ -16,6 +16,7 @@ export type TicketRow = {
   retentionFlag?: boolean | null;
   createdAt: string;
   updatedAt: string;
+  trackUrl?: string | null;
 };
 
 const TAG_AT_START = /^\s*(?:\[\s*(?:DT[IO]\s*\d+|DTT\s*-\s*\d{6})\s*\]\s*)+/i;
@@ -24,6 +25,11 @@ const priorityStyle: Record<string, string> = {
   high: "bg-warning/10 text-warning",
   medium: "bg-info/10 text-info",
   low: "bg-muted text-muted-foreground",
+};
+const statusStyle: Record<string, string> = {
+  open: "bg-warning/10 text-warning border-warning/25",
+  "in-progress": "bg-primary/10 text-primary border-primary/25",
+  resolved: "bg-success/10 text-success border-success/25",
 };
 
 /** Highlighted, always-first [DTIxxx] / [DTOxxx] tag. */
@@ -145,7 +151,15 @@ export function TicketTable({
           const replies = t.linkedDtos?.length ?? 0;
           const company = t.requesterCompany && t.requesterCompany !== "Not available" ? t.requesterCompany : "";
           return (
-            <tr key={t.id} onClick={(e) => { if ((e.target as HTMLElement).closest("input,select,button,textarea,a")) return; onSelect(t.id); }} data-active={active || undefined} className="zd-row">
+            <tr
+              key={t.id}
+              tabIndex={0}
+              aria-label={`Open ticket ${t.subject}`}
+              onClick={(e) => { if ((e.target as HTMLElement).closest("input,select,button,textarea,a")) return; onSelect(t.id); }}
+              onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onSelect(t.id); } }}
+              data-active={active || undefined}
+              className="zd-row"
+            >
               {isAdmin && (
                 <td onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" checked={selectedIds.includes(t.id)} onChange={(e) => onToggle(t.id, e.target.checked)} aria-label={`Select ${t.subject}`} />
@@ -197,6 +211,7 @@ export function TicketTable({
                     { value: "in-progress", label: "In progress" },
                     { value: "resolved", label: "Resolved" },
                   ]}
+                  tone={(v) => statusStyle[v] ?? statusStyle.open}
                   onSave={(v) => onEdit!(t.id, { status: v })}
                 />
               </td>

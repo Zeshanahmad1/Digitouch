@@ -64,9 +64,17 @@ export async function apiFetch<T>(
       const body = data as {
         error?: unknown;
         message?: unknown;
+        errors?: unknown;
         testResult?: { message?: unknown };
       };
-      if (body.testResult?.message) message = String(body.testResult.message);
+      // Per-field validation errors (e.g. inline edits) are more useful than
+      // the generic "Nothing was saved".
+      const fieldErrors =
+        body.errors && typeof body.errors === "object"
+          ? Object.values(body.errors as Record<string, unknown>).map(String).filter(Boolean)
+          : [];
+      if (fieldErrors.length) message = fieldErrors.join(" ");
+      else if (body.testResult?.message) message = String(body.testResult.message);
       else if (body.error) message = String(body.error);
       else if (body.message) message = String(body.message);
     }

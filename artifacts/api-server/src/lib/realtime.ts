@@ -12,13 +12,17 @@ import type { Response } from "express";
 
 export type RealtimeEvent =
   | { type: "notice"; id: number; title: string; body: string; authorName: string; createdAt: string }
+  | { type: "notice-changed"; id: number; priority: string; createdAt: string }
   | { type: "chat"; conversationId: number; messageId: number; senderId: number; senderName: string }
   | { type: "chat-read"; conversationId: number }
   | { type: "followup"; id: number; ticketReference: string | null; from: string }
   | { type: "reply-deleted"; ids: number[] }
   | { type: "support-chat"; kind: "open" | "message"; ticketId: number; ticketReference: string | null; from: string; subject: string }
   | { type: "tickets-changed"; reason: string }
-  | { type: "meeting-ai"; meetingId: number; active: boolean };
+  | { type: "meeting-ai"; meetingId: number; active: boolean }
+  | { type: "access-changed" }
+  | { type: "member-changed"; memberId: number }
+  | { type: "complaints-changed"; reason: string };
 
 const clients = new Set<Response>();
 

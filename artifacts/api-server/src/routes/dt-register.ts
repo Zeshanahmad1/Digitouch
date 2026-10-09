@@ -14,7 +14,7 @@ const REQUESTER_TYPES = ["client", "customer", "vendor", "internal", "monitoring
 function isAdmin(req: Request): boolean {
   const member = (req as Request & { member?: Stored }).member;
   const role = clean(member?.payload.role) || "member";
-  return role === "admin" || role === "superadmin";
+  return role === "admin" || role === "super_admin" || role === "superadmin";
 }
 
 router.get("/support/dt-register", async (req, res) => {

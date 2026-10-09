@@ -1,0 +1,29 @@
+/**
+ * Single source of truth for the role hierarchy (permission authority only).
+ *
+ *   superadmin  = Cloud Administrator (absolute authority, hidden from others)
+ *   super_admin = Super Admin         (controls Admin + NOC + NOC shifts)
+ *   admin       = Admin / Operations Manager (controls NOC operations)
+ *   member      = everyone else; a member with a NOC level is a "NOC agent"
+ *
+ * NOC level, designation and team are SEPARATE profile fields.
+ * (The stored value "superadmin" is kept for Cloud Administrator so existing
+ * accounts keep working.)
+ */
+export type Role = "member" | "admin" | "super_admin" | "superadmin";
+export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin"];
+const RANK: Record<string, number> = { member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+
+export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
+/** Admin, Super Admin or Cloud Administrator. */
+export const isStaffRole = (role: unknown) => roleRank(role) >= 1;
+export const isSuperAdminOrAbove = (role: unknown) => roleRank(role) >= 2;
+export const isCloudRole = (role: unknown) => role === "superadmin";
+export const ROLE_LABEL: Record<string, string> = {
+  member: "Member / NOC Agent",
+  admin: "Admin / Operations Manager",
+  super_admin: "Super Admin",
+  superadmin: "Cloud Administrator",
+};
+/** Statuses that must be locked out of the API (Cloud Administrator is never locked out). */
+export const BLOCKED_STATUSES = new Set(["suspended", "disabled"]);

@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { getAuth, clerkClient } from "@clerk/express";
 import { db, operationRecordsTable } from "@workspace/db";
+import { touchAgentActivity } from "../lib/noc-engine";
 
 const router: IRouter = Router();
 
@@ -12,7 +13,7 @@ type Stored = {
   createdAt: Date;
   updatedAt: Date;
 };
-type Role = "member" | "admin" | "superadmin";
+type Role = "member" | "admin" | "super_admin" | "superadmin";
 
 const STATUSES = [
   "New",
@@ -134,11 +135,11 @@ function validEmail(value: unknown): boolean {
 
 function roleOf(member: Stored | undefined): Role {
   const role = clean(member?.payload.role);
-  return role === "admin" || role === "superadmin" ? role : "member";
+  return role === "admin" || role === "super_admin" || role === "superadmin" ? role : "member";
 }
 
 function isManagementRole(role: Role): boolean {
-  return role === "admin" || role === "superadmin";
+  return role === "admin" || role === "super_admin" || role === "superadmin";
 }
 
 async function currentMember(req: Request): Promise<Stored | undefined> {
@@ -171,6 +172,8 @@ async function audit(
     action,
     ...context,
   });
+  // Any management action counts as agent activity (resets the inactivity escalation clock).
+  void touchAgentActivity("ticket", ticket.id);
 }
 
 function legacyStatus(value: unknown): (typeof STATUSES)[number] {
@@ -1209,63 +1212,75 @@ router.get("/support/management/live", async (req, res) => {
   const overdue = open.filter((x) => x.n.slaRisk === "overdue").length;
   const alerts: Array<{
     level: "critical" | "warning" | "info";
+    service: "Email" | "Tickets" | "Routing";
     message: string;
   }> = [];
   if (!mailbox.configured)
     alerts.push({
       level: "critical",
+      service: "Email",
       message:
         "No support mailbox is connected — incoming email will not create tickets.",
     });
   else if (!mailbox.verified)
     alerts.push({
       level: "critical",
+      service: "Email",
       message:
         "Support mailbox is not verified. Open Email settings and re-test the connection.",
     });
   if (failedReplies.length)
     alerts.push({
       level: "critical",
+      service: "Email",
       message: `${failedReplies.length} recent repl${failedReplies.length === 1 ? "y" : "ies"} failed to send. Check Email settings → Test sending.`,
     });
   if (overdue)
     alerts.push({
       level: "critical",
+      service: "Tickets",
       message: `${overdue} ticket${overdue === 1 ? "" : "s"} past SLA.`,
     });
   if (mailbox.configured && mailbox.verified && !mailbox.autoSyncEnabled)
     alerts.push({
       level: "warning",
+      service: "Email",
       message:
         "Auto sync is OFF — new emails only arrive when someone clicks Check inbox now.",
     });
   if (mailbox.autoSyncEnabled && (mailbox.minutesSinceSync ?? 0) > 15)
     alerts.push({
       level: "warning",
+      service: "Email",
       message: `Inbox has not synced for ${mailbox.minutesSinceSync} minutes.`,
     });
   if (awaiting.length)
     alerts.push({
       level: "warning",
+      service: "Tickets",
       message: `${awaiting.length} customer follow-up${awaiting.length === 1 ? " is" : "s are"} waiting for an answer.`,
     });
   if (unackOld)
     alerts.push({
       level: "warning",
+      service: "Tickets",
       message: `${unackOld} new ticket${unackOld === 1 ? "" : "s"} not acknowledged for over 30 minutes.`,
     });
   if (stale)
     alerts.push({
       level: "warning",
+      service: "Tickets",
       message: `${stale} ticket${stale === 1 ? "" : "s"} open for 24h+ with no reply sent.`,
     });
   const unassigned = open.filter((x) => !x.n.assignedTo).length;
   if (unassigned)
     alerts.push({
       level: "info",
+      service: "Routing",
       message: `${unassigned} open ticket${unassigned === 1 ? " is" : "s are"} unassigned.`,
     });
 
+  const uniqueAlerts = Array.from(new Map(alerts.map((a) => [`${a.service}|${a.level}|${a.message}`, a])).values());
   res.json({
     role: roleOf(member),
     updatedAt: new Date().toISOString(),
@@ -1315,6 +1330,7 @@ router.get("/support/management/live", async (req, res) => {
     awaiting,
     failedReplies,
     mailbox,
+    alerts: uniqueAlerts,
     system: {
       databases,
       dataRows,

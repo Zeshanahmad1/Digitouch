@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -81,7 +82,7 @@ type Live = {
     uptimeSeconds: number;
     errors24h: number;
   };
-  alerts: { level: "critical" | "warning" | "info"; message: string }[];
+  alerts: { level: "critical" | "warning" | "info"; service?: string; message: string }[];
   recentActivity: {
     id: number;
     action: string;
@@ -233,13 +234,49 @@ function normalizeLive(raw: Partial<Live>): Live {
 }
 
 export default function LiveMonitor() {
+  const [refreshMs, setRefreshMs] = useState(15000);
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [serviceFilter, setServiceFilter] = useState("all");
+  const [showAcknowledged, setShowAcknowledged] = useState(false);
+  const [ackError, setAckError] = useState("");
   const q = useQuery({
     queryKey: ["live-monitor"],
     queryFn: () => apiFetch<Live>("/support/management/live"),
-    refetchInterval: 15000,
+    refetchInterval: refreshMs,
     refetchOnWindowFocus: true,
   });
   const d = q.data ? normalizeLive(q.data) : undefined;
+  const healthQuery = useQuery({
+    queryKey: ["monitoring-service-health"],
+    queryFn: () => apiFetch<any>("/monitoring/health"),
+    refetchInterval: refreshMs,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
+  const ackQuery = useQuery({
+    queryKey: ["monitoring-alert-acknowledgements"],
+    queryFn: () => apiFetch<any[]>("/monitoring/alerts/acknowledgements"),
+    refetchInterval: refreshMs,
+    retry: 1,
+  });
+  const ackKeys = new Set((ackQuery.data ?? []).map((item: any) => String(item.key)));
+  const visibleAlerts = useMemo(() => (d?.alerts ?? []).filter((a) => {
+    const key = `${a.service ?? "Tickets"}|${a.level}|${a.message}`;
+    const acknowledged = ackKeys.has(key);
+    return (severityFilter === "all" || a.level === severityFilter) &&
+      (serviceFilter === "all" || (a.service ?? "Tickets") === serviceFilter) &&
+      (showAcknowledged || !acknowledged);
+  }), [d?.alerts, severityFilter, serviceFilter, showAcknowledged, ackQuery.data]);
+  const acknowledgeAlert = async (alert: any) => {
+    const key = `${alert.service ?? "Tickets"}|${alert.level}|${alert.message}`;
+    setAckError("");
+    try {
+      await apiFetch("/monitoring/alerts/acknowledgements", { method: "POST", body: JSON.stringify({ key }) });
+      await ackQuery.refetch();
+    } catch (error) {
+      setAckError(error instanceof Error ? error.message : "Alert acknowledgement failed.");
+    }
+  };
 
   if (q.isLoading)
     return (
@@ -251,7 +288,7 @@ export default function LiveMonitor() {
     return (
       <div className="premium-panel flex items-center justify-between gap-3 p-5 text-xs">
         <span className="text-destructive">
-          Live monitoring is available to admin / superadmin only, or the server
+          Live monitoring is available to admins / the Cloud Administrator only, or the server
           could not be reached.
         </span>
         <button
@@ -281,8 +318,15 @@ export default function LiveMonitor() {
           </span>
           <h2 className="text-base font-extrabold">Live monitoring</h2>
           <span className="text-[11px] text-muted-foreground">
-            auto-refresh 15s · updated {ago(d.updatedAt)}
+            auto-refresh {refreshMs / 1000}s · updated {ago(d.updatedAt)}
           </span>
+          <label className="sr-only" htmlFor="monitor-refresh-rate">Monitoring refresh rate</label>
+          <select id="monitor-refresh-rate" value={refreshMs} onChange={(event) => setRefreshMs(Number(event.target.value))} className="rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-bold">
+            <option value={5000}>Every 5 sec</option>
+            <option value={15000}>Every 15 sec</option>
+            <option value={30000}>Every 30 sec</option>
+            <option value={60000}>Every 60 sec</option>
+          </select>
         </div>
         <button
           onClick={() => void q.refetch()}
@@ -293,25 +337,28 @@ export default function LiveMonitor() {
         </button>
       </div>
 
+      {/* Service probes report only backend-verified state. */}
+      <Card title="Service health" detail={healthQuery.data?.checkedAt ? `API/database probe ${new Date(healthQuery.data.checkedAt).toLocaleString()} · mail probe ${healthQuery.data?.emailProbeCheckedAt ? new Date(healthQuery.data.emailProbeCheckedAt).toLocaleString() : "pending"}` : "Backend health probes"}>
+        {healthQuery.isError ? <p className="p-4 text-xs text-destructive">Service health endpoint unavailable; no healthy state is assumed.</p> : healthQuery.isLoading ? <p className="p-4 text-xs text-muted-foreground">Checking database, API, routing and workers…</p> : <div className="grid gap-2 p-3 sm:grid-cols-2 xl:grid-cols-3">
+          {(healthQuery.data?.services ?? []).map((item: any) => <div key={item.service} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs"><span className="font-semibold">{String(item.service).replaceAll("-", " ")}</span><span className={`rounded-full px-2 py-1 font-extrabold ${["healthy", "ready", "running", "verified"].includes(String(item.state)) ? "bg-success/10 text-success" : ["checking", "unconfigured", "idle", "not-running", "no-active-members", "unverified"].includes(String(item.state)) ? "bg-warning/10 text-warning" : "bg-destructive/10 text-destructive"}`}>{item.state}</span></div>)}
+          <div className="rounded-lg border border-border px-3 py-2 text-xs">Active staff <strong>{healthQuery.data?.metrics?.activeMembers ?? "—"}</strong> · Open tickets <strong>{healthQuery.data?.metrics?.openTickets ?? "—"}</strong> · Uptime <strong>{healthQuery.data?.metrics?.uptimeSeconds == null ? "—" : `${Math.floor(healthQuery.data.metrics.uptimeSeconds / 3600)}h`}</strong></div>
+        </div>}
+      </Card>
+
       {/* Alerts */}
-      {d.alerts.length ? (
-        <div className="grid gap-2 md:grid-cols-2">
-          {d.alerts.map((a, i) => (
-            <div
-              key={i}
-              className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold ${TONE[a.level]}`}
-            >
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              {a.message}
-            </div>
-          ))}
+      <Card title="Operational alerts" detail={`${visibleAlerts.length} visible · ${ackQuery.data?.length ?? 0} acknowledged identities stored`}>
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+          <select aria-label="Filter alert severity" value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value)} className="rounded-lg border border-border bg-background px-2 py-1.5 text-[11px]"><option value="all">All severities</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Info</option></select>
+          <select aria-label="Filter alert service" value={serviceFilter} onChange={(event) => setServiceFilter(event.target.value)} className="rounded-lg border border-border bg-background px-2 py-1.5 text-[11px]"><option value="all">All services</option><option value="Email">Email</option><option value="Tickets">Tickets</option><option value="Routing">Routing</option></select>
+          <label className="inline-flex items-center gap-2 text-[11px]"><input type="checkbox" checked={showAcknowledged} onChange={(event) => setShowAcknowledged(event.target.checked)} />Show acknowledged</label>
+          {ackError && <span role="alert" className="text-[11px] text-destructive">{ackError}</span>}
         </div>
-      ) : (
-        <div className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2.5 text-xs font-bold text-success">
-          <CheckCircle2 size={14} /> All clear — mailbox healthy, nothing
-          overdue, no replies failing.
-        </div>
-      )}
+        {visibleAlerts.length ? <div className="grid gap-2 p-3 md:grid-cols-2">{visibleAlerts.map((a, i) => {
+          const key = `${a.service ?? "Tickets"}|${a.level}|${a.message}`;
+          const acknowledged = ackKeys.has(key);
+          return <div key={key || i} className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${TONE[a.level]}`}><AlertTriangle size={14} className="mt-0.5 shrink-0" /><div className="min-w-0 flex-1"><div className="mb-1 flex flex-wrap gap-2 text-[9px] font-black uppercase"><span>{a.level}</span><span>· {a.service ?? "Tickets"}</span></div><p className="font-bold">{a.message}</p>{acknowledged ? <p className="mt-2 text-[10px] font-bold">Acknowledged</p> : <button type="button" onClick={() => void acknowledgeAlert(a)} className="mt-2 rounded-md border border-current/25 px-2 py-1 text-[10px] font-extrabold hover:bg-background/50">Acknowledge</button>}</div></div>;
+        })}</div> : <div className="flex items-center gap-2 p-4 text-xs font-bold text-success"><CheckCircle2 size={14} />No unacknowledged alerts match these filters.</div>}
+      </Card>
 
       {/* KPIs */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

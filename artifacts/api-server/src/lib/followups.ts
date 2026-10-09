@@ -78,7 +78,7 @@ async function alertRecipients(ticket: Stored): Promise<string[]> {
   if (direct) return [direct];
   // Unassigned: tell every admin so a follow-up can never go unseen.
   return active
-    .filter((m) => ["admin", "superadmin", "manager"].includes(clean(m.payload.role)))
+    .filter((m) => ["admin", "super_admin", "superadmin", "manager"].includes(clean(m.payload.role)))
     .map((m) => clean(m.payload.email))
     .filter(Boolean);
 }
