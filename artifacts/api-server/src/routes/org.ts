@@ -5,8 +5,8 @@
  *   PATCH /org/users/:id    role · NOC level · designation · teams · status · manager · shift · availability
  *
  * Hierarchy enforced HERE (not in the browser):
- *   Cloud Administrator → anyone (never his own role/status; never the last Cloud Admin)
- *   Super Admin         → Admin + NOC/members only, may only grant Admin/Member
+ *   Cloud Administrator → may assign any supported role to another account; cannot change self or demote the last Cloud Admin.
+ *   Super Admin         → may manage permitted operational profile fields, but role grants are Cloud-only.
  *   everyone else       → 404
  * Authorization on every other route reads the same record on every request,
  * so a promotion/demotion/suspension takes effect on the very next API call,
@@ -64,9 +64,11 @@ router.patch("/org/users/:id", async (req, res) => {
   const note = (action: string, from: string, to: string) => { if (from !== to) changes.push({ action, from: from || "—", to: to || "—" }); };
 
   if (b.role !== undefined) {
+    // Role grants are a Cloud Administrator-only privilege. Super Admin may
+    // manage permitted profile fields, but cannot promote/demote any account.
+    if (!cloud) { res.status(403).json({ error: "Only the Cloud Administrator can change account roles." }); return; }
     const role = clean(b.role) as Role;
     if (!ROLES.includes(role)) { res.status(400).json({ error: "Unknown role." }); return; }
-    if (!cloud && roleRank(role) > 1) { res.status(403).json({ error: "Super Admin can only assign Admin or Member." }); return; }
     if (tRole === "superadmin" && role !== "superadmin" && members.filter((m) => m.payload.role === "superadmin").length < 2) {
       res.status(409).json({ error: "This is the last Cloud Administrator and cannot be demoted." }); return;
     }

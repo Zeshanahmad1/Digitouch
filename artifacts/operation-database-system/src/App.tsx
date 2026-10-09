@@ -305,8 +305,8 @@ const nav = [
   { href: "/translator", label: "Translator", icon: Globe2 },
   { href: "/noc-setup", label: "NOC Setup", icon: Settings, managementOnly: true },
   { href: "/team", label: "NOC Personnel & Roles", icon: Users, managementOnly: true },
-  { href: "/databases", label: "Database manager", icon: DatabaseIcon, adminOnly: true },
-  { href: "/duplicates", label: "Duplicate engine", icon: Copy, adminOnly: true },
+  { href: "/databases", label: "Database manager", icon: DatabaseIcon, nocToolOnly: true },
+  { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocToolOnly: true },
   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -365,6 +365,7 @@ function buildNavGroups(role: string) {
     { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations"] },
     { id: "support-desk", label: "Support Desk", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
     { id: "team-communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
+    { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
     { id: "tools", label: "Tools", icon: Wrench, items: ["/translator"] },
     account,
   ];
@@ -830,6 +831,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
+                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || Boolean(me?.nocLevel)) &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
             if (!items.length) return null;
@@ -5762,6 +5764,13 @@ function StaffOnly({ children }: { children: React.ReactNode }) {
 function NocDeskOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
+  return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+}
+
+/** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
+function NocToolsOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
   return member?.isAdmin || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
 }
 
@@ -5860,9 +5869,9 @@ function AppRouter() {
           path="/databases"
           component={() => (
             <ProtectedPage>
-              <StaffOnly>
+              <NocToolsOnly>
                 <Databases />
-              </StaffOnly>
+              </NocToolsOnly>
             </ProtectedPage>
           )}
         />
@@ -5870,9 +5879,9 @@ function AppRouter() {
           path="/duplicates"
           component={() => (
             <ProtectedPage>
-              <StaffOnly>
+              <NocToolsOnly>
                 <Duplicates />
-              </StaffOnly>
+              </NocToolsOnly>
             </ProtectedPage>
           )}
         />

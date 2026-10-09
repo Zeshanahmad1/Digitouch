@@ -1,7 +1,7 @@
 import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
 
-export type MemberRole = "member" | "admin" | "super_admin" | "superadmin";
+export type MemberRole = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
 
 export type CurrentMember = {
   id: number;
@@ -27,7 +27,8 @@ export function roleLabel(role: MemberRole): string {
   if (role === "superadmin") return "Cloud Administrator";
   if (role === "super_admin") return "Super Admin";
   if (role === "admin") return "Admin";
-  return "NOC Agent";
+  if (role === "read_only_member") return "Read-only Member";
+  return "Team member";
 }
 
 /**

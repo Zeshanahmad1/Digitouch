@@ -9,10 +9,8 @@ import { apiFetch } from "@/lib/api-fetch";
 import {
   getListTeamMembersQueryKey,
   useListTeamMembers,
-  useUpdateMemberRole,
 } from "@workspace/api-client-react";
-import type { MemberRole } from "@/hooks/use-current-member";
-import { roleLabel } from "@/hooks/use-current-member";
+import { useCurrentMember } from "@/hooks/use-current-member";
 import { useConfirmDelete } from "@/components/confirm-delete";
 
 type SystemLogEntry = {
@@ -38,7 +36,21 @@ function UsersAndLogs() {
   const members = useListTeamMembers({
     query: { queryKey: getListTeamMembersQueryKey() },
   });
-  const updateRole = useUpdateMemberRole();
+  const actor = useCurrentMember();
+  const [roleNotice, setRoleNotice] = useState("");
+  const updateRole = useMutation({
+    mutationFn: ({ id, role }: { id: number; role: string }) =>
+      apiFetch<any>(`/org/users/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role, reason: "Changed in Cloud Administrator → User & role management" }),
+      }),
+    onSuccess: async () => {
+      setRoleNotice("Role updated. The user's access is revalidated automatically.");
+      await qc.invalidateQueries({ queryKey: getListTeamMembersQueryKey() });
+      await qc.invalidateQueries({ queryKey: ["org-users"] });
+      await qc.invalidateQueries({ queryKey: ["noc-meta"] });
+    },
+  });
   const removeMember = useMutation({
     mutationFn: (memberId: number) =>
       apiFetch<void>(`/team/members/${memberId}`, { method: "DELETE" }),
@@ -80,6 +92,8 @@ function UsersAndLogs() {
             </p>
           </div>
         </div>
+        {roleNotice && <p className="px-4 pt-3 text-xs text-emerald-600">{roleNotice}</p>}
+        {updateRole.isError && <p className="px-4 pt-3 text-xs text-destructive">{updateRole.error?.message ?? "Role update failed."}</p>}
         <div className="divide-y divide-border">
           {members.data?.map((member) => (
             <div
@@ -95,9 +109,27 @@ function UsersAndLogs() {
                   {member.email}
                 </p>
               </div>
-              <span className="rounded-md border border-input bg-background px-3 py-2 text-xs font-bold" title="Change roles in User management">
-                {member.role === "member" ? "Member" : roleLabel(member.role)}
-              </span>
+              <label className="flex min-w-[190px] flex-col gap-1 text-[10px] font-semibold text-muted-foreground">
+                Account role
+                <select
+                  aria-label={`Change role for ${member.name}`}
+                  className="min-w-[190px] rounded-md border border-input bg-background px-3 py-2 text-xs font-bold text-foreground"
+                  value={member.role ?? "member"}
+                  disabled={updateRole.isPending || member.id === actor?.id}
+                  title={member.id === actor?.id ? "For safety, you cannot change your own role." : "Only the Cloud Administrator can change roles."}
+                  onChange={(event) => {
+                    setRoleNotice("");
+                    updateRole.mutate({ id: member.id, role: event.target.value });
+                  }}
+                >
+                  <option value="member">NOC Agent</option>
+                  <option value="admin">Admin</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="superadmin">Cloud Administrator</option>
+                  <option value="read_only_member">Read-only Member</option>
+                </select>
+                {member.role === "member" && !member.nocLevel ? <span>NOC Level must be assigned separately.</span> : null}
+              </label>
               <button
                 onClick={async () =>
                   (await confirmDelete({ detail: `${member.name} will be removed from the team roster.` })) &&

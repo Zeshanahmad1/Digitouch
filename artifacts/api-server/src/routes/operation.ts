@@ -26,7 +26,6 @@ import {
   TranslateTextBody,
   UpdateDatabaseBody,
   UpdateDatabaseParams,
-  UpdateMemberRoleBody,
   UpdateMemberRoleParams,
   UpdateNoticeBody,
   UpdateNoticeParams,
@@ -109,10 +108,18 @@ router.use(async (req, res, next) => {
       return;
     }
   }
+  const apiPath = (req.originalUrl || req.url || "")
+    .split("?")[0]
+    .replace(/^\/api(?=\/|$)/, "");
+  if (
+    member?.payload.role === "read_only_member" &&
+    ["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase()) &&
+    !["/auth/sign-in-event", "/auth/sign-out-event"].includes(apiPath)
+  ) {
+    res.status(403).json({ error: "This account is read-only. Contact the Cloud Administrator to change its role.", readOnly: true });
+    return;
+  }
   if (member) {
-    const apiPath = (req.originalUrl || req.url || "")
-      .split("?")[0]
-      .replace(/^\/api(?=\/|$)/, "");
     const decision = await decideAccess({
       isCloudAdmin: member.payload.role === "superadmin",
       method: req.method,
@@ -378,7 +385,7 @@ function asId(value: string | string[]): number {
   return Number(Array.isArray(value) ? value[0] : value);
 }
 
-type Role = "member" | "admin" | "super_admin" | "superadmin";
+type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
 
 /**
  * Secure superadmin bootstrap.
@@ -472,7 +479,7 @@ function requireAdmin(
   req: Request,
   res: Parameters<IRouter["get"]>[1] extends never ? never : any,
 ): boolean {
-  if (memberRole(req) === "member") {
+  if (!["admin", "super_admin", "superadmin"].includes(memberRole(req))) {
     res.status(403).json({ error: "Admin access required" });
     return false;
   }
@@ -3042,8 +3049,9 @@ router.patch(
     const params = UpdateMemberRoleParams.safeParse({
       memberId: asId(req.params.memberId),
     });
-    const body = UpdateMemberRoleBody.safeParse(req.body);
-    if (!params.success || !body.success) {
+    const requestedRole = typeof req.body?.role === "string" ? req.body.role : "";
+    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "superadmin", "read_only_member"]);
+    if (!params.success || !allowedRoles.has(requestedRole as Role)) {
       res.status(400).json({ error: "Invalid role update" });
       return;
     }
@@ -3059,7 +3067,7 @@ router.patch(
     }
     if (
       current.payload.role === "superadmin" &&
-      body.data.role !== "superadmin" &&
+      requestedRole !== "superadmin" &&
       (await records("team-member")).filter((m) => m.payload.role === "superadmin").length < 2
     ) {
       res.status(409).json({ error: "This is the last Cloud Administrator and cannot be demoted." });
@@ -3067,7 +3075,7 @@ router.patch(
     }
     const item = await update("team-member", current.id, {
       ...current.payload,
-      role: body.data.role,
+      role: requestedRole as Role,
     });
     if (!item) {
       res.status(404).json({ error: "NOC personnel not found" });
@@ -3076,7 +3084,7 @@ router.patch(
     await activity(
       "Team role updated",
       "team",
-      `${current.payload.name ?? "Member"} → ${body.data.role}`,
+      `${current.payload.name ?? "Member"} → ${requestedRole}`,
     );
     res.json(withDates(item));
   },

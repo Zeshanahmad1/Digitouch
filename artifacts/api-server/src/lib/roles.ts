@@ -10,9 +10,9 @@
  * (The stored value "superadmin" is kept for Cloud Administrator so existing
  * accounts keep working.)
  */
-export type Role = "member" | "admin" | "super_admin" | "superadmin";
-export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin"];
-const RANK: Record<string, number> = { member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+export type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
+export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
+const RANK: Record<string, number> = { member: 0, read_only_member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
 
 export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
 /** Admin, Super Admin or Cloud Administrator. */
@@ -24,6 +24,7 @@ export const ROLE_LABEL: Record<string, string> = {
   admin: "Admin / Operations Manager",
   super_admin: "Super Admin",
   superadmin: "Cloud Administrator",
+  read_only_member: "Read-only Member",
 };
 /** Statuses that must be locked out of the API (Cloud Administrator is never locked out). */
 export const BLOCKED_STATUSES = new Set(["suspended", "disabled"]);

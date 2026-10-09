@@ -5,17 +5,23 @@ import { Loader2, Search, X, ArrowUp, ArrowDown } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { AVAIL_LABEL, useNocMeta } from "@/components/noc-operations";
 
-const ROLE_LABEL = { member: "NOC Agent", admin: "Admin / Operations Manager", super_admin: "Super Admin", superadmin: "Cloud Administrator" };
-const RANK = { member: 0, admin: 1, super_admin: 2, superadmin: 3 };
+const ROLE_LABEL = { member: "Member / NOC Agent", admin: "Admin", super_admin: "Super Admin", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+const ROLE_OPTION_LABEL = { member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+const RANK = { member: 0, read_only_member: 0, admin: 1, super_admin: 2, superadmin: 3 };
 const STATUS_LABEL = { active: "Active", suspended: "Suspended", disabled: "Disabled", inactive: "Inactive" };
 export const displayRole = (role, level) => (role === "member" && level ? "NOC Agent" : ROLE_LABEL[role] ?? role);
 
 function Editor({ user, meta, cloud, onClose }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ role: user.role, nocLevel: user.levelKey ?? "", designationId: user.designationId ?? "", teamIds: user.teamIds, status: ["suspended", "disabled"].includes(user.status) ? user.status : "active", managerId: user.managerId ?? "", shiftStart: user.shiftStart, shiftEnd: user.shiftEnd, availability: user.availability, reason: "" });
-  const roles = cloud ? ["member", "admin", "super_admin", "superadmin"] : ["member", "admin"];
+  const roles = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
   const save = useMutation({
-    mutationFn: () => apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ ...f, designationId: Number(f.designationId) || 0, managerId: Number(f.managerId) || 0 }) }),
+    mutationFn: () => {
+      const payload = { ...f, designationId: Number(f.designationId) || 0, managerId: Number(f.managerId) || 0 };
+      // Non-Cloud administrators may edit operational profile fields, never roles.
+      if (!cloud) delete payload.role;
+      return apiFetch<any>(`/org/users/${user.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+    },
     onSuccess: () => { void qc.invalidateQueries(); onClose(); },
   });
   const quick = (dir) => {
@@ -36,7 +42,7 @@ function Editor({ user, meta, cloud, onClose }) {
         <button type="button" className="tk-btn tk-btn-ghost" onClick={() => quick("down")}><ArrowDown size={13} /> Demote one NOC level</button>
       </div>
       <div className="tk-props">
-        <label>Role (permissions)<select className="tk-input" value={f.role} onChange={set("role")}>{roles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
+        {cloud ? <label>Role (Cloud Administrator only)<select className="tk-input" value={f.role} onChange={set("role")}>{roles.map((r) => <option key={r} value={r}>{ROLE_OPTION_LABEL[r]}</option>)}</select></label> : <div><p className="tk-sub">Role (permissions)</p><p className="tk-muted">{displayRole(user.role, user.levelKey)} · Only the Cloud Administrator can change roles.</p></div>}
         <label>NOC level<select className="tk-input" value={f.nocLevel} onChange={set("nocLevel")}><option value="">Not a NOC agent</option>{meta.levels.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}</select></label>
         <label>Designation<select className="tk-input" value={f.designationId} onChange={pickDes}><option value="">None</option>{meta.designations.filter((d) => d.active !== false || d.id === user.designationId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Account status<select className="tk-input" value={f.status} onChange={set("status")}><option value="active">Active</option><option value="suspended">Suspended (blocked, restorable)</option><option value="disabled">Disabled</option></select></label>

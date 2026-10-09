@@ -314,7 +314,8 @@ export async function getAgents(): Promise<Agent[]> {
       shiftStart: clean(p.shiftStart), shiftEnd: clean(p.shiftEnd),
       managerId: p.managerId == null || p.managerId === "" ? null : Number(p.managerId),
       portalAccess: p.portalAccess === true, notifyEmail: p.notifyEmail !== false,
-      active: !["inactive", "suspended", "disabled"].includes(clean(p.status)), load: load.get(m.id) ?? 0,
+      // Read-only members may view records but must never be selected for new NOC assignments.
+      active: clean(p.role) !== "read_only_member" && !["inactive", "suspended", "disabled"].includes(clean(p.status)), load: load.get(m.id) ?? 0,
       status: clean(p.status) || "active",
       onDuty: duty.has(m.id) ? duty.get(m.id)!.onDuty : null,
     };
