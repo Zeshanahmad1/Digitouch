@@ -885,8 +885,16 @@ const customerView = (c: Stored, tickets: Stored[]) => {
   };
 };
 
+// Read access: the customers table in Live support is for every signed-in team member
+// (NOC Agents included). Read-only accounts, and anything that is not a team member, are refused.
+// Editing and deleting customers stays with the Cloud Administrator (see the routes below).
+const canViewCustomers = (req: Request) => {
+  const role = memberOf(req)?.payload.role;
+  return Boolean(role) && String(role) !== "read_only_member";
+};
+
 router.get("/customers", async (req, res) => {
-  if (!isCloudAdmin(req)) return notFound(res);
+  if (!canViewCustomers(req)) return notFound(res);
   const type = clean(req.query.type).toLowerCase();
   const search = clean(req.query.q).toLowerCase();
   const [customers, tickets] = await Promise.all([records(CUSTOMER), records(TICKET)]);

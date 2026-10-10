@@ -357,6 +357,10 @@ export function LiveSupportConsole() {
             <input type="checkbox" checked={awaitingOnly} onChange={(e) => setAwaitingOnly(e.target.checked)} />
             Awaiting reply only ({awaitingCount})
           </label>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" onClick={() => void list.refetch?.()} style={{ fontSize: 11, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer" }}>Refresh</button>
+            <button type="button" disabled={!convSearch && !awaitingOnly} onClick={() => { setConvSearch(""); setAwaitingOnly(false); }} style={{ fontSize: 11, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer", opacity: !convSearch && !awaitingOnly ? 0.5 : 1 }}>Clear</button>
+          </div>
         </div>
         {list.isLoading ? <p className="sc-empty">Loading…</p> : !list.data?.length ? (
           <p className="sc-empty">No guest conversations yet. They appear when a client opens the chat button from a reply.</p>

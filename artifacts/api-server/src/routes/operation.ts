@@ -66,6 +66,8 @@ import { buildChatLink, chatButtonHtml, chatButtonText } from "../lib/support-ch
 import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
 import { decideAccess } from "../lib/access-control";
+import { isTeamWideGroup, validMemberIds } from "../lib/chat-access";
+import { collapseAuthDuplicates, hasRecentEquivalentAuthEvent } from "../lib/activity-dedupe";
 import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom } from "../lib/roles";
 import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
 const router: IRouter = Router();
@@ -293,10 +295,14 @@ async function upsertChatReceipt(
 }
 
 async function chatRecipients(conversation: Stored, senderId: number) {
-  const memberIds = Array.isArray(conversation.payload.memberIds)
-    ? conversation.payload.memberIds.map(Number).filter(Number.isFinite)
-    : [];
-  return memberIds.filter((id) => id > 0 && id !== senderId);
+  // A group with no explicit members is team-wide: every active team member is a recipient.
+  if (isTeamWideGroup(conversation.payload.kind, conversation.payload.memberIds)) {
+    return (await records("team-member"))
+      .filter((item) => !BLOCKED_STATUSES.has(String(item.payload.status ?? "")))
+      .map((item) => item.id)
+      .filter((id) => id !== senderId);
+  }
+  return validMemberIds(conversation.payload.memberIds).filter((id) => id !== senderId);
 }
 
 function canViewConversation(conversation: Stored, member: Stored): boolean {
@@ -304,7 +310,9 @@ function canViewConversation(conversation: Stored, member: Stored): boolean {
   if (["superadmin", "super_admin", "admin"].includes(role)) return true;
   const kind = String(conversation.payload.kind ?? "");
   if (kind === "broadcast") return true;
-  const memberIds = Array.isArray(conversation.payload.memberIds) ? conversation.payload.memberIds.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+  // Groups created without an explicit member list are for the whole team (NOC Agents included).
+  if (isTeamWideGroup(kind, conversation.payload.memberIds)) return true;
+  const memberIds = validMemberIds(conversation.payload.memberIds);
   // A direct or group conversation must explicitly include its participant.
   return memberIds.includes(member.id);
 }
@@ -2210,28 +2218,44 @@ router.get("/support/inbox/status", async (_req, res): Promise<void> => {
   res.json(inboxStatusPayload(config));
 });
 
+let emailSelfHealRunning = false;
+
 router.get("/support/email-config", async (req, res): Promise<void> => {
   if (!requireAdmin(req, res)) return;
-  let config = toConfig(await getSupportEmailRecord());
+  const config = toConfig(await getSupportEmailRecord());
   // Self-heal: a saved mailbox that is marked unverified (for example after a
-  // transient failure at save time) is re-tested here, at most once a minute,
-  // so working credentials do not stay stuck on "Unverified".
+  // transient failure at save time) is re-tested, at most once a minute. The test
+  // runs in the BACKGROUND: an unreachable or slow mail server used to hold this
+  // request open, which left the settings screen stuck on "Loading…". The next
+  // refresh shows the result.
   const lastTested = config.lastTestedAt ? Date.parse(config.lastTestedAt) : 0;
   if (
     !config.verified &&
     config.imapHost &&
     config.imapUsername &&
     config.imapPassword &&
-    Date.now() - lastTested > 60_000
+    Date.now() - lastTested > 60_000 &&
+    !emailSelfHealRunning
   ) {
-    const test = await testImapConnection(config);
-    config = toConfig(
-      await saveSupportEmailConfig({
-        verified: test.ok,
-        lastTestedAt: new Date().toISOString(),
-        lastTestMessage: test.message,
-      }),
-    );
+    emailSelfHealRunning = true;
+    void (async () => {
+      try {
+        const test = await testImapConnection(config);
+        await saveSupportEmailConfig({
+          verified: test.ok,
+          lastTestedAt: new Date().toISOString(),
+          lastTestMessage: test.message,
+        });
+      } catch (error) {
+        console.warn("[support-email] background re-test failed", error);
+        await saveSupportEmailConfig({
+          lastTestedAt: new Date().toISOString(),
+          lastTestMessage: "Connection test could not complete. Check the mail server settings.",
+        }).catch(() => undefined);
+      } finally {
+        emailSelfHealRunning = false;
+      }
+    })();
   }
   res.json(publicConfig(config));
 });
@@ -3328,7 +3352,9 @@ router.post("/auth/sign-in-event", async (req, res): Promise<void> => {
   }
   signInEventInFlight.add(sessionId);
   try {
-    const existing = (await records("activity")).find((item) => item.payload.action === "User signed in" && item.payload.sessionId === sessionId);
+    const activityRows = await records("activity");
+    const existing = activityRows.find((item) => item.payload.action === "User signed in" && item.payload.sessionId === sessionId)
+      || (hasRecentEquivalentAuthEvent(activityRows, { action: "User signed in", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}` }) ? true : undefined);
     if (existing) {
       res.status(200).json({ recorded: false, reason: "already-recorded" });
       return;
@@ -3352,7 +3378,9 @@ router.post("/auth/sign-out-event", async (req, res): Promise<void> => {
   if (signOutEventInFlight.has(sessionId)) { res.status(200).json({ recorded: false, reason: "already-recording" }); return; }
   signOutEventInFlight.add(sessionId);
   try {
-    const existing = (await records("activity")).find((item) => item.payload.action === "User signed out" && item.payload.sessionId === sessionId);
+    const activityRows = await records("activity");
+    const existing = activityRows.find((item) => item.payload.action === "User signed out" && item.payload.sessionId === sessionId)
+      || (hasRecentEquivalentAuthEvent(activityRows, { action: "User signed out", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}` }) ? true : undefined);
     if (existing) { res.status(200).json({ recorded: false, reason: "already-recorded" }); return; }
     await create("activity", { action: "User signed out", category: "auth", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}`, sessionId, eventSource: "sign-out-control" });
     res.status(201).json({ recorded: true });
@@ -3364,7 +3392,9 @@ router.get("/admin/system-log", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
   // Session-scoped idempotency happens in /auth/sign-in-event. Do not collapse
   // events by user/time here: a user can legitimately create two sessions close together.
-  const items = await records("activity");
+  // Repeated sign-in/out rows (several sessions within 2 minutes) are shown once.
+  // Stored rows are untouched; this only affects what the log displays.
+  const items = collapseAuthDuplicates(await records("activity"));
   res.json(items.slice(0, 200).map((item) => withDates(item)));
 });
 

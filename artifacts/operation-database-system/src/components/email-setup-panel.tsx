@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   Trash2,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api-fetch";
+import { ApiError, apiFetch } from "@/lib/api-fetch";
 import { useConfirmDelete } from "@/components/confirm-delete";
 
 type EmailConfig = {
@@ -47,8 +47,18 @@ export function EmailSetupPanel() {
   const qc = useQueryClient();
   const config = useQuery({
     queryKey: EMAIL_CONFIG_KEY,
-    queryFn: () => apiFetch<EmailConfig>("/support/email-config"),
+    // Never wait forever on a slow server: give up after 15 s and show Retry.
+    queryFn: () => apiFetch<EmailConfig>("/support/email-config", { signal: AbortSignal.timeout(15000) }),
+    retry: 1,
   });
+  // While a saved mailbox is still unverified the server re-tests it in the background;
+  // check back every few seconds so the badge updates without a manual refresh.
+  const needsRecheck = Boolean(config.data?.configured && !config.data?.verified);
+  useEffect(() => {
+    if (!needsRecheck) return;
+    const timer = window.setInterval(() => void config.refetch(), 8000);
+    return () => window.clearInterval(timer);
+  }, [needsRecheck]);
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
   const [host, setHost] = useState("");
@@ -221,7 +231,11 @@ export function EmailSetupPanel() {
             role="alert"
             className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive"
           >
-            <p>Could not load inbox configuration.</p>
+            <p>
+              {config.error instanceof ApiError && config.error.status === 403
+                ? "Email settings are available to administrators only."
+                : "Could not load inbox configuration. The server may be busy or the connection slow."}
+            </p>
             <button
               type="button"
               onClick={() => void config.refetch()}

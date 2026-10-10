@@ -1,6 +1,7 @@
 // artifacts/operation-database-system/src/components/ticket-table.tsx
 import { ClipboardList, Loader2 } from "lucide-react";
 import { InlineSelect, InlineText } from "@/components/inline-cell";
+import { slaState } from "@/lib/sla";
 
 export type TicketRow = {
   id: number;
@@ -215,7 +216,15 @@ export function TicketTable({
                   onSave={(v) => onEdit!(t.id, { status: v })}
                 />
               </td>
-              <td className="zd-date">{when(t.createdAt)}</td>
+              <td className="zd-date">
+                {when(t.createdAt)}
+                {(() => {
+                  const sla = slaState(t.createdAt, t.priority, t.status);
+                  if (!sla) return null;
+                  const tone = sla.tone === "overdue" ? "bg-destructive/10 text-destructive" : sla.tone === "soon" ? "bg-warning/10 text-warning" : "bg-muted text-muted-foreground";
+                  return <span className={`mt-1 block w-fit rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${tone}`} title="Response target for this priority">{sla.label}</span>;
+                })()}
+              </td>
             </tr>
           );
         })}

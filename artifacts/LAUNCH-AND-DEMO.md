@@ -26,3 +26,13 @@
 12. Live support: search + awaiting filter, copy email, customers table below (Cloud Admin) with select-all and bulk delete.
 13. Operator roster: select-all and bulk remove (Cloud Admin / Super Admin; own and Cloud Admin seats are protected).
 14. Monitoring: pause auto-refresh, Download report (CSV), Online now panel.
+15. Activity log: repeated sign-in/out rows (same person, within 2 min) show once; new duplicates are no longer written.
+16. Team chat: groups with no explicit member list are team-wide, so NOC Agents see them (and get their notifications).
+17. Tickets: SLA timer badge (default targets urgent 1h / high 4h / medium 24h / low 72h, edit in src/lib/sla.ts).
+18. Topbar "+" Quick actions menu; offline / server-unreachable banner; chat "Mute sound" toggle; bulk deletes need typing DELETE.
+19. Shell: "?" shortcuts dialog; one-time welcome tour.
+20. Dashboard: ticket arrival heatmap. Tickets: priority suggested from wording. Translator: right-to-left display for Urdu/Arabic. Profile: active sessions + "sign out other devices", download my details.
+21. Support > Email settings: loads instantly (mailbox re-test now runs in the background), 15 s timeout with Retry, clear message for non-admins, auto-recheck while unverified.
+22. Speed: cached data for 15 s, heavy screens load on demand with a skeleton, calmer background polling, smooth page transition.
+23. Live support customers table is visible to NOC Agents too (view-only; select/delete stays Cloud Administrator). Ctrl+K lists recent pages first. Desktop notifications (enable in Profile). Meetings: Add to calendar (.ics). Tickets: similar-open-ticket warning.
+24. Controls sweep: Refresh / Clear filters on Notices, Meetings, Team chat, Roster (Clear), Live support console and Customers; Select all + Delete selected (type DELETE) on Notices; Copy on reply templates.

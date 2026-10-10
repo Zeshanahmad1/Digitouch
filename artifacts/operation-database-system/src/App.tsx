@@ -95,23 +95,31 @@ import {
 import { JitsiCallModal, jitsiRoomName } from "@/components/jitsi-call-modal";
 import { NewGroupModal } from "@/components/new-group-modal";
 import { VoiceRecorderButton } from "@/components/voice-recorder-button";
-import { EmailSetupPanel } from "@/components/email-setup-panel";
-import { DtRegister } from "@/components/dt-register";
-import { MeetingAiPanel } from "@/components/meeting-ai-panel";
 import { InlineText } from "@/components/inline-cell";
 import { useAccessState, usePublicMaintenance, pageIdFor } from "@/hooks/use-access-state";
 import { UserAvatar } from "@/components/user-avatar";
 import { MaintenancePage } from "@/components/maintenance-page";
-import ComplaintsCenter from "@/components/complaints-center";
-import CustomersCenter from "@/components/customers-center";
 import LiveSupportCustomers from "@/components/live-support-customers";
 import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, PortalTrack } from "@/components/portal";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
 const NocSetup = lazy(() => import("@/components/noc-setup"));
+const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
+const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ default: m.DtRegister })));
+const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
+const ComplaintsCenter = lazy(() => import("@/components/complaints-center"));
+const CustomersCenter = lazy(() => import("@/components/customers-center"));
 // Loaded on demand so the control code is only downloaded by the Cloud Administrator.
 const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
 import LiveMonitor from "@/components/live-monitor";
+import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
+import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
+import { OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
+import { pushRecent } from "@/lib/recent-pages";
+import { findSimilarOpenTickets } from "@/lib/similar-ticket";
+import { meetingIcs } from "@/lib/ics";
+import { suggestPriority } from "@/lib/priority-hint";
+import { isRtlLanguage } from "@/lib/rtl";
 import { useConfirmDelete } from "@/components/confirm-delete";
 import {
   Dialog,
@@ -231,7 +239,13 @@ declare global {
   }
 }
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    // Data counts as fresh for 15 s, so moving between pages shows cached data instantly instead of
+    // re-requesting everything. Polled screens keep their own refetchInterval; mutations still invalidate.
+    queries: { staleTime: 15_000, retry: 1 },
+  },
+});
 const clerkPubKey = publishableKeyFromHost(
   window.location.hostname,
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
@@ -536,15 +550,28 @@ function exportXlsx(
  * i.e. a new chat message, notice, or meeting invite has arrived. This runs
  * once in the shell so alerts fire from any page in the app.
  */
+/** Browser notification when the tab is in the background (only if the person has allowed it in Profile). */
+function notifyDesktop(title: string, body: string) {
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted" || !document.hidden) return;
+    new Notification(title, { body, tag: title });
+  } catch { /* notifications unavailable */ }
+}
+
+const CHAT_MUTE_KEY = "ops-chat-sound-muted";
+const isChatSoundMuted = () => {
+  try { return localStorage.getItem(CHAT_MUTE_KEY) === "1"; } catch { return false; }
+};
+
 function useLiveAlerts() {
   const summary = useGetDashboardSummary({
     query: {
       queryKey: getGetDashboardSummaryQueryKey(),
-      refetchInterval: 8000,
+      refetchInterval: 10000,
     },
   });
   const meetings = useListMeetings({
-    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: 8000 },
+    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: 10000 },
   });
   const previous = useRef<{
     messages?: number;
@@ -564,7 +591,9 @@ function useLiveAlerts() {
       typeof prev.messages === "number" &&
       messages > prev.messages
     ) {
-      playMessageAlert();
+      // The visual pulse still fires; only the sound honours the Mute setting.
+      if (!isChatSoundMuted()) playMessageAlert();
+      notifyDesktop("New team message", "Open Team chat to read it.");
       fired = true;
     }
     if (
@@ -573,6 +602,7 @@ function useLiveAlerts() {
       notices > prev.notices
     ) {
       playNoticeAlert();
+      notifyDesktop("New notice", "A new announcement was posted on the Notice board.");
       fired = true;
     }
     if (
@@ -581,6 +611,7 @@ function useLiveAlerts() {
       meetingCount > prev.meetings
     ) {
       playMeetingAlert();
+      notifyDesktop("New meeting", "A meeting was scheduled. Open Meetings for details.");
       fired = true;
     }
     if (fired) setPulse(true);
@@ -662,6 +693,18 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [recentPages, setRecentPages] = useState<string[]>(() => {
+    try { const saved = JSON.parse(localStorage.getItem("ops-recent-pages") || "[]"); return Array.isArray(saved) ? saved.filter((p) => typeof p === "string").slice(0, 5) : []; } catch { return []; }
+  });
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -717,7 +760,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const active =
     nav.find((item) => item.href === location)?.label ?? "Workspace";
   // Same visibility rules as the sidebar, so the quick-jump list can never reveal a page the user cannot open.
-  const quickItems = nav.filter(
+  const allowedItems = nav.filter(
     (item) =>
       navGroups.some((group) => group.items.includes(item.href)) &&
       (!item.nocOnly || me?.isAdmin || Boolean(noc.data)) &&
@@ -725,9 +768,24 @@ function Shell({ children }: { children: React.ReactNode }) {
       (!item.cloudOnly || isCloudAdmin) &&
       (!item.adminOnly || me?.isAdmin) &&
       (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member") &&
-      (isCloudAdmin || !access.isDisabled(item.href)) &&
-      item.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+      (isCloudAdmin || !access.isDisabled(item.href)),
   );
+  const recentRank = (href: string) => { const i = recentPages.indexOf(href); return i < 0 ? 99 : i; };
+  const quickItems = allowedItems
+    .filter((item) => item.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()))
+    // With nothing typed, the pages you opened most recently come first.
+    .sort((a, b) => (paletteQuery.trim() ? 0 : recentRank(a.href) - recentRank(b.href)));
+  // One-tap shortcuts for the busiest pages (handy on a phone, where Ctrl+K is not available).
+  const quickActionItems = ["/tickets", "/chat", "/notices", "/meetings", "/translator"]
+    .map((href) => allowedItems.find((item) => item.href === href))
+    .filter((item): item is (typeof nav)[number] => Boolean(item));
+  useEffect(() => {
+    setRecentPages((prev) => {
+      const next = pushRecent(prev, location);
+      try { localStorage.setItem("ops-recent-pages", JSON.stringify(next)); } catch { /* storage unavailable */ }
+      return next;
+    });
+  }, [location]);
   const goQuick = (href: string) => {
     setPaletteOpen(false);
     setMobileOpen(false);
@@ -987,6 +1045,35 @@ function Shell({ children }: { children: React.ReactNode }) {
                 })}
               </strong>
             </div>
+            {quickActionItems.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  className="sb-icon"
+                  aria-label="Quick actions"
+                  aria-expanded={quickOpen}
+                  onClick={() => setQuickOpen((open) => !open)}
+                >
+                  <Plus size={16} />
+                </button>
+                {quickOpen && (
+                  <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-52 rounded-lg border border-border bg-card p-1 shadow-lg" onMouseLeave={() => setQuickOpen(false)}>
+                    {quickActionItems.map((item) => (
+                      <button
+                        key={item.href}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setQuickOpen(false); goQuick(item.href); }}
+                        className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-xs font-bold hover:bg-muted"
+                      >
+                        <item.icon size={14} aria-hidden="true" />
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <button
               type="button"
               className="sb-icon"
@@ -1043,6 +1130,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                     >
                       <item.icon size={14} aria-hidden="true" />
                       {item.label}
+                      {!paletteQuery.trim() && recentPages.includes(item.href) && <span className="ml-auto text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Recent</span>}
                     </button>
                   </li>
                 ))}
@@ -1050,9 +1138,20 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         )}
+        <ShortcutsHelp />
+        {user && <OnboardingTour userId={user.id} />}
         <SupportChatAlerts />
         <main className="sb-main">
           <div className="sb-content">
+            {(!online || health.isError) && (
+              <div className="page-lock-banner" role="alert">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <div>
+                  <strong>{online ? "Cannot reach the server" : "You are offline"}</strong>
+                  <span>What you see may be out of date. Changes will not save until the connection is back; the page reconnects by itself.</span>
+                </div>
+              </div>
+            )}
             {user && memberResolutionError && (
               <div className="page-lock-banner" role="alert">
                 <AlertTriangle size={15} aria-hidden="true" />
@@ -1090,9 +1189,12 @@ function Shell({ children }: { children: React.ReactNode }) {
                   <p>It has been locked by the Cloud Administrator and cannot be opened right now.</p>
                 </div>
               ) : (
-                children
+                <Suspense fallback={<PageSkeleton />}>
+                  <div key={location} className="ops-page-enter">{children}</div>
+                </Suspense>
               )}
             </div>
+            <PageTransitionStyles />
             <footer className="sb-footer">
               Developed by Zeeshan-labs
             </footer>
@@ -1324,7 +1426,7 @@ function LiveSupportPage() {
   return (
     <>
       <LiveSupportConsole />
-      {me?.role === "superadmin" && <LiveSupportCustomers />}
+      {me && me.role !== "read_only_member" && <LiveSupportCustomers canDelete={me.role === "superadmin"} />}
     </>
   );
 }
@@ -1388,6 +1490,9 @@ function Dashboard() {
       />
       <div className="mb-6">
         <LiveMonitor />
+      </div>
+      <div className="mb-6">
+        <TicketHeatmapPanel />
       </div>
       {q.isError ? (
         <ErrorState retry={() => q.refetch()} />
@@ -2351,7 +2456,7 @@ function Translator() {
             {translate.isError ? (
               <ErrorState retry={run} />
             ) : result ? (
-              <p className="whitespace-pre-wrap text-sm leading-6">
+              <p className="whitespace-pre-wrap text-sm leading-6" dir={isRtlLanguage(to) ? "rtl" : "ltr"}>
                 {result.translatedText}
               </p>
             ) : (
@@ -2833,6 +2938,16 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                   className="mt-1.5 min-h-11 w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </label>
+              {(() => {
+                const similar = findSimilarOpenTickets(manualSubject, list.data ?? []);
+                if (!similar.length) return null;
+                return (
+                  <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                    <strong>Similar open ticket{similar.length === 1 ? "" : "s"}:</strong>{" "}
+                    {similar.map((t: any) => `#${t.id} ${t.subject}`).join(" · ")}. Check before creating a duplicate.
+                  </div>
+                );
+              })()}
 
               <label
                 className="block text-sm font-semibold"
@@ -2876,6 +2991,16 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                   <option value="high">High</option>
                   <option value="urgent">Urgent</option>
                 </select>
+                {(() => {
+                  const hint = suggestPriority(manualSubject, manualBody);
+                  if (!hint || hint === manualPriority) return null;
+                  return (
+                    <span className="mt-1.5 flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                      Suggested from the wording: <strong className="capitalize">{hint}</strong>
+                      <button type="button" className="font-bold text-primary underline" onClick={() => setManualPriority(hint)}>Use</button>
+                    </span>
+                  );
+                })()}
               </label>
             </div>
 
@@ -3867,8 +3992,11 @@ function TemplatesPanel() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold">{template.name}</span>
-                <span className="rounded-full bg-primary/10 px-2 py-1 text-[9px] font-extrabold text-primary">
-                  {template.isDefault ? "Default" : "Custom"}
+                <span className="flex items-center gap-2">
+                  <CopyButton text={template.body} className="rounded-md border border-border px-2 py-1 text-[10px] font-extrabold hover:bg-muted" />
+                  <span className="rounded-full bg-primary/10 px-2 py-1 text-[9px] font-extrabold text-primary">
+                    {template.isDefault ? "Default" : "Custom"}
+                  </span>
                 </span>
               </div>
               <p className="mt-2 whitespace-pre-wrap text-[11px] leading-5 text-muted-foreground">
@@ -4305,6 +4433,12 @@ function Chat() {
   }, [body, active?.id]);
   const [quote, setQuote] = useState<{ id: number; body: string } | null>(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(isChatSoundMuted);
+  const toggleChatSound = () => {
+    const next = !soundMuted;
+    setSoundMuted(next);
+    try { localStorage.setItem(CHAT_MUTE_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
+  };
   const [call, setCall] = useState<{ room: string; title: string } | null>(
     null,
   );
@@ -4431,6 +4565,20 @@ function Chat() {
             >
               <Video size={14} />
               Open call room
+            </Button>
+            <Button variant="quiet" onClick={() => { void conversations.refetch(); void qc.invalidateQueries(); }}>
+              <RefreshCw size={14} />
+              Refresh
+            </Button>
+            <Button
+              variant="quiet"
+              disabled={!conversationSearch && !messageSearch && !pinnedOnly}
+              onClick={() => { setConversationSearch(""); setMessageSearch(""); setPinnedOnly(false); }}
+            >
+              Clear filters
+            </Button>
+            <Button variant="quiet" onClick={toggleChatSound} aria-pressed={soundMuted} title="Mute or unmute the new-message sound on this device">
+              {soundMuted ? "Unmute sound" : "Mute sound"}
             </Button>
             {isAdmin && (
               <Button onClick={() => setShowNewGroup(true)}>
@@ -4878,6 +5026,11 @@ function Notices() {
   const [body, setBody] = useState("");
   const [noticeSearch, setNoticeSearch] = useState("");
   const [unackOnly, setUnackOnly] = useState(false);
+  const [noticeSelected, setNoticeSelected] = useState<number[]>([]);
+  const [noticeBulkConfirm, setNoticeBulkConfirm] = useState(false);
+  const [noticeBulkTyped, setNoticeBulkTyped] = useState("");
+  const [noticeBulkBusy, setNoticeBulkBusy] = useState(false);
+  const [noticeBulkError, setNoticeBulkError] = useState("");
   const [noticePriority, setNoticePriority] = useState("normal");
   const [noticeTargetRole, setNoticeTargetRole] = useState("all");
   const [noticeTargetTeamIds, setNoticeTargetTeamIds] = useState("");
@@ -4899,6 +5052,22 @@ function Notices() {
 
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: getListNoticesQueryKey() });
+  const shownNotices = (list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(notice.id)]));
+  const shownNoticeIds = shownNotices.map((notice: any) => Number(notice.id));
+  const allNoticesSelected = shownNoticeIds.length > 0 && shownNoticeIds.every((id: number) => noticeSelected.includes(id));
+  const deleteSelectedNotices = async () => {
+    setNoticeBulkBusy(true);
+    setNoticeBulkError("");
+    const ids = noticeSelected.filter((id) => shownNoticeIds.includes(id));
+    const results = await Promise.allSettled(ids.map((id) => remove.mutateAsync({ noticeId: id })));
+    const failed = results.filter((result) => result.status === "rejected").length;
+    if (failed) setNoticeBulkError(`${failed} of ${ids.length} could not be deleted.`);
+    setNoticeSelected([]);
+    setNoticeBulkConfirm(false);
+    setNoticeBulkTyped("");
+    setNoticeBulkBusy(false);
+    refresh();
+  };
 
   const translateOpenNotice = async () => {
     if (!viewingNotice?.body) return;
@@ -5018,13 +5187,52 @@ function Notices() {
                 ? "Loading notices…"
                 : list.isError
                   ? "Notice list unavailable"
-                  : `${(list.data ?? []).filter((item: any) => `${item.title ?? ""} ${item.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(item.id)])).length} shown · ${list.data?.length ?? 0} active`
+                  : `${shownNotices.length} shown · ${list.data?.length ?? 0} active`
             }
             action={<Bell size={15} className="text-primary" />}
           />
           <div className="border-b border-border p-3">
             <input aria-label="Search notices" value={noticeSearch} onChange={(event) => setNoticeSearch(event.target.value)} placeholder="Search notices and announcements…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
             <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-muted-foreground"><input type="checkbox" checked={unackOnly} onChange={(event) => setUnackOnly(event.target.checked)} />Show only notices I have not acknowledged</label>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className={toolbarButtonClass} onClick={refresh}>Refresh</button>
+              <button type="button" className={toolbarButtonClass} disabled={!noticeSearch && !unackOnly} onClick={() => { setNoticeSearch(""); setUnackOnly(false); }}>Clear filters</button>
+              {isAdmin && (
+                <>
+                  <label className="inline-flex items-center gap-2 text-xs font-bold">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all shown notices"
+                      checked={allNoticesSelected}
+                      disabled={!shownNoticeIds.length}
+                      onChange={() => { setNoticeBulkConfirm(false); setNoticeSelected(allNoticesSelected ? [] : shownNoticeIds); }}
+                    />
+                    Select all
+                  </label>
+                  {noticeSelected.length > 0 && (
+                    <>
+                      <span className="text-xs font-extrabold">{noticeSelected.length} selected</span>
+                      {!noticeBulkConfirm ? (
+                        <button type="button" className={toolbarButtonClass} onClick={() => setNoticeBulkConfirm(true)}>Delete selected</button>
+                      ) : (
+                        <>
+                          <input
+                            aria-label="Type DELETE to confirm"
+                            value={noticeBulkTyped}
+                            onChange={(event) => setNoticeBulkTyped(event.target.value)}
+                            placeholder="Type DELETE"
+                            className="w-28 rounded-md border border-input bg-background px-2 py-1 text-xs"
+                          />
+                          <button type="button" className={toolbarButtonClass} disabled={noticeBulkBusy || noticeBulkTyped.trim() !== "DELETE"} onClick={() => void deleteSelectedNotices()}>Yes, delete</button>
+                          <button type="button" className={toolbarButtonClass} disabled={noticeBulkBusy} onClick={() => { setNoticeBulkConfirm(false); setNoticeBulkTyped(""); }}>Cancel</button>
+                        </>
+                      )}
+                    </>
+                  )}
+                  {noticeBulkError && <span role="alert" className="text-xs font-bold text-destructive">{noticeBulkError}</span>}
+                </>
+              )}
+            </div>
           </div>
           {ackError && (
             <p
@@ -5046,7 +5254,7 @@ function Notices() {
             />
           ) : (
             <div className="divide-y divide-border">
-              {(list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(notice.id)])).map((notice) => {
+              {shownNotices.map((notice: any) => {
                 const acknowledged = Boolean(
                   acknowledgedIds[Number(notice.id)],
                 );
@@ -5115,6 +5323,12 @@ function Notices() {
                             >
                               <Pencil size={14} />
                             </button>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${notice.title}`}
+                              checked={noticeSelected.includes(Number(notice.id))}
+                              onChange={() => { setNoticeBulkConfirm(false); setNoticeSelected((prev) => (prev.includes(Number(notice.id)) ? prev.filter((id) => id !== Number(notice.id)) : [...prev, Number(notice.id)])); }}
+                            />
                             <button
                               type="button"
                               aria-label={`Delete ${notice.title}`}
@@ -5481,6 +5695,7 @@ function Team() {
   const canRemove = me?.role === "superadmin" || me?.role === "super_admin";
   const [rosterSelected, setRosterSelected] = useState<number[]>([]);
   const [rosterConfirm, setRosterConfirm] = useState(false);
+  const [rosterTyped, setRosterTyped] = useState("");
   const [rosterBusy, setRosterBusy] = useState(false);
   const [rosterError, setRosterError] = useState("");
   // The server refuses self-removal; Cloud Administrator seats are never bulk-removable from here.
@@ -5497,6 +5712,7 @@ function Team() {
     if (failed) setRosterError(`${failed} of ${ids.length} could not be removed.`);
     setRosterSelected([]);
     setRosterConfirm(false);
+    setRosterTyped("");
     setRosterBusy(false);
     await qc.invalidateQueries();
   };
@@ -5519,7 +5735,7 @@ function Team() {
           detail={`${list.data?.length ?? 0} NOC personnel / operators`}
           action={<Users size={15} className="text-primary" />}
         />
-        <div className="border-b border-border p-3">
+        <div className="flex items-center gap-2 border-b border-border p-3">
           <input
             aria-label="Search roster"
             value={rosterSearch}
@@ -5527,6 +5743,9 @@ function Team() {
             placeholder="Search by name, email or role…"
             className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
           />
+          {rosterSearch && (
+            <button type="button" className={toolbarButtonClass} onClick={() => setRosterSearch("")}>Clear</button>
+          )}
         </div>
         {canRemove && (
           <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs">
@@ -5548,8 +5767,15 @@ function Team() {
                 ) : (
                   <>
                     <span>Remove {rosterSelected.length} operator{rosterSelected.length === 1 ? "" : "s"}? They can sign in again as a new NOC Agent.</span>
-                    <Button variant="quiet" disabled={rosterBusy} onClick={() => void removeSelected()}>Yes, remove</Button>
-                    <Button variant="quiet" disabled={rosterBusy} onClick={() => setRosterConfirm(false)}>Cancel</Button>
+                    <input
+                      aria-label="Type DELETE to confirm"
+                      value={rosterTyped}
+                      onChange={(event) => setRosterTyped(event.target.value)}
+                      placeholder="Type DELETE"
+                      className="w-28 rounded-md border border-input bg-background px-2 py-1 text-xs"
+                    />
+                    <Button variant="quiet" disabled={rosterBusy || rosterTyped.trim() !== "DELETE"} onClick={() => void removeSelected()}>Yes, remove</Button>
+                    <Button variant="quiet" disabled={rosterBusy} onClick={() => { setRosterConfirm(false); setRosterTyped(""); }}>Cancel</Button>
                   </>
                 )}
               </>
@@ -5733,14 +5959,23 @@ function Meetings() {
         title="Meetings"
         detail="Schedule an internal room, or paste a Zoom / Google Meet / Teams link and hand out an AnyDesk ID when a screen share is needed."
         action={
-          isAdmin && (
-            <Button
-              onClick={() => document.getElementById("meeting-title")?.focus()}
-            >
-              <Plus size={14} />
-              Schedule meeting
+          <div className="flex flex-wrap gap-2">
+            <Button variant="quiet" onClick={() => void list.refetch()}>
+              <RefreshCw size={14} />
+              Refresh
             </Button>
-          )
+            <Button variant="quiet" disabled={!meetingSearch && meetingView === "upcoming"} onClick={() => { setMeetingSearch(""); setMeetingView("upcoming"); }}>
+              Clear filters
+            </Button>
+            {isAdmin && (
+              <Button
+                onClick={() => document.getElementById("meeting-title")?.focus()}
+              >
+                <Plus size={14} />
+                Schedule meeting
+              </Button>
+            )}
+          </div>
         }
       />
       <div
@@ -5964,6 +6199,23 @@ function Meetings() {
                         Copy link
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ics = meetingIcs({ id: meeting.id, title: String(meeting.title ?? "Meeting"), startsAt: String(meeting.scheduledAt ?? ""), description: meeting.agenda ? String(meeting.agenda) : null, url: meeting.joinUrl ? String(meeting.joinUrl) : null });
+                        if (!ics) return;
+                        const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download = `meeting-${meeting.id}.ics`;
+                        link.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs font-extrabold hover:bg-muted"
+                      title="Download a calendar file (Google, Outlook, Apple)"
+                    >
+                      Add to calendar
+                    </button>
                     <button
                       type="button"
                       onClick={() => setAiFor(aiFor === meeting.id ? null : meeting.id)}

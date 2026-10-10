@@ -7,6 +7,7 @@ import { Camera, Check, Loader2, Trash2, Mail, Phone, Briefcase, MapPin, Buildin
 import { apiFetch } from "@/lib/api-fetch";
 import { roleLabel } from "@/hooks/use-current-member";
 import { UserAvatar } from "@/components/user-avatar";
+import { ProfileSecurity } from "@/components/profile-security";
 
 const FIELDS = [
   ["phone", "Phone", "tel"],
@@ -199,6 +200,7 @@ export default function ProfilePage() {
         )}
         {p?.bio ? <p className="pf-bio">{p.bio}</p> : null}
         <OperationalInfo />
+        <ProfileSecurity profile={p} />
       </div>
     </div>
   );
