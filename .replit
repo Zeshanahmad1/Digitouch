@@ -38,4 +38,3 @@ externalPort = 80
 [userenv]
 
 [userenv.shared]
-CLOUD_ADMINISTRATOR = "zeshantechnologylab@gmail.com"

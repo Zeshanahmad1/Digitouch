@@ -66,7 +66,7 @@ import { buildChatLink, chatButtonHtml, chatButtonText } from "../lib/support-ch
 import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
 import { decideAccess } from "../lib/access-control";
-import { BLOCKED_STATUSES, resolveAssignedNocLevel } from "../lib/roles";
+import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom } from "../lib/roles";
 import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
 const router: IRouter = Router();
 const startedAt = Date.now();
@@ -407,17 +407,12 @@ type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_membe
  * whoever happens to sign up first. Everyone else always starts as a plain
  * "member" and must be promoted by an existing superadmin.
  *
- * If `SUPERADMIN_EMAIL` is not set (e.g. first-time local setup), the very
- * first person to ever sign in becomes superadmin as a one-time bootstrap
- * convenience. Set `SUPERADMIN_EMAIL` before your first real deployment to
- * remove this fallback entirely.
+ * There is no "first signup wins" fallback. When `SUPERADMIN_EMAIL` is unset the
+ * built-in owner address is used, so public administrator setup can never be
+ * reopened by an empty roster. Only a Clerk-verified address can match.
  */
-function resolveBootstrapRole(email: string, isFirstMemberEver: boolean): Role {
-  const ownerEmail = process.env.SUPERADMIN_EMAIL?.trim().toLowerCase();
-  if (ownerEmail) {
-    return email.trim().toLowerCase() === ownerEmail ? "superadmin" : "member";
-  }
-  return isFirstMemberEver ? "superadmin" : "member";
+function resolveBootstrapRole(verifiedEmail: string): Role {
+  return bootstrapRoleFor(verifiedEmail, process.env.SUPERADMIN_EMAIL);
 }
 
 /**
@@ -479,7 +474,7 @@ async function currentMember(userId: string): Promise<Stored> {
   }
 
   const normalizeEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
-  const ownerEmail = normalizeEmail(process.env.SUPERADMIN_EMAIL);
+  const ownerEmail = ownerEmailFrom(process.env.SUPERADMIN_EMAIL);
   const verifiedEmailKeys = new Set(verifiedEmails.map(normalizeEmail).filter(Boolean));
   const isOwnerEmail = Boolean(
     identityLookupSucceeded && ownerEmail && verifiedEmailKeys.has(ownerEmail),
@@ -587,12 +582,11 @@ async function currentMember(userId: string): Promise<Stored> {
   if (!identityLookupSucceeded || !verifiedEmail) {
     throw new Error("A verified email is required to create a team-member profile safely.");
   }
-  const isFirstMemberEver = all.length === 0;
   return create("team-member", {
     clerkUserId: userId,
     name,
     email: verifiedEmail,
-    role: resolveBootstrapRole(verifiedEmail, isFirstMemberEver),
+    role: resolveBootstrapRole(verifiedEmail),
     status: "active",
     lastSeenAt: new Date().toISOString(),
   });
@@ -3298,9 +3292,16 @@ router.post("/admin/bootstrap-superadmin", async (req, res): Promise<void> => {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
+  // Recovery is for the owner only: even with the key, the caller's stored
+  // (Clerk-verified) email must be the Cloud Administrator address.
+  if (String(member.payload.email ?? "").trim().toLowerCase() !== ownerEmailFrom(process.env.SUPERADMIN_EMAIL)) {
+    res.status(403).json({ error: "Recovery is limited to the Cloud Administrator email." });
+    return;
+  }
   const item = await update("team-member", member.id, {
     ...member.payload,
     role: "superadmin" as Role,
+    status: "active",
   });
   await activity(
     "Cloud Administrator bootstrap",

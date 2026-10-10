@@ -310,6 +310,14 @@ export function LiveSupportConsole() {
   const [err, setErr] = useState("");
 
   const list = useSupportChatRows();
+  const [convSearch, setConvSearch] = useState("");
+  const [awaitingOnly, setAwaitingOnly] = useState(false);
+  const awaitingCount = (list.data ?? []).filter((r) => r.awaitingAgent).length;
+  const shownRows = (list.data ?? []).filter(
+    (r) =>
+      (!awaitingOnly || r.awaitingAgent) &&
+      `${r.requester ?? ""} ${r.subject ?? ""} ${r.dtt ?? ""} ${r.lastMessage ?? ""}`.toLowerCase().includes(convSearch.trim().toLowerCase()),
+  );
   const detail = useQuery({
     queryKey: ["support-chat", "detail", selected],
     queryFn: () => apiFetch<Detail>(`/support/chat/${selected}`),
@@ -342,10 +350,19 @@ export function LiveSupportConsole() {
   return (
     <div className="sc-console">
       <aside className="sc-list" aria-label="Guest conversations">
-        <h2>Live support</h2>
+        <h2>Live support{awaitingCount > 0 && <span className="sc-dot" style={{ marginLeft: 8 }} aria-label={`${awaitingCount} awaiting reply`} />}</h2>
+        <div style={{ padding: "8px 12px", display: "grid", gap: 6, borderBottom: "1px solid hsl(var(--border))" }}>
+          <input value={convSearch} onChange={(e) => setConvSearch(e.target.value)} placeholder="Search conversations…" aria-label="Search conversations" style={{ width: "100%", padding: "6px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
+          <label style={{ fontSize: 11, display: "flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={awaitingOnly} onChange={(e) => setAwaitingOnly(e.target.checked)} />
+            Awaiting reply only ({awaitingCount})
+          </label>
+        </div>
         {list.isLoading ? <p className="sc-empty">Loading…</p> : !list.data?.length ? (
           <p className="sc-empty">No guest conversations yet. They appear when a client opens the chat button from a reply.</p>
-        ) : list.data.map((r) => (
+        ) : !shownRows.length ? (
+          <p className="sc-empty">No conversations match.</p>
+        ) : shownRows.map((r) => (
           <button key={r.ticketId} type="button" className={`sc-row ${selected === r.ticketId ? "is-active" : ""}`} onClick={() => setSelected(r.ticketId)}>
             <strong>{r.requester || r.subject}{r.awaitingAgent && <span className="sc-dot" aria-label="Awaiting reply" />}</strong>
             <small>{r.dtt ? `${r.dtt} · ` : ""}{time(r.lastAt)}</small>
@@ -379,7 +396,7 @@ export function LiveSupportConsole() {
             <h3>{d.profile.name || d.profile.email || "Guest"}</h3>
             <dl>
               <dt>Type</dt><dd>{d.profile.type}</dd>
-              <dt>Email</dt><dd>{d.profile.email || "—"}</dd>
+              <dt>Email</dt><dd>{d.profile.email || "—"}{d.profile.email && <button type="button" onClick={() => { void navigator.clipboard?.writeText(String(d.profile.email)).catch(() => undefined); }} style={{ marginLeft: 8, fontSize: 11, textDecoration: "underline", background: "none", border: 0, cursor: "pointer", color: "inherit" }}>Copy</button>}</dd>
               <dt>Company</dt><dd>{d.profile.company || d.profile.domain || "—"}</dd>
               <dt>Phone</dt><dd>{d.profile.phone || "—"}</dd>
               <dt>Website</dt><dd>{d.profile.website || "—"}</dd>

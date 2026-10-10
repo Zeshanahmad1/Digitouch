@@ -104,6 +104,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { MaintenancePage } from "@/components/maintenance-page";
 import ComplaintsCenter from "@/components/complaints-center";
 import CustomersCenter from "@/components/customers-center";
+import LiveSupportCustomers from "@/components/live-support-customers";
 import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, PortalTrack } from "@/components/portal";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
@@ -1317,6 +1318,26 @@ function ErrorState({ retry }: { retry?: () => void }) {
   );
 }
 
+/** Live support: the console, with the customers table underneath for the Cloud Administrator. */
+function LiveSupportPage() {
+  const me = useCurrentMember();
+  return (
+    <>
+      <LiveSupportConsole />
+      {me?.role === "superadmin" && <LiveSupportCustomers />}
+    </>
+  );
+}
+
+/** "starts in 25 min" for meetings within the next 24 hours; empty otherwise. */
+function startsInLabel(iso: unknown): string {
+  const ms = Date.parse(String(iso ?? "")) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0 || ms > 86_400_000) return "";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "starting now";
+  return minutes < 60 ? `starts in ${minutes} min` : `starts in ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 function Dashboard() {
   const me = useCurrentMember();
   const q = useGetDashboardSummary({
@@ -1328,12 +1349,34 @@ function Dashboard() {
   const activity = useGetActivity({
     query: { queryKey: getGetActivityQueryKey(), refetchInterval: 15000 },
   });
+  const [activityCategory, setActivityCategory] = useState("all");
   if (me && !me.isAdmin) return <Redirect to="/tickets" />;
   const data = q.data;
+  const activityCategories = Array.from(
+    new Set((activity.data ?? []).map((event) => String(event.category ?? "")).filter(Boolean)),
+  ).slice(0, 6);
+  const visibleActivity = (activity.data ?? []).filter(
+    (event) => activityCategory === "all" || String(event.category ?? "") === activityCategory,
+  );
+  const exportActivityCsv = () => {
+    // Prefix spreadsheet-formula characters so exported text can never run as a formula in Excel.
+    const quote = (value: unknown) => {
+      const text = String(value ?? "");
+      return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+    };
+    const rows = [["Time", "Category", "Action", "Detail"], ...visibleActivity.map((event) => [event.createdAt, event.category, event.action, event.detail])];
+    const blob = new Blob([rows.map((row) => row.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `activity-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <>
       <PageIntro
-        eyebrow="Live signal · auto-refresh 15s"
+        eyebrow={`Live signal · auto-refresh 15s${q.dataUpdatedAt ? ` · updated ${new Date(q.dataUpdatedAt).toLocaleTimeString()}` : ""}`}
         title="Control room overview"
         detail="A single operating picture across data, conversations, support, and system health."
         action={
@@ -1386,11 +1429,36 @@ function Dashboard() {
                 title="Operating activity"
                 detail="Most recent events across the workspace"
                 action={
-                  <span className="font-mono text-[10px] text-primary">
-                    STREAMING
+                  <span className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={exportActivityCsv}
+                      disabled={!visibleActivity.length}
+                      className="rounded-md border border-border px-2 py-1 text-[10px] font-extrabold hover:bg-muted disabled:opacity-50"
+                    >
+                      Export CSV
+                    </button>
+                    <span className="font-mono text-[10px] text-primary">
+                      STREAMING
+                    </span>
                   </span>
                 }
               />
+              {activityCategories.length > 1 && (
+                <div className="flex flex-wrap gap-2 border-b border-border px-4 py-2" role="group" aria-label="Filter activity by category">
+                  {["all", ...activityCategories].map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      aria-pressed={activityCategory === category}
+                      onClick={() => setActivityCategory(category)}
+                      className={`rounded-full border px-2.5 py-1 text-[10px] font-extrabold capitalize ${activityCategory === category ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              )}
               {activity.isError ? (
                 <ErrorState retry={() => activity.refetch()} />
               ) : activity.isLoading ? (
@@ -1403,7 +1471,7 @@ function Dashboard() {
                 />
               ) : (
                 <div className="divide-y divide-border">
-                  {activity.data.slice(0, 8).map((event) => (
+                  {visibleActivity.slice(0, 8).map((event) => (
                     <div key={event.id} className="flex gap-3 px-4 py-3.5">
                       <div className="mt-0.5 h-7 w-7 shrink-0 rounded-md bg-primary/10 p-1.5 text-primary">
                         <Zap size={14} />
@@ -2243,6 +2311,17 @@ function Translator() {
               className="min-h-[250px] w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground/55"
             />
             <div className="mt-3 flex flex-wrap justify-between gap-2">
+              <Button
+                variant="quiet"
+                onClick={async () => {
+                  try {
+                    const text = await navigator.clipboard.readText();
+                    if (text) { setSource(text.slice(0, 5000)); setResult(null); }
+                  } catch { /* clipboard permission denied */ }
+                }}
+              >
+                Paste
+              </Button>
               <Button variant="quiet" onClick={() => { setSource(""); setResult(null); setCopyState(""); }} disabled={!source && !result}>
                 <X size={13} /> Clear
               </Button>
@@ -4615,6 +4694,14 @@ function Chat() {
                               {formatDate(message.createdAt)}
                             </span>
                             {isMine && <MessageTicks status={(message as any).deliveryStatus} />}
+                            <button
+                              type="button"
+                              aria-label="Copy message text"
+                              onClick={() => { void navigator.clipboard?.writeText(String(message.body ?? "")).catch(() => undefined); }}
+                              className="transition-opacity hover:text-primary"
+                            >
+                              Copy
+                            </button>
                             {isAdmin && (
                               <button
                                 onClick={() =>
@@ -4982,6 +5069,14 @@ function Notices() {
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          aria-label={`Copy ${notice.title}`}
+                          onClick={() => { void navigator.clipboard?.writeText(`${notice.title}\n\n${notice.body}`).catch(() => undefined); }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-extrabold hover:bg-muted"
+                        >
+                          <Copy size={13} /> Copy
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => { setViewingNotice(notice); setNoticeTranslation(""); setNoticeTranslationError(""); }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-extrabold hover:bg-muted"
                         >
@@ -5186,11 +5281,43 @@ function Notices() {
 
 function Monitoring() {
   const me = useCurrentMember();
+  const [paused, setPaused] = useState(false);
   const q = useGetMonitoring({
-    query: { queryKey: getGetMonitoringQueryKey(), refetchInterval: 10000 },
+    query: { queryKey: getGetMonitoringQueryKey(), refetchInterval: paused ? false : 10000 },
+  });
+  // Roster is only readable by senior roles; if it is refused the "online now" panel simply hides.
+  const roster = useListTeamMembers({
+    query: { queryKey: getListTeamMembersQueryKey(), refetchInterval: paused ? false : 30000, retry: false },
+  });
+  const onlineNow = (roster.data ?? []).filter((member: any) => {
+    const seen = Date.parse(String(member.lastSeenAt ?? ""));
+    return Number.isFinite(seen) && Date.now() - seen < 5 * 60_000;
+  });
+  const inbox = useGetInboxStatus({
+    query: { queryKey: getGetInboxStatusQueryKey(), refetchInterval: 15000 },
   });
   if (me && !me.isAdmin) return <Redirect to="/tickets" />;
   const monitoring = q.data;
+  const degraded = Boolean(monitoring?.errors) || Boolean(inbox.data && !inbox.data.connected);
+  const downloadReport = () => {
+    const quote = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows: unknown[][] = [
+      ["Metric", "Value"],
+      ["Checked at", monitoring?.checkedAt],
+      ["Active users", monitoring?.activeUsers ?? 0],
+      ["System errors", monitoring?.errors ?? 0],
+      ["Uptime (hours)", Math.floor((monitoring?.uptimeSeconds ?? 0) / 3600)],
+      ["Support inbox", inbox.data?.connected ? `${inbox.data.provider} connected` : "not connected"],
+      ...modules.map(([name, value]) => [`Module: ${name}`, value]),
+    ];
+    const blob = new Blob([rows.map((row) => row.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `monitoring-${new Date().toISOString().slice(0, 16).replace(":", "")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   const modules = Object.entries(monitoring?.moduleUsage ?? {});
   return (
     <>
@@ -5199,10 +5326,18 @@ function Monitoring() {
         title="Monitoring"
         detail="Read system posture, operator load, and module activity before the queue gets noisy."
         action={
-          <Button variant="quiet" onClick={() => q.refetch()}>
-            <RefreshCw size={14} />
-            Refresh
-          </Button>
+          <span className="flex flex-wrap items-center gap-2">
+            <Button variant="quiet" onClick={() => setPaused((value) => !value)} aria-pressed={paused}>
+              {paused ? "Resume auto-refresh" : "Pause auto-refresh"}
+            </Button>
+            <Button variant="quiet" onClick={downloadReport} disabled={!monitoring}>
+              Download report
+            </Button>
+            <Button variant="quiet" onClick={() => q.refetch()}>
+              <RefreshCw size={14} />
+              Refresh
+            </Button>
+          </span>
         }
       />
       {q.isError ? (
@@ -5211,6 +5346,21 @@ function Monitoring() {
         <Busy />
       ) : (
         <>
+          <div
+            role="status"
+            className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-xs font-bold ${degraded ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}
+          >
+            <span>
+              {monitoring?.errors
+                ? `Attention: ${monitoring.errors} system error${monitoring.errors === 1 ? "" : "s"} recorded`
+                : inbox.data && !inbox.data.connected
+                  ? "Attention: the support inbox is not connected"
+                  : "All systems operational"}
+            </span>
+            <span className="font-mono text-[10px] font-medium opacity-80">
+              {paused ? "auto-refresh paused" : "auto-refresh 10s"} · checked {formatDate(monitoring?.checkedAt)}
+            </span>
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat
               label="Active users"
@@ -5267,6 +5417,7 @@ function Monitoring() {
                 )}
               </div>
             </Panel>
+            <div className="space-y-5">
             <Panel>
               <PanelHead
                 title="Connection posture"
@@ -5274,7 +5425,7 @@ function Monitoring() {
               />
               <div className="divide-y divide-border">
                 {[
-                  ["Support inbox", "IMAP · connect in Support center"],
+                  ["Support inbox", inbox.data?.connected ? `${inbox.data.provider} connected` : "Not connected · set up in Support center"],
                   ["Translation", "Live API"],
                   ["Meeting room", "Internal Jitsi room"],
                   ["Audit stream", "Writing"],
@@ -5291,6 +5442,28 @@ function Monitoring() {
                 ))}
               </div>
             </Panel>
+            {roster.data && (
+              <Panel>
+                <PanelHead
+                  title="Online now"
+                  detail={`${onlineNow.length} operator${onlineNow.length === 1 ? "" : "s"} seen in the last 5 minutes`}
+                  action={<Users size={15} className="text-primary" />}
+                />
+                {!onlineNow.length ? (
+                  <p className="px-4 py-4 text-xs text-muted-foreground">Nobody active in the last 5 minutes.</p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {onlineNow.slice(0, 8).map((member: any) => (
+                      <li key={member.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                        <span className="min-w-0 truncate font-bold">{member.name}</span>
+                        <RoleBadge role={member.role} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            )}
+            </div>
           </div>
         </>
       )}
@@ -5302,6 +5475,31 @@ function Team() {
   const list = useListTeamMembers({
     query: { queryKey: getListTeamMembersQueryKey() },
   });
+  const [rosterSearch, setRosterSearch] = useState("");
+  const qc = useQueryClient();
+  const me = useCurrentMember();
+  const canRemove = me?.role === "superadmin" || me?.role === "super_admin";
+  const [rosterSelected, setRosterSelected] = useState<number[]>([]);
+  const [rosterConfirm, setRosterConfirm] = useState(false);
+  const [rosterBusy, setRosterBusy] = useState(false);
+  const [rosterError, setRosterError] = useState("");
+  // The server refuses self-removal; Cloud Administrator seats are never bulk-removable from here.
+  const removable = (member: any) => canRemove && member.id !== me?.id && member.role !== "superadmin";
+  const rosterRows = (list.data ?? []).filter((member: any) => `${member.name ?? ""} ${member.email ?? ""} ${member.role ?? ""}`.toLowerCase().includes(rosterSearch.trim().toLowerCase()));
+  const removableIds = rosterRows.filter(removable).map((member: any) => member.id);
+  const allRosterSelected = removableIds.length > 0 && removableIds.every((id: number) => rosterSelected.includes(id));
+  const removeSelected = async () => {
+    setRosterBusy(true);
+    setRosterError("");
+    const ids = rosterSelected.filter((id) => removableIds.includes(id));
+    const results = await Promise.allSettled(ids.map((id) => apiFetch(`/team/members/${id}`, { method: "DELETE" })));
+    const failed = results.filter((result) => result.status === "rejected").length;
+    if (failed) setRosterError(`${failed} of ${ids.length} could not be removed.`);
+    setRosterSelected([]);
+    setRosterConfirm(false);
+    setRosterBusy(false);
+    await qc.invalidateQueries();
+  };
   return (
     <>
       <PageIntro
@@ -5321,6 +5519,44 @@ function Team() {
           detail={`${list.data?.length ?? 0} NOC personnel / operators`}
           action={<Users size={15} className="text-primary" />}
         />
+        <div className="border-b border-border p-3">
+          <input
+            aria-label="Search roster"
+            value={rosterSearch}
+            onChange={(event) => setRosterSearch(event.target.value)}
+            placeholder="Search by name, email or role…"
+            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
+          />
+        </div>
+        {canRemove && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs">
+            <label className="inline-flex items-center gap-2 font-bold">
+              <input
+                type="checkbox"
+                aria-label="Select all operators"
+                checked={allRosterSelected}
+                disabled={!removableIds.length}
+                onChange={() => { setRosterConfirm(false); setRosterSelected(allRosterSelected ? [] : removableIds); }}
+              />
+              Select all
+            </label>
+            {rosterSelected.length > 0 && (
+              <>
+                <span className="font-extrabold">{rosterSelected.length} selected</span>
+                {!rosterConfirm ? (
+                  <Button variant="quiet" onClick={() => setRosterConfirm(true)}>Delete selected</Button>
+                ) : (
+                  <>
+                    <span>Remove {rosterSelected.length} operator{rosterSelected.length === 1 ? "" : "s"}? They can sign in again as a new NOC Agent.</span>
+                    <Button variant="quiet" disabled={rosterBusy} onClick={() => void removeSelected()}>Yes, remove</Button>
+                    <Button variant="quiet" disabled={rosterBusy} onClick={() => setRosterConfirm(false)}>Cancel</Button>
+                  </>
+                )}
+              </>
+            )}
+            {rosterError && <span role="alert" className="font-bold text-destructive">{rosterError}</span>}
+          </div>
+        )}
         {list.isLoading ? (
           <Busy />
         ) : !list.data?.length ? (
@@ -5331,11 +5567,20 @@ function Team() {
           />
         ) : (
           <div className="divide-y divide-border">
-            {list.data.map((member) => (
+            {rosterRows.map((member: any) => (
               <div
                 key={member.id}
                 className="flex flex-wrap items-center gap-4 px-4 py-4 sm:px-5"
               >
+                {canRemove && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${member.name}`}
+                    disabled={!removable(member)}
+                    checked={rosterSelected.includes(member.id)}
+                    onChange={() => { setRosterConfirm(false); setRosterSelected((prev) => (prev.includes(member.id) ? prev.filter((id) => id !== member.id) : [...prev, member.id])); }}
+                  />
+                )}
                 <div className="flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-xs font-extrabold text-secondary-foreground">
                   {member.name.slice(0, 2).toUpperCase()}
                 </div>
@@ -5425,8 +5670,10 @@ function Meetings() {
   } | null>(null);
   const [aiFor, setAiFor] = useState<number | null>(null);
   const [meetingView, setMeetingView] = useState("upcoming");
+  const [meetingSearch, setMeetingSearch] = useState("");
   const needsLink = provider !== "internal";
   const visibleMeetings = (list.data ?? []).filter((meeting: any) => {
+    if (meetingSearch.trim() && !String(meeting.title ?? "").toLowerCase().includes(meetingSearch.trim().toLowerCase())) return false;
     const scheduled = Date.parse(String(meeting.scheduledAt ?? ""));
     return meetingView === "all" || (meetingView === "upcoming" ? !Number.isFinite(scheduled) || scheduled >= Date.now() : Number.isFinite(scheduled) && scheduled < Date.now());
   });
@@ -5638,6 +5885,7 @@ function Meetings() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
                 <div><div className="text-xs font-extrabold">Meeting schedule and history</div><div className="mt-1 text-[10px] text-muted-foreground">{visibleMeetings.length} meeting(s) shown · RSVP status is saved per member</div></div>
+                <input aria-label="Search meetings" value={meetingSearch} onChange={(event) => setMeetingSearch(event.target.value)} placeholder="Search meetings…" className="rounded-md border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
                 <select aria-label="Meeting history filter" value={meetingView} onChange={(event) => setMeetingView(event.target.value)} className="rounded-md border border-input bg-background px-3 py-2 text-xs"><option value="upcoming">Upcoming</option><option value="past">Past history</option><option value="all">All meetings</option></select>
               </div>
               <div className="divide-y divide-border rounded-lg border border-border">
@@ -5663,6 +5911,12 @@ function Meetings() {
                       {MEETING_PROVIDER_OPTIONS.find(
                         (option) => option.value === meeting.provider,
                       )?.label ?? meeting.provider}
+                      {startsInLabel(meeting.scheduledAt) && (
+                        <>
+                          {" "}·{" "}
+                          <span className="font-extrabold text-primary">{startsInLabel(meeting.scheduledAt)}</span>
+                        </>
+                      )}
                     </p>
                     {meeting.agenda && <p className="mt-2 whitespace-pre-wrap text-[11px] text-muted-foreground"><strong>Agenda:</strong> {meeting.agenda}</p>}
                     {meeting.notes && <p className="mt-1 whitespace-pre-wrap text-[11px] text-muted-foreground"><strong>Notes:</strong> {meeting.notes}</p>}
@@ -6024,7 +6278,7 @@ function AppRouter() {
           path="/live-support"
           component={() => (
             <ProtectedPage>
-              <LiveSupportConsole />
+              <LiveSupportPage />
             </ProtectedPage>
           )}
         />

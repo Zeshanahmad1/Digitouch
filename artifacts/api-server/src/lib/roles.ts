@@ -38,3 +38,15 @@ export const ROLE_LABEL: Record<string, string> = {
 };
 /** Statuses that must be locked out of the API (Cloud Administrator is never locked out). */
 export const BLOCKED_STATUSES = new Set(["suspended", "disabled"]);
+
+/**
+ * Cloud Administrator (owner) identity. `SUPERADMIN_EMAIL` overrides the default.
+ * There is deliberately NO "first person to sign up" fallback: the seat can only
+ * ever be claimed by a Clerk-VERIFIED address equal to this one, and an empty
+ * roster or a deleted profile never reopens public administrator setup.
+ */
+export const DEFAULT_OWNER_EMAIL = "zeshantechnologylab@gmail.com";
+export const ownerEmailFrom = (env?: string | null) => String(env?.trim() || DEFAULT_OWNER_EMAIL).trim().toLowerCase();
+/** Role a brand-new profile starts with. Everyone except the verified owner is a NOC Agent ("member"). */
+export const bootstrapRoleFor = (verifiedEmail: string, env?: string | null): Role =>
+  String(verifiedEmail ?? "").trim().toLowerCase() === ownerEmailFrom(env) ? "superadmin" : "member";
