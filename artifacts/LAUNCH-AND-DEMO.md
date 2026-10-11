@@ -36,3 +36,5 @@
 22. Speed: cached data for 15 s, heavy screens load on demand with a skeleton, calmer background polling, smooth page transition.
 23. Live support customers table is visible to NOC Agents too (view-only; select/delete stays Cloud Administrator). Ctrl+K lists recent pages first. Desktop notifications (enable in Profile). Meetings: Add to calendar (.ics). Tickets: similar-open-ticket warning.
 24. Controls sweep: Refresh / Clear filters on Notices, Meetings, Team chat, Roster (Clear), Live support console and Customers; Select all + Delete selected (type DELETE) on Notices; Copy on reply templates.
+25. NOC platform Phase 1: alarm webhook + P1 incident channels, agent email preferences, handover draft, CLI validator. See docs/NOC-PLATFORM-BLUEPRINT.md (read the "BUILT vs NOT BUILT" table first).
+26. Cloud Administrator page: new tabs Command center (live health + KPIs + snapshot), Security & audit (privileged and inactive accounts with bulk remove, audit explorer + CSV), Integrations (status + webhook addresses), Broadcast (emergency notice to everyone).

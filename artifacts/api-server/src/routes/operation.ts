@@ -67,6 +67,7 @@ import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
 import { decideAccess } from "../lib/access-control";
 import { isTeamWideGroup, validMemberIds } from "../lib/chat-access";
+import { emailAccess } from "../lib/email-prefs";
 import { collapseAuthDuplicates, hasRecentEquivalentAuthEvent } from "../lib/activity-dedupe";
 import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom } from "../lib/roles";
 import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
@@ -611,6 +612,21 @@ function requireAdmin(
 ): boolean {
   if (!["admin", "super_admin", "superadmin"].includes(memberRole(req))) {
     res.status(403).json({ error: "Admin access required" });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Shared support mailbox. Reading the (password-free) settings is open to every team member;
+ * changing or testing it is for staff, or for NOC agents when the owner sets
+ * NOC_AGENTS_CAN_EDIT_MAILBOX=true. Deleting the mailbox always stays with admins.
+ */
+function requireEmailAccess(req: Request, res: any, mode: "read" | "write"): boolean {
+  const access = emailAccess(memberRole(req), { agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true" });
+  const allowed = mode === "read" ? access.sharedMailbox !== "none" : access.sharedMailboxEdit;
+  if (!allowed) {
+    res.status(403).json({ error: mode === "read" ? "Email settings are not available for this account." : "Only administrators can change the shared mailbox." });
     return false;
   }
   return true;
@@ -2221,7 +2237,7 @@ router.get("/support/inbox/status", async (_req, res): Promise<void> => {
 let emailSelfHealRunning = false;
 
 router.get("/support/email-config", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireEmailAccess(req, res, "read")) return;
   const config = toConfig(await getSupportEmailRecord());
   // Self-heal: a saved mailbox that is marked unverified (for example after a
   // transient failure at save time) is re-tested, at most once a minute. The test
@@ -2261,7 +2277,7 @@ router.get("/support/email-config", async (req, res): Promise<void> => {
 });
 
 router.put("/support/email-config", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireEmailAccess(req, res, "write")) return;
   const body = req.body as Record<string, unknown>;
   const email = typeof body.email === "string" ? body.email.trim() : "";
   const imapHost =
@@ -2350,7 +2366,7 @@ router.put("/support/email-config", async (req, res): Promise<void> => {
 });
 
 router.post("/support/email-config/test", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireEmailAccess(req, res, "write")) return;
   const config = toConfig(await getSupportEmailRecord());
   if (!config.imapHost || !config.imapUsername || !config.imapPassword) {
     res.status(400).json({ error: "No support inbox is configured yet." });
@@ -2393,7 +2409,7 @@ router.post(
 );
 
 router.patch("/support/email-config/mode", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireEmailAccess(req, res, "write")) return;
   const autoSyncEnabled = Boolean(
     (req.body as Record<string, unknown>)?.autoSyncEnabled,
   );

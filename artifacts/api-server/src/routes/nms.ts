@@ -1,0 +1,205 @@
+/**
+ * NMS / OSS alarm ingestion, incident channels, per-agent email preferences, handover draft.
+ *
+ *   POST /api/v1/alarms/webhook/:source   (public, token-protected; sources: zabbix, grafana,
+ *                                          alertmanager, prtg, solarwinds, generic)
+ *   GET  /api/v1/alarms                   team members
+ *   POST /api/v1/alarms/:id/ack           team members
+ *   POST /api/v1/cli/validate             team members (validates only; never executes)
+ *   GET  /api/v1/email-access             what the caller may do with email settings
+ *   GET|PUT /api/support/email-prefs      the caller's own email preferences
+ *   GET  /api/v1/handover/draft           end-of-shift handover text built from live data
+ *   GET  /api/v1/integrations/status      Cloud Administrator only: which integrations/secrets are configured (never the values)
+ *
+ * Data is stored with the existing record store (entities noc-alarm, agent-email-prefs), so
+ * no database migration is needed. A P1 alarm opens an incident channel (a group conversation)
+ * with the on-shift agents and posts the alarm into it.
+ */
+import { Router, type IRouter, type Request } from "express";
+import { cliValidate } from "../lib/nms-http";
+import { normalizeAlarm, type NormalizedAlarm } from "../lib/nms-normalize";
+import { verifyWebhook } from "../lib/webhook-auth";
+import { DEFAULT_PREFS, emailAccess, sanitizePrefs } from "../lib/email-prefs";
+import { buildHandoverDraft } from "../lib/handover-summary";
+import { getAgents } from "../lib/noc-engine";
+import { ownerEmailFrom } from "../lib/roles";
+import { publish } from "../lib/realtime";
+import { activity, create, records, update, withDates, type Stored } from "./operation";
+
+export const publicNmsRouter: IRouter = Router();
+const router: IRouter = Router();
+
+const ALARM = "noc-alarm";
+const PREFS = "agent-email-prefs";
+const member = (req: Request) => (req as Request & { member?: Stored }).member;
+const isTeam = (req: Request) => {
+  const role = String(member(req)?.payload.role ?? "");
+  return Boolean(role) && role !== "read_only_member";
+};
+
+// ---- tiny in-memory rate limit for the public webhook (per IP, 120 requests / minute) ----
+const hits = new Map<string, { n: number; reset: number }>();
+function rateLimited(ip: string): boolean {
+  const now = Date.now();
+  const h = hits.get(ip);
+  if (!h || now > h.reset) { hits.set(ip, { n: 1, reset: now + 60_000 }); return false; }
+  h.n += 1;
+  return h.n > 120;
+}
+
+async function postBotMessage(conversationId: number, body: string) {
+  const msg = await create("chat-message", {
+    conversationId, senderId: 0, senderName: "NMS Bot", senderEmail: null, senderRole: "system",
+    body, quotedMessageId: null, quotedBody: null, attachmentName: null, attachmentUrl: null,
+  });
+  publish({ type: "chat", conversationId, messageId: msg.id, senderId: 0, senderName: "NMS Bot" });
+}
+
+const alarmText = (a: NormalizedAlarm) =>
+  `${a.status === "resolved" ? "RESOLVED" : "ALARM"} [${a.severity}] ${a.host || "unknown host"}\n${a.summary}\nSource: ${a.source} · started ${a.startedAt}`;
+
+/** On-shift, active team members (lightest load first); an empty list makes the group team-wide. */
+async function incidentMemberIds(): Promise<number[]> {
+  try {
+    const agents = await getAgents();
+    return agents
+      .filter((x) => x.active && x.onDuty !== false && x.role !== "read_only_member")
+      .sort((x, y) => x.load - y.load)
+      .slice(0, 8)
+      .map((x) => x.id);
+  } catch {
+    return [];
+  }
+}
+
+async function ingest(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
+  const existing = (await records(ALARM)).find((r) => r.payload.dedupeKey === a.dedupeKey);
+  const now = new Date().toISOString();
+
+  if (existing) {
+    const wasFiring = existing.payload.status === "firing";
+    const next = {
+      ...existing.payload,
+      status: a.status,
+      severity: a.status === "firing" ? a.severity : existing.payload.severity,
+      lastSeenAt: now,
+      count: Number(existing.payload.count ?? 1) + 1,
+      resolvedAt: a.status === "resolved" ? now : null,
+    };
+    await update(ALARM, existing.id, next);
+    const channelId = Number(existing.payload.channelId ?? 0);
+    if (channelId && wasFiring && a.status === "resolved") await postBotMessage(channelId, alarmText(a));
+    return { key: a.dedupeKey, action: a.status === "resolved" ? "resolved" : "updated", alarmId: existing.id };
+  }
+  if (a.status === "resolved") return { key: a.dedupeKey, action: "ignored" };
+
+  const alarm = await create(ALARM, { ...a, count: 1, lastSeenAt: now, channelId: null, ackBy: null, ackAt: null, resolvedAt: null });
+  let channelId: number | null = null;
+  if (a.severity === "P1") {
+    const channel = await create("conversation", {
+      name: `INC-${alarm.id} ${a.host || a.summary}`.slice(0, 80),
+      kind: "group",
+      memberIds: await incidentMemberIds(),
+      description: `Incident channel opened automatically for a P1 alarm from ${a.source}.`,
+      avatarUrl: null,
+      incident: true,
+      alarmId: alarm.id,
+    });
+    channelId = channel.id;
+    await update(ALARM, alarm.id, { ...alarm.payload, channelId });
+    await postBotMessage(channelId, alarmText(a));
+  }
+  await activity("Alarm received", "noc", `[${a.severity}] ${a.host}: ${a.summary}`.slice(0, 200));
+  publish({ type: "tickets-changed", reason: "alarm" });
+  return { key: a.dedupeKey, action: channelId ? "incident-opened" : "created", alarmId: alarm.id };
+}
+
+publicNmsRouter.post("/v1/alarms/webhook/:source", async (req, res): Promise<void> => {
+  if (rateLimited(String(req.ip ?? "unknown"))) { res.status(429).json({ error: "Too many requests" }); return; }
+  const auth = String(req.headers.authorization ?? "");
+  const check = verifyWebhook({
+    secret: process.env.NMS_WEBHOOK_SECRET,
+    token: String(req.headers["x-webhook-token"] ?? req.query.token ?? ""),
+    bearer: auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "",
+  });
+  if (!check.ok) {
+    res.status(check.reason === "disabled" ? 503 : 401).json({ error: check.reason === "disabled" ? "Alarm webhook is not configured." : "Unauthorized" });
+    return;
+  }
+  const alarms = normalizeAlarm(String(req.params.source), req.body).slice(0, 50);
+  if (!alarms.length) { res.status(400).json({ error: "No alarms recognised in this payload." }); return; }
+  const results = [];
+  for (const a of alarms) results.push(await ingest(a));
+  res.status(202).json({ accepted: results.length, results });
+});
+
+router.get("/v1/alarms", async (req, res): Promise<void> => {
+  if (!isTeam(req)) { res.status(403).json({ error: "Forbidden" }); return; }
+  const all = await records(ALARM);
+  const firing = all.filter((r) => r.payload.status === "firing");
+  res.json({
+    counts: { firing: firing.length, p1: firing.filter((r) => r.payload.severity === "P1").length, total: all.length },
+    alarms: all.slice(0, 200).map(withDates),
+  });
+});
+
+router.post("/v1/alarms/:id/ack", async (req, res): Promise<void> => {
+  if (!isTeam(req)) { res.status(403).json({ error: "Forbidden" }); return; }
+  const id = Number(req.params.id);
+  const row = (await records(ALARM)).find((r) => r.id === id);
+  if (!row) { res.status(404).json({ error: "Alarm not found" }); return; }
+  const who = String(member(req)?.payload.name ?? "Operator");
+  const next = await update(ALARM, id, { ...row.payload, ackBy: who, ackAt: new Date().toISOString() });
+  await activity("Alarm acknowledged", "noc", `${who} · ${String(row.payload.host ?? "")}`);
+  res.json(next ? withDates(next) : null);
+});
+
+router.post("/v1/cli/validate", (req, res): void => {
+  if (!isTeam(req)) { res.status(403).json({ error: "Forbidden" }); return; }
+  res.json(cliValidate(req.body?.vendor, req.body?.command));
+});
+
+router.get("/v1/email-access", (req, res): void => {
+  res.json(emailAccess(String(member(req)?.payload.role ?? ""), { agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true" }));
+});
+
+router.get("/support/email-prefs", async (req, res): Promise<void> => {
+  if (!emailAccess(String(member(req)?.payload.role ?? "")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
+  const mine = (await records(PREFS)).find((r) => Number(r.payload.memberId) === member(req)?.id);
+  res.json(mine ? sanitizePrefs(mine.payload.prefs) : DEFAULT_PREFS);
+});
+
+router.put("/support/email-prefs", async (req, res): Promise<void> => {
+  const me = member(req);
+  if (!me || !emailAccess(String(me.payload.role ?? "")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
+  const prefs = sanitizePrefs(req.body);
+  const mine = (await records(PREFS)).find((r) => Number(r.payload.memberId) === me.id);
+  if (mine) await update(PREFS, mine.id, { memberId: me.id, prefs });
+  else await create(PREFS, { memberId: me.id, prefs });
+  res.json(prefs);
+});
+
+router.get("/v1/integrations/status", (req, res): void => {
+  if (String(member(req)?.payload.role ?? "") !== "superadmin") { res.status(404).json({ error: "Not found" }); return; }
+  res.json({
+    webhookConfigured: String(process.env.NMS_WEBHOOK_SECRET ?? "").length >= 16,
+    ownerEmail: ownerEmailFrom(process.env.SUPERADMIN_EMAIL),
+    ownerEmailFromSecret: Boolean(String(process.env.SUPERADMIN_EMAIL ?? "").trim()),
+    agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true",
+    bootstrapKeyPresent: Boolean(String(process.env.SUPERADMIN_BOOTSTRAP_KEY ?? "").trim()),
+  });
+});
+
+router.get("/v1/handover/draft", async (req, res): Promise<void> => {
+  if (!isTeam(req)) { res.status(403).json({ error: "Forbidden" }); return; }
+  const [tickets, alarms, conversations] = await Promise.all([records("ticket"), records(ALARM), records("conversation")]);
+  const draft = buildHandoverDraft({
+    shiftLabel: new Date().toISOString().slice(0, 16).replace("T", " "),
+    tickets: tickets.map((t) => ({ id: t.id, subject: String(t.payload.subject ?? ""), status: String(t.payload.status ?? "open"), priority: String(t.payload.priority ?? "medium") })),
+    alarms: alarms.map((a) => ({ status: String(a.payload.status ?? ""), severity: String(a.payload.severity ?? ""), host: String(a.payload.host ?? ""), summary: String(a.payload.summary ?? "") })),
+    channels: conversations.filter((c) => c.payload.incident).map((c) => ({ name: String(c.payload.name ?? ""), open: true })),
+  });
+  res.json(draft);
+});
+
+export default router;

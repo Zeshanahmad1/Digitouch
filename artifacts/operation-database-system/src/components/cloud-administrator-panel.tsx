@@ -1,6 +1,7 @@
 // @ts-nocheck -- see the note at the top of src/App.tsx
 // Cloud Administrator panel (formerly "Superadmin"). Loaded lazily so the
 // control code is only ever downloaded by the Cloud Administrator.
+import { Broadcast, CommandCenter, Integrations, SecurityAccess } from "@/components/cloud-admin-extras";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Copy, Eye, Globe2, Lock, Unlock, ShieldCheck, Trash2, Wrench, Power, Layers, Check, Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -9,8 +10,10 @@ import { apiFetch } from "@/lib/api-fetch";
 import {
   getListTeamMembersQueryKey,
   useListTeamMembers,
+  useUpdateMemberRole,
 } from "@workspace/api-client-react";
-import { useCurrentMember } from "@/hooks/use-current-member";
+import type { MemberRole } from "@/hooks/use-current-member";
+import { roleLabel } from "@/hooks/use-current-member";
 import { useConfirmDelete } from "@/components/confirm-delete";
 
 type SystemLogEntry = {
@@ -36,21 +39,7 @@ function UsersAndLogs() {
   const members = useListTeamMembers({
     query: { queryKey: getListTeamMembersQueryKey() },
   });
-  const actor = useCurrentMember();
-  const [roleNotice, setRoleNotice] = useState("");
-  const updateRole = useMutation({
-    mutationFn: ({ id, role }: { id: number; role: string }) =>
-      apiFetch<any>(`/org/users/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ role, reason: "Changed in Cloud Administrator → User & role management" }),
-      }),
-    onSuccess: async () => {
-      setRoleNotice("Role updated. The user's access is revalidated automatically.");
-      await qc.invalidateQueries({ queryKey: getListTeamMembersQueryKey() });
-      await qc.invalidateQueries({ queryKey: ["org-users"] });
-      await qc.invalidateQueries({ queryKey: ["noc-meta"] });
-    },
-  });
+  const updateRole = useUpdateMemberRole();
   const removeMember = useMutation({
     mutationFn: (memberId: number) =>
       apiFetch<void>(`/team/members/${memberId}`, { method: "DELETE" }),
@@ -92,8 +81,6 @@ function UsersAndLogs() {
             </p>
           </div>
         </div>
-        {roleNotice && <p className="px-4 pt-3 text-xs text-emerald-600">{roleNotice}</p>}
-        {updateRole.isError && <p className="px-4 pt-3 text-xs text-destructive">{updateRole.error?.message ?? "Role update failed."}</p>}
         <div className="divide-y divide-border">
           {members.data?.map((member) => (
             <div
@@ -109,27 +96,9 @@ function UsersAndLogs() {
                   {member.email}
                 </p>
               </div>
-              <label className="flex min-w-[190px] flex-col gap-1 text-[10px] font-semibold text-muted-foreground">
-                Account role
-                <select
-                  aria-label={`Change role for ${member.name}`}
-                  className="min-w-[190px] rounded-md border border-input bg-background px-3 py-2 text-xs font-bold text-foreground"
-                  value={member.role ?? "member"}
-                  disabled={updateRole.isPending || member.id === actor?.id}
-                  title={member.id === actor?.id ? "For safety, you cannot change your own role." : "Only the Cloud Administrator can change roles."}
-                  onChange={(event) => {
-                    setRoleNotice("");
-                    updateRole.mutate({ id: member.id, role: event.target.value });
-                  }}
-                >
-                  <option value="member">NOC Agent</option>
-                  <option value="admin">Admin</option>
-                  <option value="super_admin">Super Admin</option>
-                  <option value="superadmin">Cloud Administrator</option>
-                  <option value="read_only_member">Read-only Member</option>
-                </select>
-                {member.role === "member" && !member.nocLevel ? <span>NOC Level must be assigned separately.</span> : null}
-              </label>
+              <span className="rounded-md border border-input bg-background px-3 py-2 text-xs font-bold" title="Change roles in User management">
+                {member.role === "member" ? "Member" : roleLabel(member.role)}
+              </span>
               <button
                 onClick={async () =>
                   (await confirmDelete({ detail: `${member.name} will be removed from the team roster.` })) &&
@@ -533,17 +502,21 @@ function PortalSharing() {
   );
 }
 
-type Tab = "controls" | "maintenance" | "portal" | "people" | "users";
+type Tab = "overview" | "controls" | "maintenance" | "portal" | "people" | "users" | "security" | "integrations" | "broadcast";
 const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Command center" },
   { id: "people", label: "User management" },
   { id: "controls", label: "Page controls" },
   { id: "maintenance", label: "Maintenance" },
   { id: "portal", label: "Portal & sharing" },
   { id: "users", label: "Activity log" },
+  { id: "security", label: "Security & audit" },
+  { id: "integrations", label: "Integrations" },
+  { id: "broadcast", label: "Broadcast" },
 ];
 
 export default function CloudAdministratorPanel({ pages }: { pages: PanelPage[] }) {
-  const [tab, setTab] = useState<Tab>("people");
+  const [tab, setTab] = useState<Tab>("overview");
   return (
     <div className="ca-wrap">
       <div className="ca-tabs" role="tablist" aria-label="Cloud Administrator sections">
@@ -553,11 +526,15 @@ export default function CloudAdministratorPanel({ pages }: { pages: PanelPage[] 
           </button>
         ))}
       </div>
+      {tab === "overview" && <CommandCenter />}
       {tab === "people" && <UserManagement />}
       {tab === "controls" && <PageControls pages={pages} />}
       {tab === "maintenance" && <MaintenanceControls />}
       {tab === "portal" && <PortalSharing />}
       {tab === "users" && <UsersAndLogs />}
+      {tab === "security" && <SecurityAccess />}
+      {tab === "integrations" && <Integrations />}
+      {tab === "broadcast" && <Broadcast />}
     </div>
   );
 }

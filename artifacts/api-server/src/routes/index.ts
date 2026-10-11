@@ -14,6 +14,7 @@ import complaintsRouter, { publicPortalRouter } from "./complaints";
 import nocRouter from "./noc";
 import orgRouter from "./org";
 import shiftsRouter from "./shifts";
+import nmsRouter, { publicNmsRouter } from "./nms";
 
 const router: IRouter = Router();
 
@@ -22,6 +23,8 @@ router.use(healthRouter);
 router.use(publicAccessRouter);
 router.use(publicPortalRouter);
 router.use(publicSupportChatRouter);
+// Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
+router.use(publicNmsRouter);
 router.use(operationRouter);
 router.use(ticketAutomationRouter);
 router.use(managementRouter);
@@ -36,5 +39,6 @@ router.use(complaintsRouter);
 router.use(nocRouter);
 router.use(orgRouter);
 router.use(shiftsRouter);
+router.use(nmsRouter);
 
 export default router;

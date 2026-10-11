@@ -114,6 +114,7 @@ const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administra
 import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
+import AlarmsPanel from "@/components/alarms-panel";
 import { OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
 import { pushRecent } from "@/lib/recent-pages";
 import { findSimilarOpenTickets } from "@/lib/similar-ticket";
@@ -5173,6 +5174,7 @@ function Notices() {
         detail="Give the whole team a reliable source of truth for changes, incidents, and operational decisions."
         action={isAdmin && <div className="flex gap-2"><Button variant="quiet" onClick={async () => { const next = !showNoticeHistory; setShowNoticeHistory(next); if (next) { setNoticeHistoryError(""); try { setNoticeHistory(await apiFetch<any[]>("/notices/history")); } catch (e) { setNoticeHistoryError(e instanceof Error ? e.message : "History could not be loaded."); } } }}><Clock size={14} />{showNoticeHistory ? "Hide history" : "Notice history"}</Button><Button onClick={() => document.getElementById("notice-title")?.focus()}><Plus size={14} />Draft notice</Button></div>}
       />
+      <div className="mb-5"><AlarmsPanel compact /></div>
       {isAdmin && showNoticeHistory && <Panel className="mb-5"><PanelHead title="Notice history" detail="Create, update and delete snapshots from the audit history." action={<Clock size={14} />} />{noticeHistoryError && <p role="alert" className="p-3 text-xs text-destructive">{noticeHistoryError}</p>}<div className="divide-y divide-border">{noticeHistory.length ? noticeHistory.map((item: any, index: number) => <div key={`${item.id ?? index}-${index}`} className="flex flex-wrap items-start justify-between gap-3 p-3 text-xs"><div><p className="font-bold">{item.title ?? item.payload?.title ?? "Notice snapshot"}</p><p className="mt-1 text-muted-foreground">{item.action ?? item.payload?.action ?? "Changed"} · {formatDate(item.createdAt ?? item.payload?.createdAt)}</p></div><span className="max-w-xl whitespace-pre-wrap text-muted-foreground">{String(item.body ?? item.payload?.body ?? "").slice(0, 260)}</span></div>) : <p className="p-4 text-xs text-muted-foreground">No saved notice history is available.</p>}</div></Panel>}
       <div
         className={
@@ -5575,6 +5577,7 @@ function Monitoring() {
               {paused ? "auto-refresh paused" : "auto-refresh 10s"} · checked {formatDate(monitoring?.checkedAt)}
             </span>
           </div>
+          <div className="mb-4"><AlarmsPanel /></div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat
               label="Active users"

@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api-fetch";
+import { AgentEmailPrefs } from "@/components/agent-email-prefs";
 import { useConfirmDelete } from "@/components/confirm-delete";
 
 type EmailConfig = {
@@ -207,8 +208,19 @@ export function EmailSetupPanel() {
   });
 
   const data = config.data;
+  // Everyone may manage their own email preferences. The SHARED mailbox is view-only unless
+  // the account may edit it (staff, or NOC agents when the owner enables NOC_AGENTS_CAN_EDIT_MAILBOX).
+  const access = useQuery({ queryKey: ["email-access"], queryFn: () => apiFetch<any>("/v1/email-access"), retry: 1 });
+  const readOnly = Boolean(access.data && !access.data.sharedMailboxEdit);
 
   return (
+    <div className="space-y-5">
+      <AgentEmailPrefs />
+      {readOnly && (
+        <p role="note" className="rounded-md border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+          The shared support mailbox is view-only for your account. Administrators manage its connection and passwords.
+        </p>
+      )}
     <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
       <div className="rounded-lg border border-border bg-card p-5">
         <div className="mb-4 flex items-center gap-2">
@@ -256,6 +268,7 @@ export function EmailSetupPanel() {
               <button
                 type="button"
                 onClick={startEditing}
+                disabled={readOnly}
                 className="mt-3 block rounded-md bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground hover:brightness-110"
               >
                 Connect a support inbox
@@ -290,7 +303,7 @@ export function EmailSetupPanel() {
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => test.mutate()}
-                disabled={test.isPending}
+                disabled={test.isPending || readOnly}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-[11px] font-extrabold hover:bg-muted disabled:opacity-50"
               >
                 {test.isPending ? (
@@ -302,7 +315,7 @@ export function EmailSetupPanel() {
               </button>
               <button
                 onClick={() => testSending.mutate()}
-                disabled={testSending.isPending}
+                disabled={testSending.isPending || readOnly}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-[11px] font-extrabold hover:bg-muted disabled:opacity-50"
               >
                 {testSending.isPending ? (
@@ -314,6 +327,7 @@ export function EmailSetupPanel() {
               </button>
               <button
                 onClick={startEditing}
+                disabled={readOnly}
                 className="rounded-md border border-border px-3 py-2 text-[11px] font-extrabold hover:bg-muted"
               >
                 Change email
@@ -325,7 +339,7 @@ export function EmailSetupPanel() {
                       "Stored support-inbox credentials will be permanently deleted.",
                   })) && disconnect.mutate()
                 }
-                disabled={disconnect.isPending}
+                disabled={disconnect.isPending || readOnly}
                 className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 px-3 py-2 text-[11px] font-extrabold text-destructive hover:bg-destructive/10"
               >
                 <Trash2 size={13} /> Disconnect
@@ -505,6 +519,7 @@ export function EmailSetupPanel() {
           ticket automatically.
         </p>
       </div>
+    </div>
     </div>
   );
 }
