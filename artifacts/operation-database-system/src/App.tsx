@@ -104,6 +104,7 @@ import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, PortalTrack } from "@/components/portal";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
 const NocSetup = lazy(() => import("@/components/noc-setup"));
+const EscalationCenter = lazy(() => import("@/components/escalation-center"));
 const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
 const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ default: m.DtRegister })));
 const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
@@ -319,6 +320,7 @@ const nav = [
   { href: "/workspace", label: "My day", icon: CalendarDays },
   { href: "/", label: "Live dashboard", icon: LayoutDashboard, adminOnly: true },
   { href: "/noc-operations", label: "NOC Operations", icon: Server, nocOnly: true },
+  { href: "/escalations", label: "Escalations", icon: AlertTriangle, nocOnly: true },
   { href: "/complaints", label: "Customer Complaints", icon: LifeBuoy },
   { href: "/tickets", label: "Ticket Management", icon: ClipboardList },
   { href: "/live-support", label: "Live support", icon: Headphones },
@@ -352,7 +354,7 @@ function buildNavGroups(role: string) {
     return [
       { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator"] },
-      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/noc-setup", "/team"] },
+      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/escalations", "/noc-setup", "/team"] },
       { id: "customer-support", label: "Customers & Support", icon: LifeBuoy, items: ["/customers", "/complaints", "/tickets", "/live-support"] },
       { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
       { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
@@ -363,7 +365,7 @@ function buildNavGroups(role: string) {
   if (role === "super_admin") {
     return [
       { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
-      { id: "noc-management", label: "NOC Management", icon: Server, items: ["/noc-operations", "/noc-setup", "/team"] },
+      { id: "noc-management", label: "NOC Management", icon: Server, items: ["/noc-operations", "/escalations", "/noc-setup", "/team"] },
       { id: "support-oversight", label: "Support & Escalations", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
       { id: "system-tools", label: "Monitoring & Data Tools", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
       { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
@@ -374,7 +376,7 @@ function buildNavGroups(role: string) {
   if (role === "admin") {
     return [
       { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
-      { id: "operations", label: "NOC & Operations", icon: Wrench, items: ["/noc-operations", "/monitoring"] },
+      { id: "operations", label: "NOC & Operations", icon: Wrench, items: ["/noc-operations", "/escalations", "/monitoring"] },
       { id: "support-desk", label: "Customer Support", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates", "/translator"] },
       { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
@@ -386,7 +388,7 @@ function buildNavGroups(role: string) {
   // Operations link itself is still filtered unless the server confirms NOC
   // access (or the signed-in member is a management role).
   return [
-    { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations"] },
+    { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations", "/escalations"] },
     { id: "support-desk", label: "Support Desk", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
     { id: "team-communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
     { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
@@ -6801,6 +6803,16 @@ function AppRouter() {
             <ProtectedPage>
               <NocDeskOnly>
                 <NocOperations />
+              </NocDeskOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/escalations"
+          component={() => (
+            <ProtectedPage>
+              <NocDeskOnly>
+                <EscalationCenter />
               </NocDeskOnly>
             </ProtectedPage>
           )}

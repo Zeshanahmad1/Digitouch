@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { roleLabel } from "@/hooks/use-current-member";
 import { UserAvatar } from "@/components/user-avatar";
 import { ProfileSecurity } from "@/components/profile-security";
+import { joinName } from "@/lib/person-name";
 
 const FIELDS = [
   ["phone", "Phone", "tel"],
@@ -34,7 +35,7 @@ export function ProfileEditor() {
     if (profile.data && !form) setForm({ ...profile.data });
   }, [profile.data]);
 
-  const name = form?.name || user?.fullName || "";
+  const name = joinName(form?.firstName, form?.lastName) || form?.name || user?.fullName || "";
 
   const uploadPhoto = async (file?: File | null) => {
     if (!file || !user) return;
@@ -65,29 +66,35 @@ export function ProfileEditor() {
   };
 
   const save = async () => {
-    if (!form || !form.name?.trim()) return setMsg({ ok: false, text: "Name cannot be empty." });
+    if (!form || !String(form.firstName ?? "").trim()) return setMsg({ ok: false, text: "First name cannot be empty." });
     setBusy("save"); setMsg(null);
     try {
-      const [first, ...rest] = form.name.trim().split(/\s+/);
-      if (user && (user.firstName !== first || (user.lastName ?? "") !== rest.join(" "))) {
-        await user.update({ firstName: first, lastName: rest.join(" ") });
-      }
+      // 1) Save to the app first: this is the record the roster, chat and tickets read.
       const saved = await apiFetch("/profile", {
         method: "PUT",
-        body: JSON.stringify({ name: form.name, phone: form.phone, jobTitle: form.jobTitle, department: form.department, location: form.location, bio: form.bio }),
+        body: JSON.stringify({ firstName: form.firstName, lastName: form.lastName ?? "", phone: form.phone, jobTitle: form.jobTitle, department: form.department, location: form.location, bio: form.bio }),
       });
       setForm({ ...saved });
       void qc.invalidateQueries({ queryKey: ["profile"] });
       void qc.invalidateQueries();
-      setMsg({ ok: true, text: "Profile saved." });
+      // 2) Then keep the sign-in account in step. If this part fails the profile is still saved, and we say so.
+      let syncNote = "";
+      try {
+        if (user && (user.firstName !== saved.firstName || (user.lastName ?? "") !== (saved.lastName ?? ""))) {
+          await user.update({ firstName: saved.firstName, lastName: saved.lastName || undefined });
+        }
+      } catch (e) {
+        syncNote = ` (The sign-in account name could not be updated: ${e?.errors?.[0]?.longMessage || e?.message || "unknown reason"}.)`;
+      }
+      setMsg({ ok: !syncNote, text: `Profile saved.${syncNote}` });
     } catch (e) {
-      setMsg({ ok: false, text: e?.errors?.[0]?.longMessage || e?.message || "Could not save the profile." });
+      setMsg({ ok: false, text: e?.message || "Could not save the profile." });
     } finally { setBusy(""); }
   };
 
   if (profile.isLoading || !form) return <p className="text-sm text-muted-foreground"><Loader2 className="mr-2 inline animate-spin" size={14} />Loading profile…</p>;
   const set = (k: string) => (e: any) => { setMsg(null); setForm((f: any) => ({ ...f, [k]: e.target.value })); };
-  const EDITABLE = ["name", "phone", "jobTitle", "department", "location", "bio"];
+  const EDITABLE = ["firstName", "lastName", "phone", "jobTitle", "department", "location", "bio"];
   const dirty = Boolean(profile.data) && EDITABLE.some((k) => String(form[k] ?? "") !== String(profile.data[k] ?? ""));
 
   return (
@@ -112,7 +119,8 @@ export function ProfileEditor() {
       </div>
 
       <div className="pf-grid">
-        <label>Full name<input className="tk-input" value={form.name} maxLength={120} onChange={set("name")} /></label>
+        <label>First name<input className="tk-input" value={form.firstName ?? ""} maxLength={60} autoComplete="given-name" onChange={set("firstName")} /></label>
+        <label>Last name<input className="tk-input" value={form.lastName ?? ""} maxLength={60} autoComplete="family-name" onChange={set("lastName")} /></label>
         <label>Email<input className="tk-input" value={form.email} readOnly disabled title="Managed by your sign-in account" /></label>
         {FIELDS.map(([k, label, type]) => (
           <label key={k}>{label}<input className="tk-input" type={type} value={form[k] ?? ""} maxLength={k === "phone" ? 40 : 120} onChange={set(k)} /></label>

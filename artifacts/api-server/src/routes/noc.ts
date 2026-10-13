@@ -12,12 +12,13 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
-  AVAILABILITY, E, ENTITY, adapt, buildDashboard, deleteRow, deescalateTicket, escalateTicket, getAgents, getLevels,
+  AVAILABILITY, E, ENTITY, adapt, apply, buildDashboard, notifyMember, deleteRow, deescalateTicket, escalateTicket, getAgents, getLevels,
   getRow, getSettings, insertRow, loadTicket, logEvent, overrideTicket, routeTicket, rows, runAutoEscalation, saveRow,
   sendAutoReply, touchAgentActivity, ensureSeed, expandShift, type Kind, type Payload, type Row,
 } from "../lib/noc-engine";
 import { one as opOne, type Stored } from "./operation";
 import { roleRank } from "../lib/roles";
+import { OVERALL_LABEL, buildAlert, eligibleTargets, ladderLabel, summarizeDelivery, validateEscalationInput, type Channel, type EmailChannel } from "../lib/escalation";
 
 const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
@@ -316,6 +317,130 @@ router.post("/noc/tickets/:kind/:id/escalate", async (req, res) => {
     const t = await escalateTicket(kind, loaded.row.id, { type, levelKey: clean(tg.levelKey), agentId: asId(tg.agentId), teamId: asId(tg.teamId) || undefined }, { by: nameOf(req), reason: clean(b.reason).slice(0, 400), allowDown: false });
     res.json(t);
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : "Could not escalate." }); }
+});
+
+/* ------------------------------ escalation desk ------------------------------
+ * One place to hand a ticket you cannot resolve to a named person on a higher layer.
+ * Every escalation is stored with the people, the reason and the REAL delivery result of its alert
+ * (in-app alert saved? e-mail accepted by the mail server?), so the table never guesses.
+ */
+const ESC_ENTITY = "noc-escalation";
+const MGMT_LEVEL_KEY: Record<string, string> = { admin: "manager", super_admin: "senior_manager", superadmin: "cloud_admin" };
+type AgentRec = Awaited<ReturnType<typeof getAgents>>[number];
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+const escView = (r: Row): Record<string, unknown> => ({ id: r.id, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(), ...r.payload });
+async function levelNameMap() { return new Map((await getLevels()).map((l) => [l.key, l.name])); }
+
+async function deliverEscalationAlert(target: AgentRec, p: Payload): Promise<Payload> {
+  const alert = buildAlert({
+    ref: clean(p.ticketRef), subject: clean(p.subject), priority: clean(p.priority) || "medium", status: clean(p.ticketStatus),
+    requesterName: clean(p.requesterName), requesterEmail: clean(p.requesterEmail), company: clean(p.company),
+    fromName: clean(p.fromName), fromLabel: clean(p.fromLabel), toName: clean(p.toName), toLabel: clean(p.toLabel),
+    reason: clean(p.reason), problem: clean(p.problem), actionsTaken: clean(p.actionsTaken),
+  });
+  let inApp: Channel;
+  try {
+    const saved = await insertRow("noc-notification", { memberId: target.id, title: alert.title, body: alert.body, link: "/escalations" });
+    inApp = saved?.id ? { ok: true } : { ok: false, error: "The in-app alert could not be saved." };
+  } catch (e) { inApp = { ok: false, error: errText(e) }; }
+  let email: EmailChannel;
+  if (!target.email) email = { status: "skipped", message: "This person has no e-mail address on file; the in-app alert was used." };
+  else if (!target.notifyEmail) email = { status: "skipped", message: "This person turned off e-mail alerts; the in-app alert was used." };
+  else {
+    try {
+      const { sendSupportAlertEmail } = await import("../lib/support-inbox");
+      const sent = await sendSupportAlertEmail({ to: [target.email], fromName: "Digi-Touch NOC", subject: alert.subject, text: alert.text });
+      email = sent.ok ? { status: "sent", message: sent.message } : { status: "failed", message: sent.message };
+    } catch (e) { email = { status: "failed", message: errText(e) }; }
+  }
+  return { overall: summarizeDelivery(inApp, email), label: OVERALL_LABEL[summarizeDelivery(inApp, email)], inApp, email, at: new Date().toISOString() };
+}
+
+/** Who this person may escalate to (higher layers only), with designation and availability. */
+router.get("/noc/escalations/targets", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const names = await levelNameMap();
+  const targets = eligibleTargets(desk.agent, await getAgents()).map((a) => ({
+    id: a.id, name: a.name, designation: a.designation, label: ladderLabel(a, names.get(a.levelKey ?? "")), role: a.role, levelKey: a.levelKey,
+    availability: a.availability, onDuty: a.onDuty, load: a.load, canEmail: Boolean(a.email && a.notifyEmail),
+  }));
+  res.set("Cache-Control", "no-store");
+  res.json({ from: { name: desk.agent.name, label: ladderLabel(desk.agent, names.get(desk.agent.levelKey ?? "")), designation: desk.agent.designation }, targets });
+});
+
+router.get("/noc/escalations", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const scope = clean(req.query.scope) || "sent";
+  if (scope === "all" && !desk.mgmt) return void res.status(403).json({ error: "Only management can see every escalation." });
+  const me = desk.agent.id;
+  const out = (await rows(ESC_ENTITY)).map(escView).filter((r) => (scope === "all" ? true : scope === "received" ? Number(r.toId) === me : Number(r.fromId) === me)).slice(0, 300);
+  res.set("Cache-Control", "no-store");
+  res.json(out);
+});
+
+router.post("/noc/escalations", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const b = (req.body ?? {}) as Payload;
+  const kind = kindOf(b.kind), ticketId = asId(b.ticketId), toId = asId(b.toAgentId);
+  if (!kind || !ticketId || !toId) return void res.status(400).json({ error: "Choose a ticket and the person to escalate to." });
+  const input = validateEscalationInput(b);
+  if (!input.ok) return void res.status(400).json({ error: input.error });
+  const loaded = await loadTicket(kind, ticketId);
+  if (!loaded || !(await canSee(req, loaded.ticket))) return void notFound(res);
+  const t = loaded.ticket;
+  if (!t.open) return void res.status(400).json({ error: "This ticket is already closed." });
+  const actor = desk.agent;
+  const target = eligibleTargets(actor, await getAgents()).find((a) => a.id === toId);
+  if (!target) return void res.status(403).json({ error: "You can only escalate upward, to an active person on a higher layer." });
+  if (t.assigneeId === target.id) return void res.status(400).json({ error: "This ticket is already assigned to that person." });
+
+  const names = await levelNameMap();
+  const fromLabel = ladderLabel(actor, names.get(actor.levelKey ?? ""));
+  const toLabel = ladderLabel(target, names.get(target.levelKey ?? ""));
+  const record: Payload = {
+    kind, ticketId, ticketRef: t.ref, subject: t.subject, description: t.body.slice(0, 1000), priority: t.priority, ticketStatus: t.status,
+    requesterName: t.requesterName, requesterEmail: t.requesterEmail, company: t.company, category: t.category,
+    reason: input.value.reason, problem: input.value.problem, actionsTaken: input.value.actionsTaken,
+    fromId: actor.id, fromName: actor.name, fromRole: actor.role, fromLevel: actor.levelKey, fromLabel, fromDesignation: actor.designation,
+    toId: target.id, toName: target.name, toRole: target.role, toLevel: target.levelKey, toLabel, toDesignation: target.designation,
+    hop: `${fromLabel} → ${toLabel}`, status: "open", delivery: { overall: "pending", label: "Sending" },
+  };
+  const created = await insertRow(ESC_ENTITY, record);
+  try {
+    await apply(kind, loaded.row, { teamId: t.teamId, level: target.levelKey ?? MGMT_LEVEL_KEY[target.role] ?? null, agent: target }, nameOf(req),
+      `Escalated ${fromLabel} → ${toLabel}`, `${nameOf(req)} escalated ${t.ref} to ${target.name} (${toLabel}) — ${input.value.reason}`.slice(0, 400),
+      { nocEscalationCount: t.escalationCount + 1 }, { notify: false });
+  } catch (e) {
+    await deleteRow(ESC_ENTITY, created.id).catch(() => undefined);
+    return void res.status(500).json({ error: `The ticket could not be handed over: ${errText(e)}` });
+  }
+  const delivery = await deliverEscalationAlert(target, record);
+  const saved = await saveRow(ESC_ENTITY, created.id, { ...record, delivery: { ...delivery, attempts: 1 } });
+  res.status(201).json(escView(saved ?? created));
+});
+
+/** Send the alert again (for example after fixing the mail settings). Sender or management only. */
+router.post("/noc/escalations/:id/retry", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const row = await getRow(ESC_ENTITY, asId(req.params.id)); if (!row) return void notFound(res);
+  if (!desk.mgmt && Number(row.payload.fromId) !== desk.agent.id) return void notFound(res);
+  const target = (await getAgents()).find((a) => a.id === Number(row.payload.toId));
+  if (!target || !target.active) return void res.status(400).json({ error: "The person this was escalated to is no longer active." });
+  const delivery = await deliverEscalationAlert(target, row.payload);
+  const attempts = (Number((row.payload.delivery as Payload | undefined)?.attempts) || 1) + 1;
+  const saved = await saveRow(ESC_ENTITY, row.id, { ...row.payload, delivery: { ...delivery, attempts } });
+  res.json(escView(saved ?? row));
+});
+
+/** The receiving person confirms they have it; the sender is told. */
+router.post("/noc/escalations/:id/ack", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const row = await getRow(ESC_ENTITY, asId(req.params.id)); if (!row) return void notFound(res);
+  if (Number(row.payload.toId) !== desk.agent.id) return void notFound(res);
+  if (row.payload.status === "acknowledged") return void res.json(escView(row));
+  const saved = await saveRow(ESC_ENTITY, row.id, { ...row.payload, status: "acknowledged", ackAt: new Date().toISOString(), ackBy: desk.agent.name });
+  if (Number(row.payload.fromId)) void notifyMember(Number(row.payload.fromId), `Escalation acknowledged: ${clean(row.payload.ticketRef)}`, `${desk.agent.name} acknowledged your escalation.`, "/escalations");
+  res.json(escView(saved ?? row));
 });
 
 router.post("/noc/tickets/:kind/:id/deescalate", async (req, res) => {

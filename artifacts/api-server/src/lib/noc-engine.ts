@@ -396,7 +396,7 @@ export async function notifyCurrentAssignee(kind: Kind, id: number, why: string)
 }
 
 /** Apply team / level / agent to the SAME ticket and write the audit trail. */
-async function apply(kind: Kind, row: Row, to: { teamId: number | null; level: string | null; agent: Agent | null }, by: string, eventType: string, detail: string, extra: Payload = {}) {
+export async function apply(kind: Kind, row: Row, to: { teamId: number | null; level: string | null; agent: Agent | null }, by: string, eventType: string, detail: string, extra: Payload = {}, opts: { notify?: boolean } = {}) {
   const teams = await rows(E.team);
   const teamName = to.teamId != null ? clean(teams.find((t) => t.id === to.teamId)?.payload.name) || null : null;
   const member = to.agent ? await getRow("team-member", to.agent.id) ?? null : null;
@@ -405,7 +405,7 @@ async function apply(kind: Kind, row: Row, to: { teamId: number | null; level: s
   next = { ...next, nocTeamId: to.teamId, nocTeamName: teamName, nocLevel: to.level, nocRoutedAt: now, nocLastAgentActivityAt: now, ...extra };
   const saved = await saveRow(ENTITY[kind], row.id, next);
   await logEvent(kind, row.id, eventType, by, detail);
-  if (to.agent && saved) {
+  if (to.agent && saved && opts.notify !== false) {
     void notifyAssignee(to.agent, adapt(kind, saved), detail);
     void notifyMember(to.agent.id, `Ticket assigned: ${adapt(kind, saved).ref}`, `${adapt(kind, saved).subject} — ${detail}`.slice(0, 300), "/noc-operations");
   }

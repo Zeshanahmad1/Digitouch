@@ -14,6 +14,7 @@ a live mail server or a live NMS: nothing here could be run end to end in the bu
 | Inbound email to ticket, reply updates ticket | Built | `lib/support-inbox.ts` (IMAP polling), follow-ups in `lib/followups.ts` |
 | Email on create / assign / escalate / resolve | Built | `lib/noc-engine.ts`, `lib/email-prefs.ts` |
 | Reply to email also posts into the incident chat channel | Not built | No code links an email reply to a chat channel |
+| Escalation desk: pick a ticket, pick a named person on a higher layer, give reason and problem, see real delivery | **Added** | `routes/noc.ts` (`/noc/escalations*`), `lib/escalation.ts`, `components/escalation-center.tsx` (`/escalations`). Delivery result is the real outcome: in-app alert saved, and the mail server's answer for the e-mail |
 | `/api/v1/tickets/email-inbound` HTTP endpoint | Not built | Ingestion is by mailbox polling, not an HTTP endpoint |
 
 ## 2. Team chat and NMS integration
@@ -65,6 +66,12 @@ a live mail server or a live NMS: nothing here could be run end to end in the bu
 The layer lock is OFF until you set `CLOUD_LAYER_LOCK=on` in the server secrets. With it on, changing a
 role and removing an account are refused by the SERVER unless the session is promoted. Every promote and
 demote is written to the audit log.
+
+### How the Escalations page works
+- Who can escalate to whom: strictly UP the ladder: L1, L2, L3 (by NOC level rank), then Operations Manager (admin), Senior Operations Manager (super_admin), Cloud Administrator (superadmin). Same person, same layer, lower layers, inactive people and read-only accounts are refused by the SERVER.
+- The ticket stays the same ticket (history kept) and is handed to the chosen person; the escalation is stored with from, to, layer, reason, problem, what was already tried.
+- Delivery: green "Delivered" = in-app alert saved and e-mail accepted by the mail server (or skipped because the person has no address or turned e-mail off). Amber "Partly delivered" = in-app alert saved but the e-mail was rejected (reason shown, "Send again" button). Red "Not delivered" = the in-app alert could not be saved. "Delivered" means handed over, not read: the receiver presses Acknowledge and the sender is told.
+- Tables: Sent by me, Received by me, and All escalations (management only).
 
 ## 7. Architecture as it really is
 

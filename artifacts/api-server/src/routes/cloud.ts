@@ -14,6 +14,7 @@
  *     PUT  /cloud/maintenance         master toggle, note, optional schedule
  */
 import { Router, type IRouter, type Request } from "express";
+import { applyNameUpdate, viewName } from "../lib/person-name";
 import {
   getMaintenance,
   isRestrictablePageId,
@@ -56,13 +57,14 @@ router.get("/access/state", async (req, res) => {
 });
 
 /* ------------------------------ profile ------------------------------ */
-const PROFILE_LIMITS = { name: 120, phone: 40, jobTitle: 120, department: 120, location: 120, bio: 600 } as const;
+const PROFILE_LIMITS = { phone: 40, jobTitle: 120, department: 120, location: 120, bio: 600 } as const;
 
 function profileView(member: Stored) {
   const p = member.payload;
   return {
     id: member.id,
     name: clean(p.name),
+    ...viewName(p),
     email: clean(p.email),
     role: clean(p.role) || "member",
     phone: clean(p.phone),
@@ -85,16 +87,15 @@ router.put("/profile", async (req, res) => {
   const member = memberOf(req);
   if (!member) { res.status(401).json({ error: "Unauthorized" }); return; }
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const next = { ...member.payload };
+  const next = { ...member.payload } as Record<string, unknown>;
+  const named = applyNameUpdate(member.payload, body);
+  if (!named.ok) { res.status(400).json({ error: named.error }); return; }
+  if (!("unchanged" in named)) { next.firstName = named.firstName; next.lastName = named.lastName; next.name = named.name; }
   for (const [field, max] of Object.entries(PROFILE_LIMITS)) {
     if (body[field] === undefined) continue;
     const value = clean(body[field]);
     if (value.length > max) {
       res.status(400).json({ error: `${field} must be ${max} characters or fewer.` });
-      return;
-    }
-    if (field === "name" && !value) {
-      res.status(400).json({ error: "Name cannot be empty." });
       return;
     }
     if (field === "phone" && value && !/^[0-9+()\-.\s]{5,40}$/.test(value)) {
