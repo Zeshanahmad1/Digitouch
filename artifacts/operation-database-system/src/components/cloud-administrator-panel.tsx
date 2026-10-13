@@ -15,6 +15,8 @@ import {
 import type { MemberRole } from "@/hooks/use-current-member";
 import { roleLabel } from "@/hooks/use-current-member";
 import { useConfirmDelete } from "@/components/confirm-delete";
+import { LayerBar, RoleControl, useLayerState } from "@/components/layer-bar";
+import { useCurrentMember } from "@/hooks/use-current-member";
 
 type SystemLogEntry = {
   id: number;
@@ -39,7 +41,8 @@ function UsersAndLogs() {
   const members = useListTeamMembers({
     query: { queryKey: getListTeamMembersQueryKey() },
   });
-  const updateRole = useUpdateMemberRole();
+  const layer = useLayerState();
+  const me = useCurrentMember();
   const removeMember = useMutation({
     mutationFn: (memberId: number) =>
       apiFetch<void>(`/team/members/${memberId}`, { method: "DELETE" }),
@@ -70,6 +73,8 @@ function UsersAndLogs() {
   };
 
   return (
+    <>
+    <LayerBar layer={layer} />
     <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
       <div className="rounded-lg border border-border bg-card">
         <div className="flex items-center gap-2 border-b border-border p-4">
@@ -77,7 +82,7 @@ function UsersAndLogs() {
           <div>
             <h3 className="text-sm font-extrabold">User & role management</h3>
             <p className="text-[11px] text-muted-foreground">
-              Only visible to the Cloud Administrator — promote or demote any account.
+              Only visible to the Cloud Administrator. Use the role menu, or the ▲ Promote and ▼ Demote buttons, on any account.
             </p>
           </div>
         </div>
@@ -96,16 +101,14 @@ function UsersAndLogs() {
                   {member.email}
                 </p>
               </div>
-              <span className="rounded-md border border-input bg-background px-3 py-2 text-xs font-bold" title="Change roles in User management">
-                {member.role === "member" ? "Member" : roleLabel(member.role)}
-              </span>
+              <RoleControl member={member} isSelf={member.id === me?.id} unlocked={layer.unlocked} />
               <button
                 onClick={async () =>
                   (await confirmDelete({ detail: `${member.name} will be removed from the team roster.` })) &&
                   removeMember.mutate(member.id)
                 }
-                disabled={removeMember.isPending}
-                title="Remove this account"
+                disabled={removeMember.isPending || !layer.unlocked || member.id === me?.id}
+                title={layer.unlocked ? "Remove this account" : "Promote the session to remove accounts"}
                 className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
               >
                 <Trash2 size={14} />
@@ -176,6 +179,7 @@ function UsersAndLogs() {
         </div>
       </div>
     </div>
+    </>
   );
 }
 
@@ -502,6 +506,17 @@ function PortalSharing() {
   );
 }
 
+/** The people editor, with the layer bar above it (role changes need a promoted session when the lock is on). */
+function PeopleWithLayer() {
+  const layer = useLayerState();
+  return (
+    <>
+      <LayerBar layer={layer} />
+      <UserManagement />
+    </>
+  );
+}
+
 type Tab = "overview" | "controls" | "maintenance" | "portal" | "people" | "users" | "security" | "integrations" | "broadcast";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Command center" },
@@ -527,7 +542,7 @@ export default function CloudAdministratorPanel({ pages }: { pages: PanelPage[] 
         ))}
       </div>
       {tab === "overview" && <CommandCenter />}
-      {tab === "people" && <UserManagement />}
+      {tab === "people" && <PeopleWithLayer />}
       {tab === "controls" && <PageControls pages={pages} />}
       {tab === "maintenance" && <MaintenanceControls />}
       {tab === "portal" && <PortalSharing />}

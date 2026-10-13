@@ -72,7 +72,7 @@ async function incidentMemberIds(): Promise<number[]> {
   }
 }
 
-async function ingest(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
+export async function ingest(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
   const existing = (await records(ALARM)).find((r) => r.payload.dedupeKey === a.dedupeKey);
   const now = new Date().toISOString();
 

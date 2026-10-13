@@ -1,0 +1,206 @@
+# DIGI-TOUCH — ADD A NEW ROOT-LEVEL PLATFORM CONTROL PLANE ABOVE THE EXISTING CLOUD ADMINISTRATOR
+
+Act as a senior SaaS architect, application-security engineer, database architect, and enterprise platform engineer.
+
+Inspect the complete existing Digi-Touch application source code and implement a new highest-level governance layer named:
+
+**Digi-Touch Platform Control Plane**
+
+Its dedicated authority role should be called **Platform Owner / Root Authority**.
+
+## CORE ARCHITECTURAL REQUIREMENT
+
+The existing Cloud Administrator and all its existing data, pages, controls, integrations, business logic, employee records, authentication, and operational modules must remain intact.
+
+The new Platform Control Plane must sit above the existing Cloud Administrator and have the highest authorised governance authority over the complete application.
+
+Do not simply rename the existing Cloud Administrator, replace it, or create another disconnected admin dashboard.
+
+The Cloud Administrator must continue using its existing dashboard and operational data. The new Control Plane must access and govern the same canonical records through secure, permission-checked backend services.
+
+Store only the additional policy, governance, approval, and audit records required by the new layer. Do not duplicate existing employee or operational databases unnecessarily.
+
+## 1. FIRST: AUDIT THE EXISTING APP
+
+Inspect and document:
+
+* Existing role definitions and role hierarchy.
+* Cloud Administrator identity and recovery mechanism.
+* Authentication provider and verified identity claims.
+* Existing employee roster and role-management endpoints.
+* Existing page controls, maintenance mode, and global access enforcement.
+* Existing database models and migrations.
+* Existing security and activity logs.
+* Existing operational modules and integrations.
+* Existing API middleware and backend authorisation checks.
+* Existing frontend routes and navigation.
+
+Identify all places where the existing Cloud Administrator role is treated as the highest authority.
+
+Prepare a safe migration plan before modifying role logic.
+
+The current stored role identifiers must be mapped carefully. Introduce the new Root Authority without accidentally changing the meaning of the existing Cloud Administrator or Super Admin roles.
+
+## 2. NEW PLATFORM CONTROL PLANE
+
+Create a premium, dedicated interface with the following sections:
+
+1. Global Command Center.
+2. Root Identity & Cloud Admin Governance.
+3. Global Security & Policy Engine.
+4. Global Module & Permission Control.
+5. Security Audit & Activity Explorer.
+6. Data Governance, Backup & Recovery.
+7. Integration & Secrets Governance.
+8. Release & Change Governance.
+9. Emergency Control Center.
+10. Approval Workflows & Policy Exceptions.
+
+Use the application's existing design system, navigation conventions, and actual backend services wherever appropriate.
+
+Create a distinct premium interface for the new layer without duplicating the existing Cloud Administrator's entire dashboard.
+
+## 3. ROOT IDENTITY AND ROLE HIERARCHY
+
+Create a dedicated, securely provisioned Root Authority identity.
+
+Requirements:
+
+* The Root Authority must be established through an explicit, verified, server-side provisioning process.
+* Never use a public first-signup-wins mechanism.
+* Never grant root privileges based solely on frontend input or a user-editable role field.
+* Do not allow Cloud Administrators, Super Admins, or ordinary employees to promote themselves to Root Authority.
+* Do not allow the Cloud Administrator to remove or downgrade the protected Root Authority.
+* Keep existing Cloud Administrator permissions and recovery behaviour working.
+* Use explicit role and permission checks on every protected backend operation.
+* Apply deny-by-default behaviour to newly introduced root-only endpoints.
+* Provide strong authentication, MFA where supported, and fresh authentication for sensitive operations.
+* Record all root provisioning, identity changes, privilege changes, and recovery actions in a protected audit trail.
+
+Do not hardcode a permanent password, expose a bootstrap secret, or create an undocumented backdoor.
+
+## 4. GLOBAL POLICY ENFORCEMENT
+
+The Root Authority must be able to define and enforce platform-wide policies for:
+
+* Role and permission boundaries.
+* Privileged actions.
+* Authentication and session security.
+* Account suspension and reactivation rules.
+* Sensitive data access and export.
+* Maintenance mode and module availability.
+* Integration access scopes.
+* High-risk production changes.
+* Audit retention and governance.
+* Emergency incident response.
+
+Policies must be enforced on the backend, not just by hiding buttons or navigation links.
+
+Existing Cloud Administrator controls should remain functional within the limits imposed by higher-level policies.
+
+## 5. GLOBAL CONTROL OF EXISTING MODULES
+
+Integrate the Control Plane with existing modules, including:
+
+* Cloud Administrator.
+* Team Chat.
+* Notice Board.
+* Meetings and Calendar.
+* Live Support and Ticketing.
+* Monitoring and dashboards.
+* Translator.
+* Operation Database System.
+* Exclusivities Manager and Search Engine.
+* Telecom Intelligence and any other existing modules.
+
+Provide global visibility, permission governance, policy enforcement, and controlled emergency restrictions.
+
+Do not duplicate module data or replace existing APIs without a justified migration plan.
+
+Distinguish between hiding a module in navigation and actually preventing unauthorised access to its backend APIs.
+
+## 6. SECURITY AUDIT AND TAMPER RESISTANCE
+
+Create a central audit explorer for privileged and sensitive operations.
+
+Where technically supported, record:
+
+* Verified actor identity and role.
+* Action and affected resource.
+* Timestamp and result.
+* Relevant request or correlation ID.
+* Reason or approval reference.
+* Security policy that authorised or denied the action.
+
+Protect audit records against modification or deletion by ordinary administrators.
+
+Use an appropriately protected append-only or externally retained logging mechanism, with integrity verification where feasible.
+
+Never store passwords, raw API secrets, authentication tokens, or unnecessary sensitive message content in audit records.
+
+## 7. DATA GOVERNANCE AND RECOVERY
+
+Provide a central view of:
+
+* Database connectivity and health.
+* Backup schedules and last successful backup.
+* Backup verification and restore-test status.
+* Migration history.
+* Data-retention policies.
+* Sensitive exports.
+* Recovery readiness and unresolved failures.
+
+Never claim a backup is valid until verification has succeeded.
+
+Any restore, destructive migration, bulk deletion, or other high-impact operation must require explicit confirmation, appropriate authorisation, and a tested recovery procedure.
+
+Protect existing production records throughout implementation.
+
+## 8. INTEGRATION AND DEPLOYMENT GOVERNANCE
+
+Provide visibility into existing authentication, database, email, AI, monitoring, SMS provider, and other configured integrations.
+
+Show actual connection state, last successful verification, permission scope where available, and configuration errors.
+
+Never reveal secret values to the frontend.
+
+If deployment integrations exist, show actual release status, build results, and rollback readiness. Execute deployment operations only through a properly authorised and audited integration.
+
+Do not invent integration health or deployment success.
+
+## 9. EMERGENCY CONTROL CENTER
+
+Provide authorised emergency controls for:
+
+* Enabling platform maintenance mode.
+* Restricting selected modules.
+* Revoking suspicious sessions.
+* Suspending compromised accounts.
+* Containing security incidents.
+* Initiating approved recovery procedures.
+
+Every emergency action must include clear consequences, explicit confirmation, an audit record, and a documented recovery path.
+
+Do not implement a single unprotected button that irreversibly disables the entire application or locks out all recovery identities.
+
+
+## 11. SAFE IMPLEMENTATION AND ACCEPTANCE
+
+Implement the change in stages:
+
+1. Audit and document the current architecture.
+2. Design the new role hierarchy and migration plan.
+3. Add backend-enforced Root Authority permissions.
+4. Implement the new Control Plane interface.
+5. Connect it to existing canonical data and services.
+6. Test privilege boundaries, account recovery, and existing Cloud Administrator behaviour.
+7. Test database preservation, API permissions, emergency controls, and audit integrity.
+8. Document deployment and recovery requirements.
+
+Do not delete existing routes, reset databases, remove employee records, or overwrite working features for convenience.
+
+Do not claim security tests passed unless they were actually executed.
+
+Deliver a clear report describing implemented features, migrated permissions, tests performed, unresolved dependencies, and safe deployment steps.
+
+The final architecture must preserve the existing Cloud Administrator while introducing a genuine, securely enforced higher-level governance authority across the complete Digi-Touch platform.

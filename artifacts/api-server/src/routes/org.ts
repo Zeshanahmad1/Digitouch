@@ -18,6 +18,7 @@ import { Router, type IRouter, type Request } from "express";
 import { ROLES, ROLE_LABEL, roleRank, type Role } from "../lib/roles";
 import { AVAILABILITY, E, getAgents, getLevels, getRow, notifyMember, rows, saveRow } from "../lib/noc-engine";
 import { publish } from "../lib/realtime";
+import { requireLayer } from "../lib/layer-guard";
 import { activity, type Stored } from "./operation";
 
 const router: IRouter = Router();
@@ -67,6 +68,7 @@ router.patch("/org/users/:id", async (req, res) => {
     // Role grants are a Cloud Administrator-only privilege. Super Admin may
     // manage permitted profile fields, but cannot promote/demote any account.
     if (!cloud) { res.status(403).json({ error: "Only the Cloud Administrator can change account roles." }); return; }
+    if (!requireLayer(req, res, "change roles")) return;
     const role = clean(b.role) as Role;
     if (!ROLES.includes(role)) { res.status(400).json({ error: "Unknown role." }); return; }
     if (tRole === "superadmin" && role !== "superadmin" && members.filter((m) => m.payload.role === "superadmin").length < 2) {

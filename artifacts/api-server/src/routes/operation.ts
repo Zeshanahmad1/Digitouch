@@ -68,6 +68,7 @@ import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 import { decideAccess } from "../lib/access-control";
 import { isTeamWideGroup, validMemberIds } from "../lib/chat-access";
 import { emailAccess } from "../lib/email-prefs";
+import { requireLayer } from "../lib/layer-guard";
 import { collapseAuthDuplicates, hasRecentEquivalentAuthEvent } from "../lib/activity-dedupe";
 import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom } from "../lib/roles";
 import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
@@ -306,7 +307,7 @@ async function chatRecipients(conversation: Stored, senderId: number) {
   return validMemberIds(conversation.payload.memberIds).filter((id) => id !== senderId);
 }
 
-function canViewConversation(conversation: Stored, member: Stored): boolean {
+export function canViewConversation(conversation: Stored, member: Stored): boolean {
   const role = String(member.payload.role ?? "member");
   if (["superadmin", "super_admin", "admin"].includes(role)) return true;
   const kind = String(conversation.payload.kind ?? "");
@@ -3042,7 +3043,7 @@ function noticeMetadata(body: Record<string, unknown>) {
   return { targetRoles: roleValue === "all" ? [] : [roleValue], targetTeamIds: [...new Set(teamIds)], priority, pinned: body.pinned === true, expiresAt };
 }
 
-function noticeVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
+export function noticeVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
   const roles = Array.isArray(payload.targetRoles) ? payload.targetRoles.map(String) : [];
   const teams = Array.isArray(payload.targetTeamIds) ? payload.targetTeamIds.map(Number) : [];
   const role = String(member.payload.role ?? "member");
@@ -3284,6 +3285,7 @@ router.patch(
  */
 router.delete("/team/members/:memberId", async (req, res): Promise<void> => {
   if (!requireSuperadmin(req, res)) return;
+  if (!requireLayer(req, res, "remove accounts")) return;
   const memberId = asId(req.params.memberId);
   if (Number.isNaN(memberId)) {
     res.status(400).json({ error: "Invalid NOC personnel" });
@@ -3435,7 +3437,7 @@ router.delete("/admin/system-log/:entryId", async (req, res): Promise<void> => {
   res.status(204).end();
 });
 
-function meetingVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
+export function meetingVisibleToMember(payload: Record<string, unknown>, member: Stored): boolean {
   const roleTarget = String(payload.targetRole ?? "all");
   const teams = Array.isArray(payload.targetTeamIds) ? payload.targetTeamIds.map(Number) : [];
   const memberTeams = Array.isArray(member.payload.teamIds) ? member.payload.teamIds.map(Number) : [];

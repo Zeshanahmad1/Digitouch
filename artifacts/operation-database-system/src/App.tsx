@@ -115,6 +115,12 @@ import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import AlarmsPanel from "@/components/alarms-panel";
+import TelemetryPanel from "@/components/telemetry-panel";
+import MeetingCalendar from "@/components/meeting-calendar";
+import MyWorkspace from "@/components/my-workspace";
+import { SLA_HOURS, slaState } from "@/lib/sla";
+import { formatHours, matchView, ticketStats, viewCounts as smartViewCounts, type SmartView } from "@/lib/ticket-insights";
+import { toCsv } from "@/lib/admin-insights";
 import { OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
 import { pushRecent } from "@/lib/recent-pages";
 import { findSimilarOpenTickets } from "@/lib/similar-ticket";
@@ -310,6 +316,7 @@ const clerkAppearance = {
 };
 
 const nav = [
+  { href: "/workspace", label: "My day", icon: CalendarDays },
   { href: "/", label: "Live dashboard", icon: LayoutDashboard, adminOnly: true },
   { href: "/noc-operations", label: "NOC Operations", icon: Server, nocOnly: true },
   { href: "/complaints", label: "Customer Complaints", icon: LifeBuoy },
@@ -338,7 +345,7 @@ function buildNavGroups(role: string) {
     id: "my-workspace",
     label: "My Workspace",
     icon: Settings,
-    items: ["/profile", "/settings"],
+    items: ["/workspace", "/profile", "/settings"],
   };
 
   if (role === "superadmin") {
@@ -695,6 +702,25 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
+  // Records search (notices, meetings, tickets, chats, customers). The server applies the same
+  // visibility rules as each module, so only records this person may open can appear.
+  type SearchGroup = { kind: string; label: string; items: Array<{ id: number; title: string; subtitle: string; href: string }> };
+  const [searchGroups, setSearchGroups] = useState<SearchGroup[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  useEffect(() => {
+    const term = paletteQuery.trim();
+    if (!paletteOpen || term.length < 2) { setSearchGroups([]); setSearching(false); setSearchFailed(false); return; }
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      apiFetch<{ groups: SearchGroup[] }>(`/v1/search?q=${encodeURIComponent(term)}`)
+        .then((r) => { if (!cancelled) { setSearchGroups(r.groups ?? []); setSearchFailed(false); } })
+        .catch(() => { if (!cancelled) { setSearchGroups([]); setSearchFailed(true); } })
+        .finally(() => { if (!cancelled) setSearching(false); });
+    }, 300);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [paletteQuery, paletteOpen]);
   const [recentPages, setRecentPages] = useState<string[]>(() => {
     try { const saved = JSON.parse(localStorage.getItem("ops-recent-pages") || "[]"); return Array.isArray(saved) ? saved.filter((p) => typeof p === "string").slice(0, 5) : []; } catch { return []; }
   });
@@ -1116,11 +1142,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                   else if (event.key === "ArrowUp") { event.preventDefault(); setPaletteIndex((i) => Math.max(i - 1, 0)); }
                   else if (event.key === "Enter" && quickItems[paletteIndex]) { event.preventDefault(); goQuick(quickItems[paletteIndex].href); }
                 }}
-                placeholder="Jump to a page…  (Esc to close)"
+                placeholder="Jump to a page or search records…  (Esc to close)"
                 className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none"
               />
               <ul className="max-h-72 overflow-auto p-1" role="listbox">
-                {quickItems.length === 0 && <li className="px-3 py-4 text-center text-xs text-muted-foreground">No matching pages.</li>}
+                {quickItems.length === 0 && searchGroups.length === 0 && !searching && <li className="px-3 py-4 text-center text-xs text-muted-foreground">{paletteQuery.trim().length >= 2 ? (searchFailed ? "Search is unavailable right now." : "Nothing found.") : "No matching pages."}</li>}
                 {quickItems.map((item, index) => (
                   <li key={item.href} role="option" aria-selected={index === paletteIndex}>
                     <button
@@ -1136,6 +1162,22 @@ function Shell({ children }: { children: React.ReactNode }) {
                   </li>
                 ))}
               </ul>
+              {paletteQuery.trim().length >= 2 && (
+                <div className="max-h-64 overflow-auto border-t border-border p-1" aria-label="Record results" aria-live="polite">
+                  {searching && <p className="px-3 py-2 text-[11px] text-muted-foreground">Searching…</p>}
+                  {searchGroups.map((group) => (
+                    <div key={group.kind}>
+                      <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[.14em] text-muted-foreground">{group.label}</p>
+                      {group.items.map((item) => (
+                        <button key={`${group.kind}-${item.id}`} type="button" onClick={() => goQuick(item.href)} className="flex w-full flex-col rounded-md px-3 py-1.5 text-left text-xs hover:bg-muted">
+                          <strong className="truncate">{item.title}</strong>
+                          {item.subtitle && <span className="truncate text-[11px] text-muted-foreground">{item.subtitle}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2596,7 +2638,15 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
 
   const [searchText, setSearchText] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "priority">("newest");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "priority" | "sla">("newest");
+  const [smartView, setSmartView] = useState<SmartView>("all");
+  type SavedView = { name: string; filter: string; priority: string; search: string; sort: string; smart: SmartView };
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem("ops-ticket-views") || "[]"); return Array.isArray(v) ? v.slice(0, 12) : []; } catch { return []; }
+  });
+  const persistViews = (next: SavedView[]) => { setSavedViews(next); try { localStorage.setItem("ops-ticket-views", JSON.stringify(next)); } catch { /* storage unavailable */ } };
+  const isOverdueTicket = (t: any) => slaState(t.createdAt, t.priority, t.status)?.tone === "overdue";
+  const slaDueAt = (t: any) => Date.parse(t.createdAt) + (SLA_HOURS[t.priority] ?? SLA_HOURS.medium) * 3_600_000;
   const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
   const viewCounts = {
     all: list.data?.length ?? 0,
@@ -2607,6 +2657,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
   const filtered = (list.data ?? [])
     .filter((item) => filter === "all" || item.status === filter)
     .filter((item) => priorityFilter === "all" || item.priority === priorityFilter)
+    .filter((item) => matchView(item, smartView, isOverdueTicket))
     .filter((item) => {
       const needle = searchText.trim().toLowerCase();
       if (!needle) return true;
@@ -2615,7 +2666,9 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
         .some((v) => v.includes(needle));
     })
     .sort((a, b) =>
-      sortBy === "priority"
+      sortBy === "sla"
+        ? slaDueAt(a) - slaDueAt(b)
+        : sortBy === "priority"
         ? (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9)
         : sortBy === "oldest"
           ? Date.parse(a.createdAt) - Date.parse(b.createdAt)
@@ -3070,6 +3123,91 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
       </div>
       {/* /support-ticket-controls */}
 
+      <div className="mb-4 space-y-3" aria-label="Queue insights">
+        {(() => {
+          const all = list.data ?? [];
+          const st = ticketStats(all);
+          const counts = smartViewCounts(all, isOverdueTicket);
+          const chip = (value: SmartView, label: string) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={smartView === value}
+              onClick={() => { setSmartView(value); setSelectedTickets([]); }}
+              className={`rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${smartView === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted"} ${value === "overdue" && counts.overdue ? "text-destructive" : ""}`}
+            >
+              {label} <span className="ml-1 font-mono">{counts[value]}</span>
+            </button>
+          );
+          return (
+            <>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {[["Open", st.open], ["Average age (open)", formatHours(st.avgOpenAgeHours)], ["Oldest open", formatHours(st.oldestOpenAgeHours)], ["New in 24h", st.createdLast24h]].map(([label, value]) => (
+                  <div key={String(label)} className="rounded-xl border border-border bg-card px-4 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">{label}</p>
+                    <p className="mt-1 text-xl font-extrabold">{value}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {chip("all", "All")}{chip("overdue", "Overdue")}{chip("urgent", "Urgent open")}{chip("stale", "Older than 3 days")}{chip("today", "New today")}
+                <span className="ml-auto flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Saved views"
+                    className="rounded-lg border border-input bg-background px-2 py-2 text-xs font-bold"
+                    value=""
+                    onChange={(e) => {
+                      const v = savedViews.find((x) => x.name === e.target.value);
+                      if (!v) return;
+                      setFilter(v.filter); setPriorityFilter(v.priority); setSearchText(v.search); setSortBy(v.sort as any); setSmartView(v.smart); setSelectedTickets([]);
+                    }}
+                  >
+                    <option value="">{savedViews.length ? "Saved views…" : "No saved views"}</option>
+                    {savedViews.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    className={toolbarButtonClass}
+                    onClick={() => {
+                      const name = window.prompt("Name this view (for example: My urgent open)")?.trim().slice(0, 40);
+                      if (!name) return;
+                      persistViews([{ name, filter, priority: priorityFilter, search: searchText, sort: sortBy, smart: smartView }, ...savedViews.filter((v) => v.name !== name)].slice(0, 12));
+                    }}
+                  >
+                    Save view
+                  </button>
+                  {savedViews.length > 0 && (
+                    <button type="button" className={toolbarButtonClass} onClick={() => { const name = window.prompt(`Delete which view? (${savedViews.map((v) => v.name).join(", ")})`)?.trim(); if (name) persistViews(savedViews.filter((v) => v.name !== name)); }}>Delete view</button>
+                  )}
+                  <button type="button" className={toolbarButtonClass} onClick={() => void list.refetch()}>Refresh</button>
+                  <button
+                    type="button"
+                    className={toolbarButtonClass}
+                    disabled={smartView === "all" && filter === "all" && priorityFilter === "all" && !searchText && sortBy === "newest"}
+                    onClick={() => { setSmartView("all"); setFilter("all"); setPriorityFilter("all"); setSearchText(""); setSortBy("newest"); setSelectedTickets([]); }}
+                  >
+                    Clear filters
+                  </button>
+                  <button
+                    type="button"
+                    className={toolbarButtonClass}
+                    disabled={!filtered.length}
+                    onClick={() => {
+                      const blob = new Blob([toCsv([["ID", "Reference", "Subject", "Sender", "Status", "Priority", "Received"], ...filtered.map((t: any) => [t.id, t.dtReference ?? "", t.subject, t.sender, t.status, t.priority, t.createdAt])])], { type: "text/csv;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url; a.download = `tickets-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    Export CSV ({filtered.length})
+                  </button>
+                </span>
+              </div>
+            </>
+          );
+        })()}
+      </div>
       <div className="zd-toolbar mb-5">
         <div className="zd-views" role="tablist" aria-label="Ticket views">
           {["all", "open", "in-progress", "resolved"].map((value) => (
@@ -3114,6 +3252,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
             <option value="priority">By priority</option>
+            <option value="sla">Most overdue first</option>
           </select>
         </label>
 
@@ -3960,6 +4099,8 @@ function TemplatesPanel() {
     query: { queryKey: getListReplyTemplatesQueryKey() },
   });
   const createTemplate = useCreateReplyTemplate();
+  const [tplSearch, setTplSearch] = useState("");
+  const shownTemplates = (templates.data ?? []).filter((tpl: any) => `${tpl.name ?? ""} ${tpl.body ?? ""}`.toLowerCase().includes(tplSearch.trim().toLowerCase()));
   const [name, setName] = useState("");
   const [body, setBody] = useState("");
   const submit = () => {
@@ -3985,8 +4126,14 @@ function TemplatesPanel() {
           detail="Reusable responses for manual replies and future automation."
           action={<ClipboardList size={15} className="text-primary" />}
         />
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+          <input aria-label="Search templates" value={tplSearch} onChange={(e) => setTplSearch(e.target.value)} placeholder="Search templates…" className="min-w-40 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+          <button type="button" className={toolbarButtonClass} disabled={!tplSearch} onClick={() => setTplSearch("")}>Clear</button>
+          <button type="button" className={toolbarButtonClass} onClick={() => void templates.refetch()}>Refresh</button>
+          <span className="text-[11px] text-muted-foreground">{shownTemplates.length} of {templates.data?.length ?? 0}</span>
+        </div>
         <div className="space-y-2 p-4">
-          {templates.data?.map((template) => (
+          {shownTemplates.map((template: any) => (
             <div
               key={template.id}
               className="rounded-xl border border-border bg-background/70 p-3"
@@ -5027,6 +5174,9 @@ function Notices() {
   const [body, setBody] = useState("");
   const [noticeSearch, setNoticeSearch] = useState("");
   const [unackOnly, setUnackOnly] = useState(false);
+  const [noticeSort, setNoticeSort] = useState<"newest" | "oldest" | "priority" | "unack">("newest");
+  const [noticePage, setNoticePage] = useState(0);
+  const NOTICE_PAGE = 10;
   const [noticeSelected, setNoticeSelected] = useState<number[]>([]);
   const [noticeBulkConfirm, setNoticeBulkConfirm] = useState(false);
   const [noticeBulkTyped, setNoticeBulkTyped] = useState("");
@@ -5054,6 +5204,18 @@ function Notices() {
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: getListNoticesQueryKey() });
   const shownNotices = (list.data ?? []).filter((notice: any) => `${notice.title ?? ""} ${notice.body ?? ""}`.toLowerCase().includes(noticeSearch.toLowerCase()) && (!unackOnly || !acknowledgedIds[Number(notice.id)]));
+  const NOTICE_PRI: Record<string, number> = { critical: 0, high: 1, normal: 2 };
+  const noticeTime = (n: any) => Date.parse(String(n.createdAt ?? "")) || 0;
+  // Pinned notices always stay on top; the chosen sort orders the rest.
+  const sortedNotices = [...shownNotices].sort((a: any, b: any) =>
+    Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+    (noticeSort === "oldest" ? noticeTime(a) - noticeTime(b)
+      : noticeSort === "priority" ? (NOTICE_PRI[a.priority] ?? 9) - (NOTICE_PRI[b.priority] ?? 9) || noticeTime(b) - noticeTime(a)
+      : noticeSort === "unack" ? Number(Boolean(acknowledgedIds[Number(a.id)])) - Number(Boolean(acknowledgedIds[Number(b.id)])) || noticeTime(b) - noticeTime(a)
+      : noticeTime(b) - noticeTime(a)));
+  const noticePages = Math.max(1, Math.ceil(sortedNotices.length / NOTICE_PAGE));
+  const noticePageIndex = Math.min(noticePage, noticePages - 1);
+  const pageNotices = sortedNotices.slice(noticePageIndex * NOTICE_PAGE, (noticePageIndex + 1) * NOTICE_PAGE);
   const shownNoticeIds = shownNotices.map((notice: any) => Number(notice.id));
   const allNoticesSelected = shownNoticeIds.length > 0 && shownNoticeIds.every((id: number) => noticeSelected.includes(id));
   const deleteSelectedNotices = async () => {
@@ -5194,9 +5356,12 @@ function Notices() {
             action={<Bell size={15} className="text-primary" />}
           />
           <div className="border-b border-border p-3">
-            <input aria-label="Search notices" value={noticeSearch} onChange={(event) => setNoticeSearch(event.target.value)} placeholder="Search notices and announcements…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+            <input aria-label="Search notices" value={noticeSearch} onChange={(event) => { setNoticeSearch(event.target.value); setNoticePage(0); }} placeholder="Search notices and announcements…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
             <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-muted-foreground"><input type="checkbox" checked={unackOnly} onChange={(event) => setUnackOnly(event.target.checked)} />Show only notices I have not acknowledged</label>
             <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select aria-label="Sort notices" className="rounded-lg border border-input bg-background px-2 py-2 text-xs font-bold" value={noticeSort} onChange={(e) => { setNoticeSort(e.target.value as any); setNoticePage(0); }}>
+                <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="priority">By priority</option><option value="unack">Not acknowledged first</option>
+              </select>
               <button type="button" className={toolbarButtonClass} onClick={refresh}>Refresh</button>
               <button type="button" className={toolbarButtonClass} disabled={!noticeSearch && !unackOnly} onClick={() => { setNoticeSearch(""); setUnackOnly(false); }}>Clear filters</button>
               {isAdmin && (
@@ -5256,7 +5421,7 @@ function Notices() {
             />
           ) : (
             <div className="divide-y divide-border">
-              {shownNotices.map((notice: any) => {
+              {pageNotices.map((notice: any) => {
                 const acknowledged = Boolean(
                   acknowledgedIds[Number(notice.id)],
                 );
@@ -5354,6 +5519,13 @@ function Notices() {
                   </article>
                 );
               })}
+            </div>
+          )}
+          {noticePages > 1 && (
+            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs">
+              <button type="button" className={toolbarButtonClass} disabled={noticePageIndex === 0} onClick={() => setNoticePage(noticePageIndex - 1)}>Previous</button>
+              <span className="font-bold">Page {noticePageIndex + 1} of {noticePages} · {sortedNotices.length} notices</span>
+              <button type="button" className={toolbarButtonClass} disabled={noticePageIndex >= noticePages - 1} onClick={() => setNoticePage(noticePageIndex + 1)}>Next</button>
             </div>
           )}
         </Panel>
@@ -5578,6 +5750,7 @@ function Monitoring() {
             </span>
           </div>
           <div className="mb-4"><AlarmsPanel /></div>
+          <div className="mb-4"><TelemetryPanel /></div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat
               label="Active users"
@@ -5981,6 +6154,7 @@ function Meetings() {
           </div>
         }
       />
+      <div className="mb-5"><MeetingCalendar meetings={list.data ?? []} /></div>
       <div
         className={
           isAdmin ? "grid gap-5 xl:grid-cols-[.72fr_1.28fr]" : "grid gap-5"
@@ -6640,6 +6814,14 @@ function AppRouter() {
                   <NocSetup />
                 </Suspense>
               </ManagementOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/workspace"
+          component={() => (
+            <ProtectedPage>
+              <MyWorkspace />
             </ProtectedPage>
           )}
         />

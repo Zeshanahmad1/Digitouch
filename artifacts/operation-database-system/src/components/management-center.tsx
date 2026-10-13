@@ -189,7 +189,15 @@ function ManagementCenter() {
     </Section>}
 
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(420px,.9fr)]">
-      <Section title="Management ticket register" detail={ticketsLoading ? "Loading tickets…" : `${tickets.length} visible tickets · search and filters are server-backed`} action={<div className="text-[10px] font-bold text-muted-foreground">Role: {me?.roleLabel ?? "Operator"}</div>}>
+      <Section title="Management ticket register" detail={ticketsLoading ? "Loading tickets…" : `${tickets.length} visible tickets · search and filters are server-backed`} action={<div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="rounded-lg border border-border px-2.5 py-1.5 text-[10px] font-extrabold hover:bg-muted disabled:opacity-50" disabled={!q && status === "all" && source === "all" && direction === "all" && assigned === "all"} onClick={() => { setQ(""); setStatus("all"); setSource("all"); setDirection("all"); setAssigned("all"); }}>Clear filters</button>
+        <button type="button" className="rounded-lg border border-border px-2.5 py-1.5 text-[10px] font-extrabold hover:bg-muted disabled:opacity-50" disabled={!tickets.length} onClick={() => {
+          const quote = (v: any) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+          const rows = [["Reference", "Subject", "Status", "Priority", "Source", "Created"], ...tickets.map((t: any) => [t.dtReference ?? t.id, t.subject, t.status, t.priority, t.source, t.createdAt])];
+          const url = URL.createObjectURL(new Blob([rows.map((r) => r.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
+          const a = document.createElement("a"); a.href = url; a.download = `management-tickets-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
+        }}>Export CSV ({tickets.length})</button>
+        {<div className="text-[10px] font-bold text-muted-foreground">Role: {me?.roleLabel ?? "Operator"}</div>}</div>}>
         <div className="grid gap-2 border-b border-border p-3 sm:grid-cols-2 lg:grid-cols-6">
           <label className="relative lg:col-span-2"><Search size={13} className="absolute left-3 top-2.5 text-muted-foreground" /><input aria-label="Search management tickets" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Reference, requester, email, company, subject, agent…" className="w-full rounded-xl border border-input bg-background py-2 pl-8 pr-3 text-xs outline-none focus:border-primary" /></label>
           <select aria-label="Filter by ticket status" value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-xl border border-input bg-background px-3 py-2 text-xs font-bold"><option value="all">All status</option>{STATUS.map((x) => <option key={x}>{x}</option>)}</select>

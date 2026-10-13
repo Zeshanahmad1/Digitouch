@@ -15,9 +15,14 @@ import nocRouter from "./noc";
 import orgRouter from "./org";
 import shiftsRouter from "./shifts";
 import nmsRouter, { publicNmsRouter } from "./nms";
+import searchRouter from "./search";
+import telemetryRouter, { telemetryMiddleware } from "./telemetry";
+import layerRouter from "./layer";
 
 const router: IRouter = Router();
 
+// Measures every API request for the live Monitoring screen (count, 5xx errors, latency).
+router.use(telemetryMiddleware);
 router.use(healthRouter);
 // Token-authenticated guest chat: must be mounted before the authenticated routers.
 router.use(publicAccessRouter);
@@ -40,5 +45,8 @@ router.use(nocRouter);
 router.use(orgRouter);
 router.use(shiftsRouter);
 router.use(nmsRouter);
+router.use(searchRouter);
+router.use(telemetryRouter);
+router.use(layerRouter);
 
 export default router;
