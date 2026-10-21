@@ -1,4 +1,5 @@
 // @ts-nocheck -- loosely typed API payloads (see note at the top of src/App.tsx)
+import { PRIORITY_RANK, SortTh, useSort } from "@/components/page-tools";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Redirect } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -227,6 +228,7 @@ function TicketDetail({ id, admin, assignees, onClose }: { id: number; admin: bo
 
 /* ------------------------------- user view ------------------------------- */
 function MyComplaints() {
+  const me = useCurrentMember();
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const mine = useQuery({
@@ -241,6 +243,7 @@ function MyComplaints() {
           <div>
             <h1>Complaints</h1>
             <p className="tk-muted">Raise a customer complaint and track the NOC response and replies.</p>
+            {me?.role === "member" && !me?.nocLevel && <p className="tk-muted" role="status">Your NOC level is not assigned yet, so the NOC Desk is hidden. Ask an Admin or Super Admin to set it in NOC Personnel &amp; Roles.</p>}
           </div>
           <button type="button" className="tk-btn tk-btn-primary" onClick={() => { setCreating(true); setOpenId(null); }}>
             <Plus size={14} /> New complaint
@@ -299,7 +302,12 @@ function Desk() {
     mutationFn: (body: any) => apiFetch("/complaints/bulk", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => { setSelected([]); void qc.invalidateQueries({ queryKey: ["complaints-desk"] }); void qc.invalidateQueries({ queryKey: ["complaint"] }); },
   });
-  const tickets = desk.data?.tickets ?? [];
+  const rawTickets = desk.data?.tickets ?? [];
+  const sortApi = useSort(rawTickets, {
+    ref: (t) => t.ref, requester: (t) => t.requesterName, status: (t) => t.status,
+    priority: (t) => PRIORITY_RANK[t.priority] ?? 0, assignee: (t) => t.assigneeName, created: (t) => Date.parse(t.createdAt),
+  }, { key: "created", dir: "desc" }); // newest first: new portal / live complaints land at the top
+  const tickets = sortApi.sorted;
   const allChecked = tickets.length > 0 && tickets.every((t) => selected.includes(t.id));
   const set = (k: string) => (e: any) => setFilters((f) => ({ ...f, [k]: e.target.value }));
   const counts = desk.data?.counts ?? {};
@@ -356,7 +364,7 @@ function Desk() {
               <thead>
                 <tr>
                   <th><input type="checkbox" aria-label="Select all" checked={allChecked} onChange={(e) => setSelected(e.target.checked ? tickets.map((t) => t.id) : [])} /></th>
-                  <th>Ticket</th><th>Requester</th><th>Status</th><th>Priority</th><th>Assignee</th><th>Created</th>
+                  <SortTh api={sortApi} k="ref">Ticket</SortTh><SortTh api={sortApi} k="requester">Requester</SortTh><SortTh api={sortApi} k="status">Status</SortTh><SortTh api={sortApi} k="priority">Priority</SortTh><SortTh api={sortApi} k="assignee">Assignee</SortTh><SortTh api={sortApi} k="created">Created</SortTh>
                 </tr>
               </thead>
               <tbody>

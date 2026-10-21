@@ -10,8 +10,8 @@
  * (The stored value "superadmin" is kept for Cloud Administrator so existing
  * accounts keep working.)
  */
-export type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
-export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
+export type Role = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
+export const ROLES: Role[] = ["member", "admin", "super_admin", "ceo", "superadmin", "read_only_member"];
 
 /** Resolve the current NOC assignment while supporting legacy `levelKey` rows.
  * Empty strings are treated as missing; `??` alone is not sufficient here.
@@ -22,7 +22,8 @@ export function resolveAssignedNocLevel(nocLevel: unknown, levelKey: unknown): s
   const legacy = String(levelKey ?? "").trim();
   return legacy || null;
 }
-const RANK: Record<string, number> = { member: 0, read_only_member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+/** CEO is an executive approver: rank 0 on purpose (no admin powers over tickets, settings or people). */
+const RANK: Record<string, number> = { member: 0, read_only_member: 0, ceo: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
 
 export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
 /** Admin, Super Admin or Cloud Administrator. */
@@ -33,6 +34,7 @@ export const ROLE_LABEL: Record<string, string> = {
   member: "Member / NOC Agent",
   admin: "Admin / Operations Manager",
   super_admin: "Super Admin",
+  ceo: "CEO",
   superadmin: "Cloud Administrator",
   read_only_member: "Read-only Member",
 };
@@ -50,3 +52,6 @@ export const ownerEmailFrom = (env?: string | null) => String(env?.trim() || DEF
 /** Role a brand-new profile starts with. Everyone except the verified owner is a NOC Agent ("member"). */
 export const bootstrapRoleFor = (verifiedEmail: string, env?: string | null): Role =>
   String(verifiedEmail ?? "").trim().toLowerCase() === ownerEmailFrom(env) ? "superadmin" : "member";
+
+/** Who may approve an App Request (first step): Senior Operations Manager (super_admin) or the CEO. */
+export const canApproveAppRequest = (role: unknown) => role === "super_admin" || role === "ceo";

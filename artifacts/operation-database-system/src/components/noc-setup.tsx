@@ -64,7 +64,7 @@ function ConfigSection({ name, title, help, items, fields, blank, summary }) {
 function Settings({ meta }) {
   const qc = useQueryClient();
   const s = meta.settings;
-  const [f, setF] = useState({ autoReplyMode: s.autoReplyMode ?? "manual", autoReplySubject: s.autoReplySubject ?? "", autoReplyBody: s.autoReplyBody ?? "", defaultTeamId: s.defaultTeamId ?? "", defaultLevelKey: s.defaultLevelKey ?? "l1", maxLoad: s.maxLoad ?? 15, autoEscalation: s.autoEscalation !== false });
+  const [f, setF] = useState({ autoReplyMode: s.autoReplyMode ?? "manual", autoReplySubject: s.autoReplySubject ?? "", autoReplyBody: s.autoReplyBody ?? "", defaultTeamId: s.defaultTeamId ?? "", defaultLevelKey: s.defaultLevelKey ?? "l1", maxLoad: s.maxLoad ?? 15, autoEscalation: s.autoEscalation !== false, autoLevelNewAgents: s.autoLevelNewAgents === true, complaintSoundRoles: Array.isArray(s.complaintSoundRoles) ? s.complaintSoundRoles : [] });
   const [msg, setMsg] = useState("");
   const save = useMutation({ mutationFn: () => apiFetch("/noc/settings", { method: "PUT", body: JSON.stringify(f) }), onSuccess: () => { setMsg("Saved."); void qc.invalidateQueries({ queryKey: ["noc-meta"] }); }, onError: (e) => setMsg(e.message) });
   const sweep = useMutation({ mutationFn: () => apiFetch<any>("/noc/run-escalation", { method: "POST" }), onSuccess: (r) => setMsg(`Sweep finished: ${r.escalated} ticket(s) escalated.`) });
@@ -82,6 +82,14 @@ function Settings({ meta }) {
         <label>Auto reply subject<input className="tk-input" value={f.autoReplySubject} onChange={(e) => setF({ ...f, autoReplySubject: e.target.value })} /></label>
         <label>Auto reply body (use {"{{name}}"}, {"{{ref}}"}, {"{{subject}}"})<textarea className="tk-input" rows={5} value={f.autoReplyBody} onChange={(e) => setF({ ...f, autoReplyBody: e.target.value })} /></label>
         <label className="nc-check"><input type="checkbox" checked={f.autoEscalation} onChange={(e) => setF({ ...f, autoEscalation: e.target.checked })} /> Run the automatic escalation rules (checked every minute)</label>
+        <label className="nc-check"><input type="checkbox" checked={f.autoLevelNewAgents} onChange={(e) => setF({ ...f, autoLevelNewAgents: e.target.checked })} /> Give every new NOC Agent the “Default level” above on first sign-in (so the NOC Desk is available immediately). Leave unticked to assign levels by hand.</label>
+        <fieldset className="nc-form">
+          <legend className="tk-sub">Who hears the new-complaint sound</legend>
+          <p className="tk-muted">Everyone always sees the banner. Tick roles to give only them the sound. Leave all unticked for the defaults: NOC Agents and the Cloud Administrator hear every complaint, Admin / Operations Manager hear High and Urgent, Super Admin and CEO hear Urgent only.</p>
+          {[["member", "NOC Agent / Member"], ["read_only_member", "Read-only member"], ["admin", "Admin / Operations Manager"], ["super_admin", "Super Admin"], ["ceo", "CEO"], ["superadmin", "Cloud Administrator"]].map(([key, label]) => (
+            <label key={key} className="nc-check"><input type="checkbox" checked={f.complaintSoundRoles.includes(key)} onChange={(e) => setF({ ...f, complaintSoundRoles: e.target.checked ? [...f.complaintSoundRoles, key] : f.complaintSoundRoles.filter((r) => r !== key) })} /> {label}</label>
+          ))}
+        </fieldset>
         {msg && <p className="pf-ok">{msg}</p>}
         <div className="tk-actions"><button type="button" className="tk-btn tk-btn-ghost" disabled={sweep.isPending} onClick={() => sweep.mutate()}>Run escalation sweep now</button>
           <button type="button" className="tk-btn tk-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Loader2 size={13} className="animate-spin" /> : null} Save settings</button></div>

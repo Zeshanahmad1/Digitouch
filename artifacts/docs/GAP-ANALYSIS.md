@@ -98,3 +98,32 @@ parts that do not exist yet (GIS sites, vehicles, channel receipts, handover sig
 4. Device command execution through a jump host (needs credentials, a security review, an audit trail).
 5. Speech-to-text and the AI co-pilot (needs provider keys and a topology source).
 6. Custom SFU (needs a media server).
+
+
+## 10. Role ladder, Platform Owner and the Cloud Operations Center
+
+Role ladder, top to bottom, and how each is stored:
+
+| Layer | Stored as | How it is granted |
+|---|---|---|
+| Platform Owner / Root Owner | role `superadmin` plus flag `platformOwner: true` | Only by the server setting `PLATFORM_OWNER_EMAIL` matching a Clerk-VERIFIED e-mail. Never through the app. |
+| Cloud Administrator | `superadmin` | `SUPERADMIN_EMAIL` owner, or promoted by the Platform Owner / Cloud Administrator |
+| Super Admin | `super_admin` | Cloud Administrator panel |
+| Admin / Operations Manager | `admin` | Cloud Administrator panel |
+| NOC Supervisor / Team Lead | a NOC LEVEL (create one in NOC Setup, for example "Supervisor") | NOC Personnel and Roles |
+| NOC Agent | `member` (+ NOC level L1, L2...) | Default for new sign-ups |
+
+With `PLATFORM_OWNER_EMAIL` set, only the Platform Owner can change, suspend or remove a Cloud Administrator, and nobody can change the Platform Owner account. Without it, nothing changes, so nobody can be locked out by installing this.
+
+Cloud Operations Center (`/operations-center`), what is real:
+
+| Item | Status |
+|---|---|
+| Operations overview (alarms, tickets, SLA breaches, escalations, recent activity) | Built, real data from this app |
+| Integration Center: register, edit, enable/disable, read-only HTTPS connection test, event log, six status labels | Built. A connector is Connected only after an authenticated test; secrets are referenced by NAME (`INTEGRATION_*`), never stored |
+| Network device inventory | Built as a manual inventory: status comes from manual check entries, no polling, no device login |
+| Alaris Labs telecom metrics (EDR, traffic, delivery, pricing) | NOT built. Needs the Alaris API documentation and account credentials. The overview says "Not connected" and shows nothing made up |
+| SNMP, switch and router device connectors, CLI execution | NOT built. Needs a secured device gateway with credential handling and audit |
+| Troubleshooting Lab | NOT built |
+| Automation and Runbooks | NOT built |
+| Merge of `database_management_yasir_v2.html` into Database Manager | NOT done: that file was not supplied |

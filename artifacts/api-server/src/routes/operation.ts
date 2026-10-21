@@ -67,11 +67,15 @@ import { newPortalTrackToken, portalTrackUrl } from "../lib/portal-links";
 
 import { decideAccess } from "../lib/access-control";
 import { isTeamWideGroup, validMemberIds } from "../lib/chat-access";
+import { canViewNewKinds } from "../lib/people-chat";
 import { emailAccess } from "../lib/email-prefs";
 import { requireLayer } from "../lib/layer-guard";
+import { hasPlatformFlag, isPlatformOwnerEmail, mayManageAccount, platformOwnerConfigured } from "../lib/platform-owner";
 import { collapseAuthDuplicates, hasRecentEquivalentAuthEvent } from "../lib/activity-dedupe";
-import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom } from "../lib/roles";
-import { afterTicketCreated, isAutoEscalationRunning } from "../lib/noc-engine";
+import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmailFrom, roleRank } from "../lib/roles";
+import { afterTicketCreated, getAgents, isAutoEscalationRunning, notifyMember } from "../lib/noc-engine";
+import { findMentions, mentionsOnCall } from "../lib/mentions";
+import { blockedFor, recordDevice } from "./devices";
 const router: IRouter = Router();
 const startedAt = Date.now();
 
@@ -126,6 +130,15 @@ router.use(async (req, res, next) => {
   const apiPath = (req.originalUrl || req.url || "")
     .split("?")[0]
     .replace(/^\/api(?=\/|$)/, "");
+  // Cloud Administrator can block an IP address or a device. Cloud Administrators
+  // themselves are never blocked, so nobody can lock the owner out.
+  if (member && member.payload.role !== "superadmin" && apiPath !== "/auth/sign-out-event") {
+    const block = await blockedFor(req).catch(() => undefined);
+    if (block) {
+      res.status(403).json({ error: "Your access has been blocked by the Cloud Administrator.", accessBlocked: true });
+      return;
+    }
+  }
   if (
     member?.payload.role === "read_only_member" &&
     ["POST", "PUT", "PATCH", "DELETE"].includes(req.method.toUpperCase()) &&
@@ -180,6 +193,7 @@ function memberView(record: Stored): Payload {
     name: record.payload.name ?? "New operator",
     email: record.payload.email ?? "",
     role: (record.payload.role as Role | undefined) ?? "member",
+    platformOwner: hasPlatformFlag(record.payload),
     status: record.payload.status ?? "active",
     nocLevel: resolveAssignedNocLevel(record.payload.nocLevel, record.payload.levelKey),
     designation: record.payload.designation ?? "",
@@ -308,6 +322,9 @@ async function chatRecipients(conversation: Stored, senderId: number) {
 }
 
 export function canViewConversation(conversation: Stored, member: Stored): boolean {
+  // Private 1-to-1 chats and channels have their own rules (people-chat.ts): roles do not widen access to them.
+  const special = canViewNewKinds({ kind: conversation.payload.kind, visibility: conversation.payload.visibility, memberIds: conversation.payload.memberIds }, member.id);
+  if (special !== null) return special;
   const role = String(member.payload.role ?? "member");
   if (["superadmin", "super_admin", "admin"].includes(role)) return true;
   const kind = String(conversation.payload.kind ?? "");
@@ -368,7 +385,7 @@ async function decorateChatMessage(
   };
 }
 
-async function markConversationDelivered(
+export async function markConversationDelivered(
   conversationId: number,
   memberId: number,
 ) {
@@ -406,7 +423,7 @@ function asId(value: string | string[]): number {
   return Number(Array.isArray(value) ? value[0] : value);
 }
 
-type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
+type Role = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
 
 /**
  * Secure superadmin bootstrap.
@@ -437,6 +454,7 @@ function storedRoleRank(role: unknown): number {
     read_only_member: 0,
     admin: 1,
     super_admin: 2,
+    ceo: 2.5, // only decides which duplicate record to keep; gives no powers
     superadmin: 3,
   };
   return rank[String(role ?? "member")] ?? 0;
@@ -486,7 +504,10 @@ async function currentMember(userId: string): Promise<Stored> {
   const normalizeEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
   const ownerEmail = ownerEmailFrom(process.env.SUPERADMIN_EMAIL);
   const verifiedEmailKeys = new Set(verifiedEmails.map(normalizeEmail).filter(Boolean));
-  const isOwnerEmail = Boolean(
+  const isPlatformOwnerAccount = Boolean(
+    identityLookupSucceeded && [...verifiedEmailKeys].some((e) => isPlatformOwnerEmail(e, process.env.PLATFORM_OWNER_EMAIL)),
+  );
+  const isOwnerEmail = isPlatformOwnerAccount || Boolean(
     identityLookupSucceeded && ownerEmail && verifiedEmailKeys.has(ownerEmail),
   );
   const emailMatches = identityLookupSucceeded && verifiedEmailKeys.size
@@ -567,6 +588,8 @@ async function currentMember(userId: string): Promise<Stored> {
         ? merged.email
         : (verifiedEmail || email || merged.email),
       role: nextRole,
+      // Platform Owner: set (and removed again) ONLY from the verified e-mail matching PLATFORM_OWNER_EMAIL.
+      platformOwner: isPlatformOwnerAccount,
       // Keep suspended/disabled state intact, except the configured Cloud
       // Administrator account, which retains the existing owner recovery rule.
       status: isOwnerEmail ? "active" : merged.status ?? "active",
@@ -596,7 +619,8 @@ async function currentMember(userId: string): Promise<Stored> {
     clerkUserId: userId,
     name,
     email: verifiedEmail,
-    role: resolveBootstrapRole(verifiedEmail),
+    role: isPlatformOwnerAccount ? "superadmin" : resolveBootstrapRole(verifiedEmail),
+    platformOwner: isPlatformOwnerAccount,
     status: "active",
     lastSeenAt: new Date().toISOString(),
   });
@@ -633,7 +657,7 @@ function requireEmailAccess(req: Request, res: any, mode: "read" | "write"): boo
   return true;
 }
 
-/** Database Manager and Duplicate Engine are available to management and to
+/** Database Manager and Duplicate Engine are available to management, the CEO and to
  * regular members (NOC Agents). Read-only accounts are denied.
  * This mirrors the existing NocToolsOnly front-end route gate without granting
  * broader administrator access to the rest of the API.
@@ -648,6 +672,8 @@ function requireNocToolsAccess(
     return false;
   }
   if (["admin", "super_admin", "superadmin"].includes(role)) return true;
+  // The CEO may view and manage these two tools only; this grants no other admin power.
+  if (role === "ceo") return true;
   // Every regular member (NOC Agent / team member) may use these two tools.
   if (role === "member") return true;
   res.status(403).json({ error: "NOC-level or administrator access required." });
@@ -796,8 +822,12 @@ router.get("/dashboard/summary", async (req, res): Promise<void> => {
   });
 });
 
-router.get("/activity", async (_req, res): Promise<void> => {
-  const items = await records("activity");
+// Security-type entries (sign-ins, role and account changes, audit) are for staff only.
+const SECURITY_ACTIVITY = /secur|auth|sign[- ]?in|login|access|role|account|audit|password|session/i;
+router.get("/activity", async (req, res): Promise<void> => {
+  const viewer = (req as unknown as { member?: Stored }).member;
+  const staff = roleRank(String(viewer?.payload.role ?? "member")) >= 1;
+  const items = (await records("activity")).filter((item) => staff || !SECURITY_ACTIVITY.test(`${String(item.payload.category ?? "")} ${String(item.payload.action ?? "")}`));
   res.json(
     items.slice(0, 18).map((item) => ({
       id: item.id,
@@ -2531,8 +2561,6 @@ router.post("/chat/conversations", async (req, res): Promise<void> => {
 router.delete(
   "/chat/conversations/:conversationId",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
-
     const conversationId = asId(req.params.conversationId);
 
     if (!Number.isInteger(conversationId) || conversationId <= 0) {
@@ -2548,11 +2576,14 @@ router.delete(
     }
 
     const kind = String(conversation.payload.kind ?? "");
+    const me = (req as Request & { member?: Stored }).member;
 
-    // Conversation deletion is intentionally limited to groups.
-    if (kind !== "group") {
+    // Deletion: a private 1-to-1 chat can be deleted by either of its two people; a group only by an admin (as before).
+    const ownDirect = kind === "direct" && !!me && validMemberIds(conversation.payload.memberIds).includes(me.id);
+    if (!ownDirect && !requireAdmin(req, res)) return;
+    if (kind !== "group" && !ownDirect) {
       res.status(400).json({
-        error: "Only group conversations can be deleted.",
+        error: "Only group and private 1-to-1 conversations can be deleted.",
       });
       return;
     }
@@ -2598,8 +2629,13 @@ router.get(
     }
 
     const items = await records("chat-message");
+    // "Clear chat" hides the history for the person who cleared it only; the other people still see it.
+    const clearedMap = (conversation.payload.clearedAt ?? {}) as Record<string, unknown>;
+    const clearedAt = Date.parse(String(clearedMap[String(memberId)] ?? ""));
     const filtered = items.filter(
-      (item) => item.payload.conversationId === parsed.data.conversationId,
+      (item) =>
+        item.payload.conversationId === parsed.data.conversationId &&
+        (!Number.isFinite(clearedAt) || item.createdAt.getTime() > clearedAt),
     );
 
     const result = [];
@@ -2657,6 +2693,25 @@ router.post(
       senderId: Number(member?.id ?? 0),
       senderName: String(member?.payload.name ?? "Operator"),
     });
+    // @mentions: tell each named person who can actually see this conversation. Never blocks sending.
+    try {
+      const all = await records("team-member");
+      const hit = new Set(findMentions(String(params.data.body ?? ""), all.map((m) => ({ id: m.id, name: String(m.payload.name ?? "") })), Number(member.id)));
+      for (const m of all) {
+        if (hit.has(m.id) && canViewConversation(conversation, m)) {
+          void notifyMember(m.id, `${String(member.payload.name ?? "Someone")} mentioned you in chat`, String(params.data.body ?? "").slice(0, 200), "/chat");
+        }
+      }
+      // @oncall / @on-call: everyone on duty right now (who can see this chat) gets the alert.
+      if (mentionsOnCall(String(params.data.body ?? ""))) {
+        const onDuty = new Set((await getAgents()).filter((a) => a.onDuty === true && a.active).map((a) => a.id));
+        for (const m of all) {
+          if (onDuty.has(m.id) && m.id !== Number(member.id) && canViewConversation(conversation, m)) {
+            void notifyMember(m.id, `${String(member.payload.name ?? "Someone")} called on-call in chat`, String(params.data.body ?? "").slice(0, 200), "/chat");
+          }
+        }
+      }
+    } catch { /* mentions are best effort */ }
     res.status(201).json(withDates(item));
   },
 );
@@ -3032,7 +3087,7 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
 
 function noticeMetadata(body: Record<string, unknown>) {
   const roleValue = String(body.targetRole ?? "all").trim();
-  const allowedRoles = new Set(["all", "member", "admin", "super_admin", "superadmin"]);
+  const allowedRoles = new Set(["all", "member", "admin", "super_admin", "ceo", "superadmin"]);
   if (!allowedRoles.has(roleValue)) throw new Error("Choose a valid target role.");
   const teamIds = String(body.targetTeamIds ?? "").split(/[ ,]+/).map((v) => Number(v)).filter((id) => Number.isInteger(id) && id > 0).slice(0, 100);
   const priority = String(body.priority ?? "normal").toLowerCase();
@@ -3141,6 +3196,9 @@ router.post("/notices", async (req, res): Promise<void> => {
     authorName: String(member?.payload.name ?? "Operator"),
     authorEmail: member?.payload.email ?? null,
     authorRole: member?.payload.role ?? "member",
+    // A Cloud Administrator broadcast is locked: only the Cloud Administrator can delete it.
+    // The flag is honoured only when the sender really is the Cloud Administrator.
+    broadcast: (req.body as Record<string, unknown> | undefined)?.broadcast === true && member?.payload.role === "superadmin",
   });
   await create("notice-history", { noticeId: item.id, action: "published", title: String(item.payload.title ?? ""), body: String(item.payload.body ?? ""), by: String(member?.payload.name ?? "Operator"), at: item.createdAt.toISOString() });
   await activity("Notice published", "notices", parsed.data.title);
@@ -3186,6 +3244,10 @@ router.delete("/notices/:noticeId", async (req, res): Promise<void> => {
   }
   const current = await one("notice", parsed.data.noticeId);
   const member = (req as Request & { member?: Stored }).member;
+  if (current?.payload.broadcast === true && member?.payload.role !== "superadmin") {
+    res.status(403).json({ error: "This is a Cloud Administrator broadcast. Only the Cloud Administrator can delete it." });
+    return;
+  }
   if (current) await create("notice-history", { noticeId: current.id, action: "deleted", title: String(current.payload.title ?? ""), body: String(current.payload.body ?? ""), by: String(member?.payload.name ?? "Operator"), at: new Date().toISOString() });
   await remove("notice", parsed.data.noticeId);
   await activity("Notice deleted", "notices");
@@ -3235,7 +3297,7 @@ router.patch(
       memberId: asId(req.params.memberId),
     });
     const requestedRole = typeof req.body?.role === "string" ? req.body.role : "";
-    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "superadmin", "read_only_member"]);
+    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "ceo", "superadmin", "read_only_member"]);
     if (!params.success || !allowedRoles.has(requestedRole as Role)) {
       res.status(400).json({ error: "Invalid role update" });
       return;
@@ -3246,9 +3308,13 @@ router.patch(
       return;
     }
     const actorM = (req as Request & { member?: Stored }).member;
-    if (actorM && current.id === actorM.id) {
-      res.status(403).json({ error: "You cannot change your own role." });
-      return;
+    if (actorM) {
+      const verdict = mayManageAccount(
+        { id: actorM.id, role: String(actorM.payload.role ?? ""), platformOwner: hasPlatformFlag(actorM.payload) },
+        { id: current.id, role: String(current.payload.role ?? ""), platformOwner: hasPlatformFlag(current.payload) },
+        platformOwnerConfigured(process.env.PLATFORM_OWNER_EMAIL),
+      );
+      if (!verdict.ok) { res.status(403).json({ error: verdict.reason }); return; }
     }
     if (
       current.payload.role === "superadmin" &&
@@ -3300,6 +3366,14 @@ router.delete("/team/members/:memberId", async (req, res): Promise<void> => {
   if (caller && caller.id === memberId) {
     res.status(400).json({ error: "You cannot remove your own account." });
     return;
+  }
+  if (caller) {
+    const verdict = mayManageAccount(
+      { id: caller.id, role: String(caller.payload.role ?? ""), platformOwner: hasPlatformFlag(caller.payload) },
+      { id: target.id, role: String(target.payload.role ?? ""), platformOwner: hasPlatformFlag(target.payload) },
+      platformOwnerConfigured(process.env.PLATFORM_OWNER_EMAIL),
+    );
+    if (!verdict.ok) { res.status(403).json({ error: verdict.reason }); return; }
   }
   await remove("team-member", memberId);
   await activity(
@@ -3370,6 +3444,7 @@ router.post("/auth/sign-in-event", async (req, res): Promise<void> => {
   }
   signInEventInFlight.add(sessionId);
   try {
+    await recordDevice(req, auth.userId, sessionId).catch(() => undefined);
     const activityRows = await records("activity");
     const existing = activityRows.find((item) => item.payload.action === "User signed in" && item.payload.sessionId === sessionId)
       || (hasRecentEquivalentAuthEvent(activityRows, { action: "User signed in", detail: `${String(member.payload.name ?? "User")} · ${String(member.payload.email ?? "")}` }) ? true : undefined);
@@ -3523,7 +3598,7 @@ router.post("/meetings", async (req, res): Promise<void> => {
   }
 
   const targetRole = typeof body.targetRole === "string" ? body.targetRole : "all";
-  const allowedTargetRoles = new Set(["all", "member", "admin", "super_admin", "superadmin"]);
+  const allowedTargetRoles = new Set(["all", "member", "admin", "super_admin", "ceo", "superadmin"]);
   if (!allowedTargetRoles.has(targetRole)) {
     res.status(400).json({ error: "Invalid meeting audience role." });
     return;

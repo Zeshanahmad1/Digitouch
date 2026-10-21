@@ -1,4 +1,5 @@
 // @ts-nocheck -- loosely typed API payloads (see note at the top of src/App.tsx)
+import { BulkBar, useBulkSelect } from "@/components/page-tools";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Loader2, Plus, Trash2, X } from "lucide-react";
@@ -56,6 +57,15 @@ export default function ShiftsPanel() {
   const from = iso(start), to = iso(addDays(start, 14));
   const q = useQuery({ queryKey: ["shifts", from], queryFn: () => apiFetch<any>(`/shifts?from=${from}&to=${to}`), refetchInterval: 20000 });
   const del = useMutation({ mutationFn: (id) => apiFetch(`/shifts/${id}`, { method: "DELETE" }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["shifts"] }); void qc.invalidateQueries({ queryKey: ["noc-meta"] }); } });
+  const seriesIds = [...new Set((q.data?.shifts ?? []).map((s) => s.id))];
+  const sel = useBulkSelect(seriesIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const deleteShifts = async (ids) => {
+    setBulkBusy(true);
+    await Promise.allSettled(ids.map((id) => apiFetch(`/shifts/${id}`, { method: "DELETE" })));
+    setBulkBusy(false);
+    void qc.invalidateQueries({ queryKey: ["shifts"] }); void qc.invalidateQueries({ queryKey: ["noc-meta"] });
+  };
   if (q.isLoading || !meta.data) return <p className="tk-center"><Loader2 className="animate-spin" size={18} /></p>;
   const m = meta.data, manage = q.data?.canManage;
   const byDate = {};
@@ -69,13 +79,14 @@ export default function ShiftsPanel() {
           <div className="tk-actions"><button type="button" className="tk-btn tk-btn-ghost" onClick={() => setStart(addDays(start, -14))}>← Earlier</button><button type="button" className="tk-btn tk-btn-ghost" onClick={() => setStart(addDays(new Date(), -1))}>Today</button><button type="button" className="tk-btn tk-btn-ghost" onClick={() => setStart(addDays(start, 14))}>Later →</button></div>
           {manage && <button type="button" className="tk-btn tk-btn-primary" onClick={() => setEdit(blank())}><Plus size={13} /> New shift</button>}
         </div>
+        {manage && seriesIds.length > 0 && <div className="tk-card"><BulkBar sel={sel} total={seriesIds.length} noun="shifts (a repeating shift counts once)" busy={bulkBusy} onDelete={deleteShifts} /></div>}
         {Object.keys(byDate).length === 0 && <div className="tk-card tk-empty"><p>{manage ? "No shifts in this period. Create one to notify the NOC team." : "You have no scheduled shifts in this period."}</p></div>}
         {Object.entries(byDate).map(([date, list]) => (
           <section key={date} className="tk-card"><h3 className="tk-sub">{new Date(`${date}T00:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</h3>
             <ul className="tk-history">{list.map((s) => (
               <li key={`${s.id}-${s.date}`}><div className="tk-history-link"><strong>{s.start}–{s.end} · {s.duty || "Duty"}</strong><span className="tk-muted">{lv(s.levelKey)} · {s.teamId ? tm(s.teamId) : "Any team"} · {s.memberNames.join(", ")}{s.supervisorName ? ` · Sup: ${s.supervisorName}` : ""}{s.managerName ? ` · Mgr: ${s.managerName}` : ""}</span></div>
                 <span className="tk-item-meta"><span className={`tk-pill ${s.status === "cancelled" ? "tk-overdue" : ""}`}>{s.status}{s.recurrence !== "none" ? ` · ${s.recurrence}` : ""}</span>
-                  {manage && <><button type="button" className="tk-btn tk-btn-ghost" onClick={() => setEdit({ ...blank(), ...s, date: s.baseDate, teamId: s.teamId ?? "", supervisorId: s.supervisorId ?? "", managerId: s.managerId ?? "", levelKey: s.levelKey ?? "" })}>Edit</button>
+                  {manage && <><input type="checkbox" checked={sel.has(s.id)} onChange={() => sel.toggle(s.id)} aria-label="Select shift" /><button type="button" className="tk-btn tk-btn-ghost" onClick={() => setEdit({ ...blank(), ...s, date: s.baseDate, teamId: s.teamId ?? "", supervisorId: s.supervisorId ?? "", managerId: s.managerId ?? "", levelKey: s.levelKey ?? "" })}>Edit</button>
                     <button type="button" className="tk-btn tk-btn-danger" aria-label="Delete shift" onClick={() => del.mutate(s.id)}><Trash2 size={13} /></button></>}</span></li>))}</ul></section>))}
       </div>
       <div className="tk-col tk-col-wide">

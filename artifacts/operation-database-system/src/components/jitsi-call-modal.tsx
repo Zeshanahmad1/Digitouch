@@ -278,10 +278,11 @@ export function JitsiCallModal({
                 type="button"
                 onClick={() => setAiOpen((v) => !v)}
                 aria-pressed={aiOpen}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-bold hover:bg-muted"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-extrabold ${aiOpen ? "border-transparent bg-primary text-primary-foreground" : "border-primary text-primary hover:bg-primary/10"}`}
+                title={aiOpen ? "Hide the AI copilot" : "Show the AI copilot: live transcript, summary and report"}
               >
-                <Bot size={12} />
-                AI copilot
+                <Bot size={14} />
+                AI Copilot
               </button>
             )}
             <button
@@ -324,7 +325,7 @@ export function JitsiCallModal({
         </div>
         {aiMeetingId !== undefined && aiOpen && (
           <aside className="meeting-ai-dock">
-            <MeetingAiPanel meetingId={aiMeetingId} />
+            <MeetingAiPanel meetingId={aiMeetingId} title={title} />
           </aside>
         )}
         </div>

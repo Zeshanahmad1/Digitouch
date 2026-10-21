@@ -3,7 +3,7 @@
  *
  * The ladder (lowest to highest):
  *   NOC Agent L1 -> L2 -> L3 ... (by NOC level rank)
- *   -> Operations Manager (admin) -> Senior Operations Manager (super_admin) -> Cloud Administrator (superadmin)
+ *   -> Operations Manager (admin) -> Senior Operations Manager (super_admin) -> CEO -> Cloud Administrator (superadmin)
  * A ticket can only be escalated UP the ladder, to a named, active person.
  */
 export type LadderAgent = {
@@ -21,8 +21,8 @@ export type LadderAgent = {
   notifyEmail?: boolean;
 };
 
-const MGMT_TIER: Record<string, number> = { admin: 100, super_admin: 200, superadmin: 300 };
-const MGMT_LABEL: Record<string, string> = { admin: "Operations Manager", super_admin: "Senior Operations Manager", superadmin: "Cloud Administrator" };
+const MGMT_TIER: Record<string, number> = { admin: 100, super_admin: 200, ceo: 250, superadmin: 300 };
+const MGMT_LABEL: Record<string, string> = { admin: "Operations Manager", super_admin: "Senior Operations Manager", ceo: "CEO", superadmin: "Cloud Administrator" };
 
 /** Position on the ladder. 0 = no NOC level, -1 = may never take part (read-only). */
 export function tierOf(a: Pick<LadderAgent, "role" | "levelRank">): number {
@@ -44,6 +44,28 @@ export function eligibleTargets<T extends LadderAgent>(actor: LadderAgent, agent
   return agents
     .filter((a) => a.active && a.id !== actor.id && tierOf(a) > mine && tierOf(a) > 0)
     .sort((a, b) => tierOf(a) - tierOf(b) || avail(a) - avail(b) || (a.load ?? 0) - (b.load ?? 0) || a.name.localeCompare(b.name));
+}
+
+/** "Next level": the best person on the nearest higher layer (never skips a layer that has someone active). */
+export function pickNext<T extends LadderAgent>(actor: LadderAgent, agents: T[]): T | null {
+  const list = eligibleTargets(actor, agents); // already ordered: nearest layer first, then availability, then load
+  if (!list.length) return null;
+  const nearest = tierOf(list[0]);
+  return list.find((a) => tierOf(a) === nearest) ?? null;
+}
+
+export type LadderStep<T> = { tier: number; label: string; people: T[] };
+
+/** The layers above the actor, nearest first, each with the people on it (for showing the whole path). */
+export function ladderAbove<T extends LadderAgent>(actor: LadderAgent, agents: T[], labelOf: (a: T) => string): Array<LadderStep<T>> {
+  const steps: Array<LadderStep<T>> = [];
+  for (const a of eligibleTargets(actor, agents)) {
+    const tier = tierOf(a);
+    const last = steps[steps.length - 1];
+    if (last && last.tier === tier) last.people.push(a);
+    else steps.push({ tier, label: labelOf(a), people: [a] });
+  }
+  return steps;
 }
 
 export type Channel = { ok: boolean; error?: string };
@@ -105,4 +127,60 @@ export function buildAlert(f: AlertFacts) {
     "Open Escalations in the app to acknowledge it.",
   ];
   return { subject: `[${f.priority.toUpperCase()}] Escalation ${f.ref}: ${f.subject}`.slice(0, 200), text: lines.join("\n"), title: title.slice(0, 160), body: `${f.subject} - ${f.reason}`.slice(0, 380) };
+}
+
+/* ------------------------- unacknowledged reminders ------------------------- */
+/** Minutes the receiver has to acknowledge before a reminder, by ticket priority. */
+export const ACK_MINUTES: Record<string, number> = { urgent: 10, high: 20, medium: 60, low: 120 };
+export const MAX_ACK_REMINDERS = 3;
+
+export type AckState = {
+  status?: unknown;
+  priority?: unknown;
+  createdAt: string | number | Date;
+  reminders?: unknown;
+  lastRemindedAt?: unknown;
+  senderTold?: unknown;
+};
+export type AckAction = "none" | "remind" | "tell_sender";
+
+export const ackWindowMs = (priority: unknown): number =>
+  (ACK_MINUTES[String(priority ?? "").toLowerCase()] ?? ACK_MINUTES.medium) * 60_000;
+
+/**
+ * What to do about an escalation nobody has acknowledged yet.
+ *  - "remind": nudge the receiver (up to MAX_ACK_REMINDERS times, one window apart)
+ *  - "tell_sender": after the last reminder is also ignored, tell the sender once so they can pick someone else
+ */
+export function ackAction(r: AckState, now: number): AckAction {
+  if (String(r.status ?? "open") !== "open") return "none";
+  const windowMs = ackWindowMs(r.priority);
+  const made = new Date(r.createdAt).getTime();
+  if (!Number.isFinite(made)) return "none";
+  const count = Math.max(0, Number(r.reminders) || 0);
+  const lastTs = r.lastRemindedAt ? new Date(String(r.lastRemindedAt)).getTime() : NaN;
+  const since = Number.isFinite(lastTs) ? lastTs : made;
+  if (now - since < windowMs) return "none";
+  if (count < MAX_ACK_REMINDERS) return "remind";
+  return r.senderTold ? "none" : "tell_sender";
+}
+
+/** Why the "escalate to" list is empty (or null when it is not). Shown to the person instead of a bare "nobody". */
+export function emptyTargetsReason<T extends LadderAgent>(actor: LadderAgent, agents: T[], names?: { levelName?: string }): string | null {
+  if (eligibleTargets(actor, agents).length) return null;
+  const mine = tierOf(actor);
+  if (mine < 0) return "Your account is read-only, so it cannot escalate tickets.";
+  if (mine >= 300) return "You are the Cloud Administrator, the top of the ladder: nobody is above you to escalate to.";
+  const higher = agents.filter((a) => a.id !== actor.id && tierOf(a) > mine && tierOf(a) > 0);
+  if (higher.length) {
+    return `${higher.length} account${higher.length === 1 ? " is" : "s are"} above you (${[...new Set(higher.map((a) => ladderLabel(a)))].join(", ")}) but ${higher.length === 1 ? "is" : "are"} inactive, suspended or disabled. Ask the Cloud Administrator to re-activate one in the Cloud Administrator panel.`;
+  }
+  return `There is nobody above you (${ladderLabel(actor, names?.levelName)}). Ask the Cloud Administrator to add a higher NOC level agent or to promote someone to Admin / Senior Admin.`;
+}
+
+/** Management may delete any escalation; everyone else only closed (acknowledged) ones they sent or received. */
+export function mayDeleteEscalation(p: { fromId?: unknown; toId?: unknown; status?: unknown }, actorId: number, mgmt: boolean): boolean {
+  if (mgmt) return true;
+  const mine = Number(p.fromId) === actorId || Number(p.toId) === actorId;
+  return mine && String(p.status ?? "") === "acknowledged";
 }

@@ -1,0 +1,52 @@
+/**
+ * Single source of truth for the role hierarchy (permission authority only).
+ *
+ *   superadmin  = Cloud Administrator (absolute authority, hidden from others)
+ *   super_admin = Super Admin         (controls Admin + NOC + NOC shifts)
+ *   admin       = Admin / Operations Manager (controls NOC operations)
+ *   member      = everyone else; a member with a NOC level is a "NOC agent"
+ *
+ * NOC level, designation and team are SEPARATE profile fields.
+ * (The stored value "superadmin" is kept for Cloud Administrator so existing
+ * accounts keep working.)
+ */
+export type Role = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
+export const ROLES: Role[] = ["member", "admin", "super_admin", "superadmin", "read_only_member"];
+
+/** Resolve the current NOC assignment while supporting legacy `levelKey` rows.
+ * Empty strings are treated as missing; `??` alone is not sufficient here.
+ */
+export function resolveAssignedNocLevel(nocLevel: unknown, levelKey: unknown): string | null {
+  const current = String(nocLevel ?? "").trim();
+  if (current) return current;
+  const legacy = String(levelKey ?? "").trim();
+  return legacy || null;
+}
+const RANK: Record<string, number> = { member: 0, read_only_member: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+
+export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
+/** Admin, Super Admin or Cloud Administrator. */
+export const isStaffRole = (role: unknown) => roleRank(role) >= 1;
+export const isSuperAdminOrAbove = (role: unknown) => roleRank(role) >= 2;
+export const isCloudRole = (role: unknown) => role === "superadmin";
+export const ROLE_LABEL: Record<string, string> = {
+  member: "Member / NOC Agent",
+  admin: "Admin / Operations Manager",
+  super_admin: "Super Admin",
+  superadmin: "Cloud Administrator",
+  read_only_member: "Read-only Member",
+};
+/** Statuses that must be locked out of the API (Cloud Administrator is never locked out). */
+export const BLOCKED_STATUSES = new Set(["suspended", "disabled"]);
+
+/**
+ * Cloud Administrator (owner) identity. `SUPERADMIN_EMAIL` overrides the default.
+ * There is deliberately NO "first person to sign up" fallback: the seat can only
+ * ever be claimed by a Clerk-VERIFIED address equal to this one, and an empty
+ * roster or a deleted profile never reopens public administrator setup.
+ */
+export const DEFAULT_OWNER_EMAIL = "zeshantechnologylab@gmail.com";
+export const ownerEmailFrom = (env?: string | null) => String(env?.trim() || DEFAULT_OWNER_EMAIL).trim().toLowerCase();
+/** Role a brand-new profile starts with. Everyone except the verified owner is a NOC Agent ("member"). */
+export const bootstrapRoleFor = (verifiedEmail: string, env?: string | null): Role =>
+  String(verifiedEmail ?? "").trim().toLowerCase() === ownerEmailFrom(env) ? "superadmin" : "member";

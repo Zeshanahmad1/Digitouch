@@ -21,7 +21,8 @@ router.get("/realtime/stream", (req, res) => {
   res.write("retry: 3000\n\n");
   res.write(`event: ready\ndata: {}\n\n`);
 
-  const unsubscribe = subscribe(res);
+  const memberId = Number((req as unknown as { member?: { id?: number } }).member?.id ?? 0);
+  const unsubscribe = subscribe(res, memberId > 0 ? memberId : undefined);
   // Comment frames keep idle proxies from closing the connection.
   const heartbeat = setInterval(() => {
     try {

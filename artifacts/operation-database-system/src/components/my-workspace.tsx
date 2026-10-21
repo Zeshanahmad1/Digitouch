@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import { apiFetch } from "@/lib/api-fetch";
 import { slaState } from "@/lib/sla";
 import { toolbarButtonClass } from "@/components/toolbar-bits";
+import { MyDevices } from "@/components/device-security";
 
 const card = "rounded-xl border border-border bg-card";
 const Row = ({ to, title, sub, tone }: { to: string; title: string; sub?: string; tone?: string }) => (
@@ -67,7 +68,8 @@ export default function MyWorkspace() {
           )}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Ticket counts cover the whole queue because tickets are not assigned to individuals in this system. Tasks and deadlines are not tracked yet, so they are not shown.</p>
+      <MyDevices />
+      <p className="text-[11px] text-muted-foreground">Ticket counts cover the whole queue because tickets are not assigned to individuals in this system. Your tasks and deadlines are on the Tasks page.</p>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Copy, Eye, Globe2, Lock, Unlock, ShieldCheck, Trash2, Wrench, Power, Layers, Check, Loader2 } from "lucide-react";
 import { useState } from "react";
 import UserManagement from "@/components/user-management";
+import { DeviceAdmin } from "@/components/device-security";
 import { apiFetch } from "@/lib/api-fetch";
 import {
   getListTeamMembersQueryKey,
@@ -16,6 +17,7 @@ import type { MemberRole } from "@/hooks/use-current-member";
 import { roleLabel } from "@/hooks/use-current-member";
 import { useConfirmDelete } from "@/components/confirm-delete";
 import { LayerBar, RoleControl, useLayerState } from "@/components/layer-bar";
+import { LevelControl } from "@/components/level-control";
 import { useCurrentMember } from "@/hooks/use-current-member";
 
 type SystemLogEntry = {
@@ -101,13 +103,14 @@ function UsersAndLogs() {
                   {member.email}
                 </p>
               </div>
-              <RoleControl member={member} isSelf={member.id === me?.id} unlocked={layer.unlocked} />
+              <RoleControl member={member} isSelf={member.id === me?.id} unlocked={layer.unlocked} canManageCloud={layer.canManageCloud} />
+              <LevelControl member={member} disabled={member.id === me?.id || !layer.unlocked} />
               <button
                 onClick={async () =>
                   (await confirmDelete({ detail: `${member.name} will be removed from the team roster.` })) &&
                   removeMember.mutate(member.id)
                 }
-                disabled={removeMember.isPending || !layer.unlocked || member.id === me?.id}
+                disabled={removeMember.isPending || !layer.unlocked || member.id === me?.id || member.platformOwner === true || (!layer.canManageCloud && member.role === "superadmin")}
                 title={layer.unlocked ? "Remove this account" : "Promote the session to remove accounts"}
                 className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
               >
@@ -517,13 +520,14 @@ function PeopleWithLayer() {
   );
 }
 
-type Tab = "overview" | "controls" | "maintenance" | "portal" | "people" | "users" | "security" | "integrations" | "broadcast";
+type Tab = "overview" | "devices" | "controls" | "maintenance" | "portal" | "people" | "users" | "security" | "integrations" | "broadcast";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Command center" },
   { id: "people", label: "User management" },
   { id: "controls", label: "Page controls" },
   { id: "maintenance", label: "Maintenance" },
   { id: "portal", label: "Portal & sharing" },
+  { id: "devices", label: "Devices & access" },
   { id: "users", label: "Activity log" },
   { id: "security", label: "Security & audit" },
   { id: "integrations", label: "Integrations" },
@@ -546,6 +550,7 @@ export default function CloudAdministratorPanel({ pages }: { pages: PanelPage[] 
       {tab === "controls" && <PageControls pages={pages} />}
       {tab === "maintenance" && <MaintenanceControls />}
       {tab === "portal" && <PortalSharing />}
+      {tab === "devices" && <DeviceAdmin />}
       {tab === "users" && <UsersAndLogs />}
       {tab === "security" && <SecurityAccess />}
       {tab === "integrations" && <Integrations />}

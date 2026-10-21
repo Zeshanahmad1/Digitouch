@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { startInboxAutoSync } from "./lib/support-inbox";
 import { purgeLegacyLocks } from "./lib/access-control";
 import { ensureSeed, startAutoEscalation } from "./lib/noc-engine";
+import { startAppRequestReminders } from "./routes/app-requests";
 
 const port = Number(process.env.PORT ?? 8080);
 
@@ -34,7 +35,7 @@ const server = app.listen(port, "0.0.0.0", () => {
     logger.error({ err }, "Could not start inbox auto-sync");
   }
   // NOC defaults (levels, designations, teams, rules) + the escalation sweep.
-  void ensureSeed().then(() => startAutoEscalation());
+  void ensureSeed().then(() => { startAutoEscalation(); startAppRequestReminders(); });
   // One-time (idempotent) removal of the legacy per-user page-lock data.
   purgeLegacyLocks()
     .then((n) => n && logger.info({ cleaned: n }, "Removed legacy page-lock data"))

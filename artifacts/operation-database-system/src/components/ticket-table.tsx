@@ -2,6 +2,7 @@
 import { ClipboardList, Loader2 } from "lucide-react";
 import { InlineSelect, InlineText } from "@/components/inline-cell";
 import { slaState } from "@/lib/sla";
+import { PRIORITY_RANK, SortTh, useSort } from "@/components/page-tools";
 
 export type TicketRow = {
   id: number;
@@ -97,6 +98,12 @@ export function TicketTable({
   onEdit,
 }: Props) {
   const editable = Boolean(isAdmin && onEdit);
+  // Starts in the order the page gives (no change); click a header to sort, click again to reverse.
+  const sortApi = useSort(tickets, {
+    ref: (t) => t.dtReference || t.dtiNumber || String(t.id), subject: (t) => t.subject, company: (t) => t.requesterCompany,
+    priority: (t) => PRIORITY_RANK[String(t.priority).toLowerCase()] ?? 0, status: (t) => t.status, received: (t) => Date.parse(t.createdAt),
+  }, { key: "page-order", dir: "desc" });
+  const rows = sortApi.sorted;
   const allSelected =
     tickets.length > 0 && tickets.every((t) => selectedIds.includes(t.id));
 
@@ -138,16 +145,16 @@ export function TicketTable({
               <input type="checkbox" checked={allSelected} onChange={(e) => onToggleAll(e.target.checked)} aria-label="Select all tickets" />
             </th>
           )}
-          <th>Ticket</th>
-          <th>Subject &amp; sender</th>
-          <th>Company</th>
-          <th>Priority</th>
-          <th>Status</th>
-          <th>Received</th>
+          <SortTh api={sortApi} k="ref">Ticket</SortTh>
+          <SortTh api={sortApi} k="subject">Subject &amp; sender</SortTh>
+          <SortTh api={sortApi} k="company">Company</SortTh>
+          <SortTh api={sortApi} k="priority">Priority</SortTh>
+          <SortTh api={sortApi} k="status">Status</SortTh>
+          <SortTh api={sortApi} k="received">Received</SortTh>
         </tr>
       </thead>
       <tbody>
-        {tickets.map((t) => {
+        {rows.map((t) => {
           const active = t.id === activeId;
           const replies = t.linkedDtos?.length ?? 0;
           const company = t.requesterCompany && t.requesterCompany !== "Not available" ? t.requesterCompany : "";

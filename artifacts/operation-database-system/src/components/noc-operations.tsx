@@ -1,7 +1,9 @@
 // @ts-nocheck -- loosely typed API payloads (see note at the top of src/App.tsx)
+import { PRIORITY_RANK, SortTh, useSort } from "@/components/page-tools";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, ArrowDownLeft, Bell, ExternalLink, Loader2, Route as RouteIcon, Send, Search, ShieldAlert, X, Pencil, Plus, Trash2, Mail } from "lucide-react";
+import { Link } from "wouter";
+import { ArrowUpRight, ArrowDownLeft, Bell, Crown, ExternalLink, Loader2, Route as RouteIcon, Send, Search, ShieldAlert, X, Pencil, Plus, Trash2, Mail } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { PriorityPill, StatusPill, Thread, fmtDate } from "@/components/ticket-shared";
 import UserManagement from "@/components/user-management";
@@ -11,7 +13,7 @@ export const AVAIL_LABEL = { available: "Available", busy: "Busy", away: "Away",
 const KIND_LABEL = { ticket: "Email", complaint: "Portal" };
 
 export function useNocMeta() {
-  return useQuery({ queryKey: ["noc-meta"], queryFn: () => apiFetch<any>("/noc/meta"), staleTime: 15000, retry: false });
+  return useQuery({ queryKey: ["noc-meta"], queryFn: () => apiFetch<any>("/noc/meta"), staleTime: 15000, retry: 2 });
 }
 const levelName = (meta, key) => meta?.levels.find((l) => l.key === key)?.name ?? (key === "cloud_admin" ? "Cloud Administrator" : key || "Unrouted");
 
@@ -155,9 +157,10 @@ function TicketPanel({ kind, id, meta, mgmt, onClose }) {
       <div className="nc-actions">
         {t.portalUrl && <a className="tk-btn tk-btn-ghost" href={t.portalUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open Customer Portal</a>}
         <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setMode(mode === "escalate" ? "" : "escalate")}><ArrowUpRight size={13} /> Escalate</button>
+        <Link className="tk-btn tk-btn-ghost" href={`/share-with-ceo?kind=${kind}&id=${id}`}><Crown size={13} /> Share with CEO</Link>
         {mgmt && <button type="button" className="tk-btn tk-btn-ghost" disabled={act.isPending} onClick={() => act.mutate({ path: "route" })}><RouteIcon size={13} /> Re-run router</button>}
         {mgmt && <button type="button" className="tk-btn tk-btn-ghost" disabled={act.isPending} onClick={() => act.mutate({ path: "deescalate" })}><ArrowDownLeft size={13} /> De-escalate</button>}
-        {mgmt && <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setMode(mode === "override" ? "" : "override")}><Pencil size={13} /> Override</button>}
+        {(mgmt || meta.me?.assistantManager) && <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setMode(mode === "override" ? "" : "override")}><Pencil size={13} /> {mgmt ? "Override" : "Reassign in my team"}</button>}
         <button type="button" className="tk-btn tk-btn-ghost" disabled={act.isPending} onClick={() => act.mutate({ path: "auto-reply" })}><Mail size={13} /> Send auto reply</button>
         <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setMode(mode === "note" ? "" : "note")}><Bell size={13} /> Internal note</button>
       </div>
@@ -179,13 +182,13 @@ function TicketPanel({ kind, id, meta, mgmt, onClose }) {
         </div>
       )}
 
-      {mode === "override" && mgmt && (
+      {mode === "override" && (mgmt || meta.me?.assistantManager) && (
         <div className="nc-form">
           <div className="tk-grid2">
             <label>Team<select className="tk-input" value={f.teamId} onChange={set("teamId")}><option value="">Keep current ({t.teamName ?? "none"})</option>{meta.teams.filter((x) => x.active !== false).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label>NOC level<select className="tk-input" value={f.levelKey} onChange={set("levelKey")}><option value="">Keep current ({levelName(meta, t.level)})</option>{meta.levels.filter((l) => l.active).map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}</select></label>
             <label>Agent<select className="tk-input" value={f.agentId} onChange={set("agentId")}><option value="">Keep current ({t.assigneeName ?? "unassigned"})</option><option value="0">Unassign</option>{eligible.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.designation || levelName(meta, a.levelKey)} · {AVAIL_LABEL[a.availability]} · {a.load} open</option>)}</select></label>
-            <label>Priority<select className="tk-input" value={f.priority} onChange={set("priority")}><option value="">Keep current</option>{["low", "medium", "high", "urgent"].map((p) => <option key={p}>{p}</option>)}</select></label>
+            {mgmt && <label>Priority<select className="tk-input" value={f.priority} onChange={set("priority")}><option value="">Keep current</option>{["low", "medium", "high", "urgent"].map((p) => <option key={p}>{p}</option>)}</select></label>}
           </div>
           <label className="nc-check"><input type="checkbox" checked={f.showAll} onChange={set("showAll")} /> Show every authorized agent (ignore team / level filter)</label>
           <div className="tk-actions"><button type="button" className="tk-btn tk-btn-primary" disabled={act.isPending} onClick={() => act.mutate({ path: "override", body: { ...(f.teamId ? { teamId: f.teamId } : {}), ...(f.levelKey ? { levelKey: f.levelKey } : {}), ...(f.agentId !== "" ? { agentId: Number(f.agentId) } : {}), ...(f.priority ? { priority: f.priority } : {}) } })}>Apply override</button></div>
@@ -216,6 +219,19 @@ function Queue({ meta, mgmt }) {
   const [open, setOpen] = useState(null);
   const params = new URLSearchParams(Object.entries(flt).filter(([, v]) => v));
   const list = useQuery({ queryKey: ["noc-tickets", params.toString()], queryFn: () => apiFetch<any[]>(`/noc/tickets?${params}`), refetchInterval: 15000 });
+  const qc = useQueryClient();
+  const [claimErr, setClaimErr] = useState("");
+  const claim = useMutation({
+    mutationFn: (t: any) => apiFetch(`/noc/tickets/${t.kind}/${t.id}/claim`, { method: "POST" }),
+    onSuccess: () => { setClaimErr(""); void qc.invalidateQueries({ queryKey: ["noc-tickets"] }); void qc.invalidateQueries({ queryKey: ["noc-dashboard"] }); },
+    onError: (e: any) => { setClaimErr(e.message || "Could not pick this up."); void qc.invalidateQueries({ queryKey: ["noc-tickets"] }); },
+  });
+  // Newest first by default (a new portal / live complaint lands at the top); click a header to change.
+  const sortApi = useSort(list.data ?? [], {
+    ref: (t) => t.ref, level: (t) => levelName(meta, t.level), assignee: (t) => t.assigneeName,
+    priority: (t) => PRIORITY_RANK[t.priority] ?? 0, created: (t) => Date.parse(t.createdAt),
+  }, { key: "created", dir: "desc" });
+  const isNew = (t: any) => Date.now() - Date.parse(t.createdAt) < 15 * 60_000;
   const set = (k) => (e) => setFlt((f) => ({ ...f, [k]: e.target.value }));
   return (
     <div>
@@ -228,15 +244,16 @@ function Queue({ meta, mgmt }) {
       </div>
       <div className="tk-layout tk-layout-desk">
         <div className="tk-col tk-col-table"><div className="tk-card tk-table-wrap"><table className="tk-table">
-          <thead><tr><th>Ticket</th><th>Level / team</th><th>Assignee</th><th>Priority</th><th>Created</th></tr></thead>
+          <thead><tr><SortTh api={sortApi} k="ref">Ticket</SortTh><SortTh api={sortApi} k="level">Level / team</SortTh><SortTh api={sortApi} k="assignee">Assignee</SortTh><SortTh api={sortApi} k="priority">Priority</SortTh><SortTh api={sortApi} k="created">Created</SortTh></tr></thead>
           <tbody>
             {list.isLoading && <tr><td colSpan={5} className="tk-center"><Loader2 className="animate-spin" size={16} /></td></tr>}
             {!list.isLoading && !list.data?.length && <tr><td colSpan={5} className="tk-muted tk-pad">No tickets match.</td></tr>}
-            {list.data?.map((t) => (
+            {claimErr && <tr><td colSpan={5} className="tk-error tk-pad" role="alert">{claimErr}</td></tr>}
+            {sortApi.sorted.map((t) => (
               <tr key={`${t.kind}-${t.id}`} className={open && open.kind === t.kind && open.id === t.id ? "is-active" : ""} onClick={() => setOpen({ kind: t.kind, id: t.id })}>
-                <td><span className="tk-ref">{t.ref} · {KIND_LABEL[t.kind]}</span><strong className="tk-cell-subject">{t.subject}</strong>{t.escalationCount > 0 && <span className="tk-pill tk-overdue">Escalated ×{t.escalationCount}</span>}</td>
+                <td><span className="tk-ref">{t.ref} · {KIND_LABEL[t.kind]}</span>{isNew(t) && <span className="tk-pill">New</span>}<strong className="tk-cell-subject">{t.subject}</strong>{t.escalationCount > 0 && <span className="tk-pill tk-overdue">Escalated ×{t.escalationCount}</span>}</td>
                 <td>{levelName(meta, t.level)}<small className="tk-sub-line">{t.teamName ?? "no team"}</small></td>
-                <td>{t.assigneeName ?? <span className="tk-muted">Unassigned</span>}</td>
+                <td>{t.assigneeName ?? (!mgmt && !t.teamId ? <button type="button" className="tk-btn tk-btn-primary" disabled={claim.isPending} onClick={(e) => { e.stopPropagation(); claim.mutate(t); }}>Pick up</button> : <span className="tk-muted">Unassigned</span>)}</td>
                 <td><PriorityPill priority={t.priority} /></td><td>{fmtDate(t.createdAt, false)}</td></tr>))}
           </tbody></table></div></div>
         <div className="tk-col tk-col-wide">

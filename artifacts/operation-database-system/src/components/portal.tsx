@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, LifeBuoy, Send } from "lucide-react";
+import { CheckCircle2, Headphones, Loader2, LifeBuoy, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { AttachmentPicker, PRIORITY_LABEL, StatusPill, Thread, type Attachment } from "@/components/ticket-shared";
 
@@ -169,6 +169,36 @@ export function PortalTrack({ token }: { token: string }) {
           )}
         </>
       )}
+    </PortalShell>
+  );
+}
+
+/** Public Live support portal — no sign-in. Guest says who they are + the first message, then the live chat opens. */
+export function LiveSupportPortal() {
+  const embed = new URLSearchParams(window.location.search).get("embed") === "1";
+  const [form, setForm] = useState({ name: "", email: "", subject: "", message: "", website: "" });
+  const set = (k: string) => (e: any) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const start = useMutation({
+    mutationFn: () => apiFetch<any>("/public/live-support/start", { method: "POST", body: JSON.stringify(form) }),
+    onSuccess: (r) => { if (r?.token) window.location.assign(`${basePath}/support-chat/${r.token}`); },
+  });
+  return (
+    <PortalShell embed={embed}>
+      <h1 className="pt-title"><Headphones size={20} style={{ verticalAlign: "-3px", marginRight: 8 }} />Live support</h1>
+      <p className="pt-muted">Chat with our support team. Tell us who you are and what you need, and the chat opens straight away.</p>
+      <form className="pt-form" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
+        <div className="pt-grid2">
+          <label>Full name *<input required minLength={2} maxLength={120} value={form.name} onChange={set("name")} autoComplete="name" /></label>
+          <label>Email *<input required type="email" maxLength={160} value={form.email} onChange={set("email")} autoComplete="email" /></label>
+        </div>
+        <label>Subject<input maxLength={200} value={form.subject} onChange={set("subject")} placeholder="Optional short summary" /></label>
+        <label>Your message *<textarea required minLength={2} maxLength={4000} rows={4} value={form.message} onChange={set("message")} /></label>
+        <input className="pt-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={form.website} onChange={set("website")} />
+        {start.isError && <p className="pt-error" role="alert">{(start.error as Error).message}</p>}
+        <button type="submit" className="pt-btn pt-btn-primary" disabled={start.isPending || start.isSuccess}>
+          {start.isPending || start.isSuccess ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Start live chat
+        </button>
+      </form>
     </PortalShell>
   );
 }

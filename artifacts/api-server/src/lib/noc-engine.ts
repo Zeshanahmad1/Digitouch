@@ -22,7 +22,10 @@ import { db, operationRecordsTable } from "@workspace/db";
 import { publish } from "./realtime";
 import { logger } from "./logger";
 import { resolveAssignedNocLevel } from "./roles";
-import { newPortalTrackToken, portalTrackUrl } from "./portal-links";
+import { newPortalTrackToken, portalButtonHtml, portalButtonText, portalTrackUrl } from "./portal-links";
+import { publicOrigin } from "./support-chat";
+import { ackAction } from "./escalation";
+import { slaAction, slaMessage } from "./sla-watch";
 
 export type Kind = "ticket" | "complaint";
 export const ENTITY: Record<Kind, string> = { ticket: "ticket", complaint: "complaint-ticket" };
@@ -81,6 +84,7 @@ export const E = {
   settings: "noc-settings",
   event: "noc-event",
   seeded: "noc-seeded",
+  seededV2: "noc-seeded-v2",
 } as const;
 
 let seeding: Promise<void> | null = null;
@@ -131,9 +135,29 @@ export function ensureSeed(): Promise<void> {
   return seeding;
 }
 
+/** Adds "Assistant Manager" once to databases seeded before it existed (never re-creates it if an admin deletes it). */
+let assistantV2: Promise<void> | null = null;
+function ensureAssistantManager(): Promise<void> {
+  assistantV2 ??= addAssistantManagerOnce().catch((err) => { assistantV2 = null; throw err; });
+  return assistantV2;
+}
+async function addAssistantManagerOnce() {
+  if ((await rows(E.seededV2)).length) return;
+  await insertRow(E.seededV2, { at: new Date().toISOString() });
+  const existing = await rows(E.level);
+  if (existing.some((r) => clean(r.payload.key) === "assistant_manager")) return;
+  await insertRow(E.level, { key: "assistant_manager", name: "Assistant Manager", rank: 4.5, active: true });
+  await insertRow(E.designation, { name: "Assistant Manager", levelKey: "assistant_manager", teamIds: [], active: true });
+  for (const t of await rows(E.team)) {
+    const keys = Array.isArray(t.payload.levelKeys) ? t.payload.levelKeys.map(String) : [];
+    if (!keys.includes("assistant_manager")) await saveRow(E.team, t.id, { ...t.payload, levelKeys: [...keys, "assistant_manager"] });
+  }
+}
+
 export type Level = { id: number; key: string; name: string; rank: number; active: boolean };
 export async function getLevels(): Promise<Level[]> {
   await ensureSeed();
+  await ensureAssistantManager().catch((err) => logger.error({ err }, "assistant manager level failed"));
   return (await rows(E.level))
     .map((r) => ({ id: r.id, key: clean(r.payload.key), name: clean(r.payload.name), rank: Number(r.payload.rank) || 0, active: r.payload.active !== false }))
     .sort((a, b) => a.rank - b.rank);
@@ -278,13 +302,28 @@ function withAssignee(kind: Kind, p: Payload, member: Row | null): Payload {
   };
 }
 
+/** Opt-in (NOC Setup): a brand-new member (NOC Agent) is given the default NOC level on first desk access. */
+export async function autoLevelAgent(memberId: number, force = false): Promise<boolean> {
+  const s = await getSettings();
+  // On by default: every NOC Agent (role "member") starts on the first level (L1) unless an admin turned this off.
+  if (!force && s.autoLevelNewAgents === false) return false;
+  const key = clean(s.defaultLevelKey) || "l1";
+  const levels = await getLevels();
+  if (!levels.some((l) => l.key === key && l.active)) return false;
+  const m = (await rows("team-member")).find((r) => r.id === memberId);
+  if (!m || clean(m.payload.role) !== "member") return false;
+  if (resolveAssignedNocLevel(m.payload.nocLevel, m.payload.levelKey)) return false;
+  await saveRow("team-member", memberId, { ...m.payload, nocLevel: key });
+  return true;
+}
+
 /* ------------------------------ agents ------------------------------ */
 export type Agent = {
   id: number; name: string; email: string; role: string; levelKey: string | null; levelRank: number;
   designationId: number | null; designation: string; teamIds: number[]; skills: string[];
   availability: string; shiftStart: string; shiftEnd: string; managerId: number | null;
   portalAccess: boolean; notifyEmail: boolean; active: boolean; load: number;
-  status: string; onDuty: boolean | null;
+  status: string; onDuty: boolean | null; platformOwner: boolean;
 };
 
 export async function getAgents(): Promise<Agent[]> {
@@ -305,7 +344,7 @@ export async function getAgents(): Promise<Agent[]> {
     const levelKey = resolveAssignedNocLevel(p.nocLevel, p.levelKey);
     const designationId = p.designationId == null || p.designationId === "" ? null : Number(p.designationId);
     return {
-      id: m.id, name: clean(p.name) || clean(p.email), email: clean(p.email), role: clean(p.role) || "member",
+      id: m.id, name: clean(p.name) || clean(p.email), email: clean(p.email), role: clean(p.role) || "member", platformOwner: p.platformOwner === true,
       levelKey, levelRank: levelKey ? rank.get(levelKey) ?? 0 : 0,
       designationId,
       designation: (designationId != null ? desName.get(designationId) : "") || clean(p.designation),
@@ -377,10 +416,16 @@ async function notifyAssignee(agent: Agent, t: NocTicket, why: string) {
   if (!agent.email || !agent.notifyEmail) return;
   try {
     const { sendSupportAlertEmail } = await import("./support-inbox");
+    const origin = publicOrigin();
+    const base = (process.env.APP_BASE_PATH || "").replace(/\/$/, "");
+    const appUrl = origin ? `${origin}${base}/noc-operations` : null;
+    const portalUrl = origin ? `${origin}${base}/portal` : null;
+    const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
     await sendSupportAlertEmail({
       to: [agent.email], fromName: "Digi-Touch NOC",
       subject: `[${t.priority.toUpperCase()}] ${t.ref}: ${t.subject}`,
-      text: `${why}\n\nTicket ${t.ref} (${t.priority}) — ${t.subject}\nRequester: ${t.requesterName} ${t.requesterEmail}\n\nOpen the NOC Operations page to work on it.`,
+      text: `${why}\n\nTicket ${t.ref} (${t.priority}) — ${t.subject}\nRequester: ${t.requesterName} ${t.requesterEmail}\n\nOpen the NOC Operations page to work on it.${portalButtonText(appUrl, "Open in app")}${portalButtonText(portalUrl, "Customer Portal")}`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2024"><p>${esc(why)}</p><p><strong>${esc(t.ref)}</strong> (${esc(t.priority)}) — ${esc(t.subject)}<br>Requester: ${esc(t.requesterName)} ${esc(t.requesterEmail)}</p>${portalButtonHtml(appUrl, "Open in app")}${portalButtonHtml(portalUrl, "Open Customer Portal")}</div>`,
     });
   } catch (err) { logger.warn({ err }, "assignee e-mail failed"); }
 }
@@ -629,11 +674,63 @@ export async function runAutoEscalation(): Promise<number> {
   return count;
 }
 
+/**
+ * Periodic job: nudges people who have not acknowledged an escalation (up to 3 times, spaced by ticket
+ * priority) and, if all are ignored, tells the sender once so they can choose someone else. Safe to repeat.
+ */
+export async function runEscalationAckReminders(): Promise<number> {
+  let sent = 0;
+  const now = Date.now();
+  for (const row of await rows("noc-escalation")) {
+    const p = row.payload;
+    // Old, long-forgotten escalations are not revived into a burst of reminders.
+    if (now - new Date(row.createdAt).getTime() > 3 * 24 * 3_600_000) continue;
+    const action = ackAction({ status: p.status, priority: p.priority, createdAt: row.createdAt, reminders: p.reminders, lastRemindedAt: p.lastRemindedAt, senderTold: p.senderTold }, now);
+    if (action === "none") continue;
+    const ref = clean(p.ticketRef);
+    const iso = new Date(now).toISOString();
+    if (action === "remind") {
+      const n = (Number(p.reminders) || 0) + 1;
+      if (Number(p.toId)) await notifyMember(Number(p.toId), `Reminder ${n}/3: escalation ${ref} is waiting`, `${clean(p.fromName)} escalated ${ref} to you and it is not acknowledged yet. Open Escalations and press Acknowledge.`, "/escalations");
+      await saveRow("noc-escalation", row.id, { ...p, reminders: n, lastRemindedAt: iso });
+      sent += 1;
+    } else {
+      if (Number(p.fromId)) await notifyMember(Number(p.fromId), `No answer on escalation ${ref}`, `${clean(p.toName)} has not acknowledged ${ref} after 3 reminders. Consider escalating to someone else.`, "/escalations");
+      await saveRow("noc-escalation", row.id, { ...p, senderTold: true, senderToldAt: iso });
+      sent += 1;
+    }
+  }
+  return sent;
+}
+
+/** Periodic job: warns the assignee once when a ticket is close to its due time, and once more when it is missed. */
+export async function runSlaWatch(): Promise<number> {
+  let sent = 0;
+  const now = Date.now();
+  for (const kind of ["ticket", "complaint"] as Kind[]) {
+    for (const row of await rows(ENTITY[kind])) {
+      const t = adapt(kind, row);
+      const action = slaAction({ open: t.open, dueAt: t.dueAt, createdAt: t.createdAt, assigneeId: t.assigneeId, warnedAt: row.payload.slaWarnedAt, breachedAt: row.payload.slaBreachedAt }, now);
+      if (action === "none" || !t.assigneeId || !t.dueAt) continue;
+      const msg = slaMessage(action, t.ref, t.subject, t.dueAt, now);
+      await notifyMember(t.assigneeId, msg.title, msg.body, kind === "ticket" ? "/tickets" : "/complaints");
+      const iso = new Date(now).toISOString();
+      await saveRow(ENTITY[kind], row.id, { ...row.payload, ...(action === "warn" ? { slaWarnedAt: iso } : { slaWarnedAt: row.payload.slaWarnedAt ?? iso, slaBreachedAt: iso }) });
+      sent += 1;
+    }
+  }
+  return sent;
+}
+
 let timer: NodeJS.Timeout | null = null;
 export function isAutoEscalationRunning() { return timer !== null; }
 export function startAutoEscalation() {
   if (timer) return;
-  timer = setInterval(() => { runAutoEscalation().catch((err) => logger.error({ err }, "auto-escalation failed")); }, 60_000);
+  timer = setInterval(() => {
+    runAutoEscalation().catch((err) => logger.error({ err }, "auto-escalation failed"));
+    runEscalationAckReminders().catch((err) => logger.error({ err }, "escalation reminders failed"));
+    runSlaWatch().catch((err) => logger.error({ err }, "SLA watch failed"));
+  }, 60_000);
   timer.unref?.();
 }
 
@@ -701,7 +798,7 @@ export async function afterTicketCreated(kind: Kind, id: number, via = "email") 
 export async function buildDashboard(scope: { all: boolean; memberId: number; teamIds: number[] }) {
   const [levels, agents, teams, tickets, complaints] = await Promise.all([getLevels(), getAgents(), rows(E.team), rows(ENTITY.ticket), rows(ENTITY.complaint)]);
   const all = [...tickets.map((r) => adapt("ticket", r)), ...complaints.map((r) => adapt("complaint", r))]
-    .filter((t) => scope.all || t.assigneeId === scope.memberId || (t.teamId != null && scope.teamIds.includes(t.teamId)));
+    .filter((t) => scope.all || t.assigneeId === scope.memberId || (t.teamId != null && scope.teamIds.includes(t.teamId)) || (!t.assigneeId && t.teamId == null));
   const open = all.filter((t) => t.open);
   const now = Date.now();
   const sla = (t: NocTicket) => (t.dueAt ? Date.parse(t.dueAt) - now : null);

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { downloadStyledWorkbook } from "@/lib/styled-export";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -25,12 +26,6 @@ function tone(value: string) {
   return "border-border bg-muted/50 text-muted-foreground";
 }
 
-function fmtMinutes(v: number | null) {
-  if (v == null || !Number.isFinite(v)) return "—";
-  if (v < 60) return `${Math.round(v)}m`;
-  if (v < 1440) return `${Math.round((v / 60) * 10) / 10}h`;
-  return `${Math.round((v / 1440) * 10) / 10}d`;
-}
 
 export default function OperationsManager() {
   const me = useCurrentMember();
@@ -69,38 +64,18 @@ export default function OperationsManager() {
   }, [period]);
 
   const exportExcel = () => {
-    const xlsx = window.XLSX;
-    if (!xlsx || !report) return;
-    const book = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(
-      book,
-      xlsx.utils.json_to_sheet([report.summary]),
-      "Executive Summary",
-    );
-    xlsx.utils.book_append_sheet(
-      book,
-      xlsx.utils.json_to_sheet(report.workload ?? []),
-      "Workload",
-    );
-    xlsx.utils.book_append_sheet(
-      book,
-      xlsx.utils.json_to_sheet(report.tickets ?? []),
-      "Tickets SLA",
-    );
-    xlsx.utils.book_append_sheet(
-      book,
-      xlsx.utils.json_to_sheet(report.incidents ?? []),
-      "Incidents",
-    );
-    xlsx.utils.book_append_sheet(
-      book,
-      xlsx.utils.json_to_sheet(report.alerts ?? []),
-      "Escalations",
-    );
-    xlsx.writeFile(
-      book,
-      `Digi-Touch-Operations-${period}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    if (!report) return;
+    const sheet = (name: string, title: string, list: any[]) => {
+      const header = [...new Set((list ?? []).flatMap((r) => Object.keys(r ?? {})))];
+      return { name, title, header, rows: (list ?? []).map((r) => header.map((h) => r?.[h])) };
+    };
+    downloadStyledWorkbook(`Digi-Touch-Operations-${period}-${new Date().toISOString().slice(0, 10)}`, [
+      { name: "Executive Summary", title: `Operations health (${period})`, header: ["Measure", "Value"], rows: Object.entries(report.summary ?? {}).map(([k, v]) => [k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase()), v]) },
+      sheet("Workload", "Team workload", report.workload),
+      sheet("Tickets SLA", "Tickets and SLA", report.tickets),
+      sheet("Incidents", "Incidents", report.incidents),
+      sheet("Escalations", "Escalations", report.alerts),
+    ]);
   };
 
   const emailReport = async () => {

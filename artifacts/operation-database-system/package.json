@@ -8,7 +8,8 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/audio-health.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

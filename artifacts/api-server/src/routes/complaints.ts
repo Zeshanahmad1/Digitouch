@@ -22,7 +22,7 @@ import { publicOrigin } from "../lib/support-chat";
 import { sendSupportAlertEmail } from "../lib/support-inbox";
 import { logger } from "../lib/logger";
 import { roleRank } from "../lib/roles";
-import { afterTicketCreated, getAgents, logEvent as nocLog, notifyCurrentAssignee, routeTicket, touchAgentActivity } from "../lib/noc-engine";
+import { afterTicketCreated, getAgents, getSettings, logEvent as nocLog, notifyCurrentAssignee, routeTicket, touchAgentActivity } from "../lib/noc-engine";
 import { create, one, records, remove, update, withDates, type Payload, type Stored } from "./operation";
 
 const TICKET = "complaint-ticket";
@@ -109,7 +109,8 @@ async function staffAccess(req: Request, t: Stored): Promise<"full" | "work" | n
   const me = memberOf(req) && (await getAgents()).find((a) => a.id === memberOf(req)!.id);
   if (!me?.levelKey) return null;
   const teamId = t.payload.nocTeamId == null ? null : Number(t.payload.nocTeamId);
-  return Number(t.payload.assigneeId) === me.id || (teamId != null && me.teamIds.includes(teamId)) ? "work" : null;
+  const pool = !t.payload.assigneeId && teamId == null; // unrouted + unassigned: any NOC agent may pick it up
+  return Number(t.payload.assigneeId) === me.id || (teamId != null && me.teamIds.includes(teamId)) || pool ? "work" : null;
 }
 
 function notFound(res: any) {
@@ -390,6 +391,11 @@ publicPortalRouter.post("/public/portal/tickets", async (req, res) => {
   });
   const ref = clean(ticket.payload.ref);
   void afterTicketCreated("complaint", ticket.id, "portal");
+  // Every signed-in user gets the sound + banner (see components/complaint-alerts.tsx).
+  // Banner goes to everyone; sound only to the roles chosen in NOC Setup (empty = every role).
+  let soundRoles: string[] = [];
+  try { const st = await getSettings(); if (Array.isArray(st.complaintSoundRoles)) soundRoles = st.complaintSoundRoles.map(String); } catch { /* keep "everyone" */ }
+  publish({ type: "complaint-alert", ref, subject: subject.slice(0, 140), requesterType: type, requesterName: name.slice(0, 80), priority, soundRoles });
   const link = trackUrl(token, req);
   // Fire-and-forget e-mails so a slow SMTP server never delays the customer.
   void mail(

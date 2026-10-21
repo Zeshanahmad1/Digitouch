@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useHidden } from "@/components/page-tools";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -159,17 +160,23 @@ function Card(props: {
   children: React.ReactNode;
   className?: string;
 }) {
+  const { open: panelOpen, flip: flipPanel } = useHidden(`card:${props.title}`);
   return (
     <section
       className={`premium-panel overflow-hidden ${props.className ?? ""}`}
     >
-      <div className="border-b border-border px-4 py-3">
-        <h3 className="text-sm font-extrabold">{props.title}</h3>
-        {props.detail && (
-          <p className="text-[11px] text-muted-foreground">{props.detail}</p>
-        )}
+      <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
+        <div>
+          <h3 className="text-sm font-extrabold">{props.title}</h3>
+          {props.detail && (
+            <p className="text-[11px] text-muted-foreground">{props.detail}</p>
+          )}
+        </div>
+        <button type="button" className="shrink-0 rounded-lg border border-border px-2 py-1 text-[10px] font-extrabold hover:bg-muted" onClick={flipPanel} aria-expanded={panelOpen}>
+          {panelOpen ? "Hide" : "Show"}
+        </button>
       </div>
-      {props.children}
+      {panelOpen && props.children}
     </section>
   );
 }

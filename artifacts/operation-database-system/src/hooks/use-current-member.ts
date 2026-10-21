@@ -1,7 +1,7 @@
 import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
 
-export type MemberRole = "member" | "admin" | "super_admin" | "superadmin" | "read_only_member";
+export type MemberRole = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
 
 export type CurrentMember = {
   id: number;
@@ -11,8 +11,11 @@ export type CurrentMember = {
   isAdmin: boolean;
   status?: string;
   nocLevel?: string | null;
+  designation?: string;
   initials: string;
   roleLabel: string;
+  /** Platform Owner / Root Owner: the top layer, set only by the server (PLATFORM_OWNER_EMAIL). */
+  platformOwner?: boolean;
 };
 
 function initialsFor(name: string, email: string) {
@@ -26,6 +29,7 @@ function initialsFor(name: string, email: string) {
 export function roleLabel(role: MemberRole): string {
   if (role === "superadmin") return "Cloud Administrator";
   if (role === "super_admin") return "Super Admin";
+  if (role === "ceo") return "CEO";
   if (role === "admin") return "Admin";
   if (role === "read_only_member") return "Read-only Member";
   return "NOC Agent";
@@ -65,7 +69,7 @@ export function useCurrentMemberState() {
   });
   const fallback = fallbackMember(user);
   const record = current.data as
-    | { id: number; name?: string; email?: string; role?: MemberRole; status?: string; nocLevel?: string | null; levelKey?: string | null }
+    | { id: number; name?: string; email?: string; role?: MemberRole; platformOwner?: boolean; status?: string; nocLevel?: string | null; levelKey?: string | null; designation?: string | null }
     | undefined;
   if (!record) {
     // Never assign a client-side default role while the authoritative API
@@ -92,8 +96,10 @@ export function useCurrentMemberState() {
       isAdmin: role === "admin" || role === "super_admin" || role === "superadmin",
       status: record.status ?? "active",
       nocLevel: assignedNocLevel,
+      designation: String(record.designation ?? "").trim(),
       initials: initialsFor(name, email),
-      roleLabel: roleLabel(role),
+      roleLabel: record.platformOwner === true && role === "superadmin" ? "Platform Owner" : roleLabel(role),
+      platformOwner: record.platformOwner === true && role === "superadmin",
     },
     isLoading: false,
     isError: current.isError,

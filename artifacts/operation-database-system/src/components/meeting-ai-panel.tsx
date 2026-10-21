@@ -7,8 +7,9 @@
 //  - The server merges all speakers, translates to English, spots questions and
 //    keeps a 3-part summary; this panel polls /state and renders it live.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Download, Loader2, Mic, MicOff, Send, Sparkles, Square, TriangleAlert } from "lucide-react";
-import { apiFetch } from "@/lib/api-fetch";
+import { Bot, Download, FileSpreadsheet, FileText, ListChecks, Loader2, Mic, MicOff, RefreshCw, Send, Sparkles, Square, TriangleAlert } from "lucide-react";
+import { apiFetch, apiUrl } from "@/lib/api-fetch";
+import { parseActionItems } from "@/lib/action-items";
 
 type Segment = { seq: number; at: string; speaker: string; lang: string; text: string; english: string; translated: boolean };
 type Answer = { id: number; seq: number; kind: "question" | "confusion"; asker: string; question: string; answer: string; grounded: boolean; source: "transcript" | "llm"; at: string };
@@ -23,6 +24,9 @@ type AiState = {
   answers: Answer[];
   summary: Summary;
   summaryPolished: boolean;
+  report: string | null;
+  reportAt: string | null;
+  reporting: boolean;
 };
 
 const LANGUAGES: Array<[string, string]> = [
@@ -71,6 +75,70 @@ function Md({ text }: { text: string }) {
   );
 }
 
+
+/** POSTs and reads a server-sent-event stream ({t:"delta"|"replace"|"done"|"error"}), so text appears as it is written. */
+async function streamPost(path: string, body: unknown, onEvent: (e: { t: string; text?: string; message?: string; offline?: boolean }) => void) {
+  const res = await fetch(apiUrl(path), { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body ?? {}) });
+  if (!res.ok || !res.body) {
+    let message = "Request failed.";
+    try { message = (await res.json()).error || message; } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let at: number;
+    while ((at = buffer.indexOf("\n\n")) >= 0) {
+      const line = buffer.slice(0, at).split("\n").find((l) => l.startsWith("data:"));
+      buffer = buffer.slice(at + 2);
+      if (!line) continue;
+      try { onEvent(JSON.parse(line.slice(5))); } catch { /* ignore a partial line */ }
+    }
+  }
+}
+
+const inlineMd = (s: string) =>
+  s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : <span key={i}>{part}</span>));
+
+/** Renders the report markdown (also while it is still being written): title, sections, bullets, tables. */
+function ReportView({ markdown, compact = false }: { markdown: string; compact?: boolean }) {
+  const lines = markdown.split("\n");
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (line.trim().startsWith("|")) {
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      if (rows.length) out.push(
+        <div key={`t${i}`} className="ar-tablewrap"><table className="ar-table"><thead><tr>{rows[0].map((c, k) => <th key={k}>{c}</th>)}</tr></thead>
+          <tbody>{rows.slice(1).map((row, k) => <tr key={k}>{row.map((c, j) => <td key={j}>{inlineMd(c)}</td>)}</tr>)}</tbody></table></div>);
+      continue;
+    }
+    const h1 = /^#\s+(.*)/.exec(line), h2 = /^##\s+(.*)/.exec(line), h3 = /^###\s+(.*)/.exec(line);
+    if (h3) out.push(<h4 key={i} className="ar-h3">{h3[1]}</h4>);
+    else if (h2 && !line.startsWith("###")) out.push(<h3 key={i} className="ar-h2">{h2[1]}</h3>);
+    else if (h1 && !line.startsWith("##")) out.push(compact ? <p key={i}><strong>{h1[1]}</strong></p> : <h2 key={i} className="ar-h1">{h1[1]}</h2>);
+    else if (/^\s*(?:[-*•]|\d+[.)])\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*(?:[-*•]|\d+[.)])\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")); i++; }
+      out.push(<ul key={`u${i}`} className="ar-list">{items.map((t, k) => <li key={k}>{inlineMd(t)}</li>)}</ul>);
+      continue;
+    } else out.push(<p key={i} className="ar-p">{inlineMd(line)}</p>);
+    i++;
+  }
+  return <div className={`ar ${compact ? "is-compact" : ""}`}>{out}</div>;
+}
+
 type RecognitionLike = {
   lang: string;
   continuous: boolean;
@@ -82,12 +150,19 @@ type RecognitionLike = {
   onend: (() => void) | null;
 };
 
-export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" }) {
+export function MeetingAiPanel({ meetingId, title }: { meetingId: number | "general"; title?: string }) {
   const base = `/meetings/${meetingId}/ai`;
   const [state, setState] = useState<AiState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<"live" | "summary" | "actions" | "full">("live");
+  const [tab, setTab] = useState<"report" | "live" | "summary" | "actions" | "full">("report");
+  const [liveReport, setLiveReport] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [reportMsg, setReportMsg] = useState("");
+  // Action items already turned into tasks (by normalised text), so a second click never duplicates them.
+  const [madeTasks, setMadeTasks] = useState<Set<string>>(() => new Set());
+  const [taskMsg, setTaskMsg] = useState("");
+  const [makingTasks, setMakingTasks] = useState(false);
   const [lang, setLang] = useState(() => {
     try {
       return localStorage.getItem(LANG_KEY) || "en-US";
@@ -98,6 +173,29 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
   const [micOn, setMicOn] = useState(true);
   const [micError, setMicError] = useState("");
   const [interim, setInterim] = useState("");
+  const pendingActions = useMemo(
+    () => parseActionItems(state?.summary.bullets ?? "").filter((a) => !madeTasks.has(a.key)),
+    [state?.summary.bullets, madeTasks],
+  );
+  const createTasks = async () => {
+    setMakingTasks(true);
+    setTaskMsg("");
+    let ok = 0;
+    const done = new Set(madeTasks);
+    for (const a of pendingActions) {
+      try {
+        await apiFetch("/tasks", {
+          method: "POST",
+          body: JSON.stringify({ title: a.title, notes: a.notes, priority: "medium", tags: ["meeting"], meetingId: typeof meetingId === "number" ? meetingId : null }),
+        });
+        done.add(a.key);
+        ok += 1;
+      } catch { /* keep going; the rest are retried on the next click */ }
+    }
+    setMadeTasks(done);
+    setMakingTasks(false);
+    setTaskMsg(ok === pendingActions.length ? `${ok} task${ok === 1 ? "" : "s"} created. Find them under Tasks.` : `${ok} of ${pendingActions.length} created. Press the button again to retry the rest.`);
+  };
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState<Array<{ q: string; a: string; grounded: boolean; source: string }>>([]);
@@ -156,7 +254,7 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
   const control = async (action: "start" | "stop") => {
     setBusy(true);
     try {
-      merge(await apiFetch<AiState>(`${base}/${action}?since=${sinceRef.current}`, { method: "POST" }));
+      merge(await apiFetch<AiState>(`${base}/${action}?since=${sinceRef.current}`, { method: "POST", body: JSON.stringify({ title }) }));
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not change the AI assistant");
@@ -222,16 +320,42 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
     };
   }, [active, micOn, lang, SpeechCtor, base]);
 
-  /* ---- typed question ---- */
+  /* ---- structured report (streamed) ---- */
+  const generate = async () => {
+    if (writing) return;
+    setWriting(true); setReportMsg(""); setLiveReport(""); setTab("report");
+    try {
+      await streamPost(`${base}/report`, {}, (e) => {
+        if (e.t === "delta") setLiveReport((cur) => cur + (e.text ?? ""));
+        else if (e.t === "replace") setLiveReport(e.text ?? "");
+        else if (e.t === "error") setReportMsg(e.message ?? "The report could not be written.");
+        else if (e.t === "done" && e.offline) setReportMsg("Written without AI (no AI key is set on the server), so it is a basic summary.");
+      });
+      merge(await apiFetch<AiState>(`${base}/state?since=${sinceRef.current}`));
+    } catch (err) {
+      setReportMsg(err instanceof Error ? err.message : "The report could not be written.");
+    } finally {
+      setWriting(false); setLiveReport("");
+    }
+  };
+  const reportText = writing ? liveReport : state?.report ?? "";
+
+  /* ---- typed question (streamed) ---- */
   const ask = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = question.trim();
     if (!q || asking) return;
     setAsking(true);
+    setQuestion("");
+    setTab("live");
+    setTyped((cur) => [...cur, { q, a: "", grounded: true, source: "llm" }]);
+    const put = (fn: (a: string) => string) => setTyped((cur) => cur.map((t, k) => (k === cur.length - 1 && t.q === q ? { ...t, a: fn(t.a) } : t)));
     try {
-      const r = await apiFetch<{ answer: string; grounded: boolean; source: string }>(`${base}/ask`, { method: "POST", body: JSON.stringify({ question: q }) });
-      setTyped((cur) => [...cur, { q, a: r.answer, grounded: r.grounded, source: r.source }]);
-      setQuestion("");
+      await streamPost(`${base}/ask-stream`, { question: q }, (ev) => {
+        if (ev.t === "delta") put((a) => a + (ev.text ?? ""));
+        else if (ev.t === "replace") put(() => ev.text ?? "");
+        else if (ev.t === "error") setError(ev.message ?? "Could not answer that");
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not answer that");
     } finally {
@@ -285,6 +409,9 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
         </label>
       </div>
 
+      {state && !state.llm && (
+        <p className="ai-warn" role="status"><TriangleAlert size={13} /> The AI is not switched on for this server, so reports are basic. The administrator can add <code>ANTHROPIC_API_KEY</code> in Replit Secrets for full AI summaries.</p>
+      )}
       {!SpeechCtor && (
         <p className="ai-warn" role="alert"><TriangleAlert size={13} /> This browser cannot capture speech. Use Chrome or Edge to speak into the transcript; you can still read it and ask questions.</p>
       )}
@@ -292,12 +419,33 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
       {error && <p className="ai-warn" role="alert"><TriangleAlert size={13} /> {error}</p>}
 
       <div className="ai-tabs" role="tablist" aria-label="AI copilot sections">
-        {([ ["live", "Live"], ["summary", "Key points"], ["actions", "Action items"], ["full", "Full details"] ] as const).map(([k, l]) => (
+        {([ ["report", "Report"], ["live", "Live"], ["summary", "Key points"], ["actions", "Action items"], ["full", "Full details"] ] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
 
       <div className="ai-body">
+        {tab === "report" && (
+          <>
+            <div className="ar-bar">
+              <button type="button" className="ai-btn is-primary" onClick={() => void generate()} disabled={writing || !segments.length}>
+                {writing ? <Loader2 size={14} className="animate-spin" /> : state?.report ? <RefreshCw size={14} /> : <Sparkles size={14} />}
+                {writing ? "Writing…" : state?.report ? "Update report" : "Write the report"}
+              </button>
+              {state?.report && !writing && (
+                <span className="ar-exports" aria-label="Download the report">
+                  <a className="ai-btn" href={apiUrl(`${base}/export?format=pdf`)} download><FileText size={14} /> PDF</a>
+                  <a className="ai-btn" href={apiUrl(`${base}/export?format=docx`)} download><FileText size={14} /> Word</a>
+                  <a className="ai-btn" href={apiUrl(`${base}/export?format=xlsx`)} download><FileSpreadsheet size={14} /> Excel</a>
+                  <a className="ai-btn" href={apiUrl(`${base}/export?format=md`)} download><Download size={14} /> Notes</a>
+                </span>
+              )}
+            </div>
+            {reportMsg && <p className="ai-warn" role="status"><TriangleAlert size={13} /> {reportMsg}</p>}
+            {state?.reporting && !writing && <p className="ai-empty" role="status"><Loader2 size={13} className="animate-spin" style={{ display: "inline" }} /> The report is being written…</p>}
+            {reportText ? <ReportView markdown={reportText} /> : !state?.reporting && <p className="ai-empty">{segments.length ? "Press “Write the report” for a full summary with key points, notes, decisions and action items. You can download it as PDF, Word or Excel." : active ? "Waiting for someone to speak…" : "Start the AI assistant. Once people have spoken, the report can be written here."}</p>}
+          </>
+        )}
         {tab === "live" && (
           <>
             {!segments.length && !interim && <p className="ai-empty">{active ? "Waiting for someone to speak…" : "The live transcript appears here once the assistant is started."}</p>}
@@ -324,14 +472,24 @@ export function MeetingAiPanel({ meetingId }: { meetingId: number | "general" })
               <div key={i} className="ai-line">
                 <p><strong>You asked</strong></p>
                 <p>{t.q}</p>
-                <div className="ai-answer"><small>Answer · {t.source === "llm" ? "AI" : t.grounded ? "from the discussion" : "no earlier context"}</small><p>{t.a}</p></div>
+                <div className="ai-answer"><small>Answer{t.a ? "" : " · thinking…"}</small>{t.a && <ReportView markdown={t.a} compact />}</div>
               </div>
             ))}
             <div ref={endRef} />
           </>
         )}
         {tab === "summary" && <Md text={state?.summary.keyPoints ?? ""} />}
-        {tab === "actions" && <Md text={state?.summary.bullets ?? ""} />}
+        {tab === "actions" && (
+          <>
+            <Md text={state?.summary.bullets ?? ""} />
+            {pendingActions.length > 0 && (
+              <button type="button" className="ai-btn" disabled={makingTasks} onClick={() => void createTasks()}>
+                {makingTasks ? <Loader2 size={13} className="animate-spin" /> : <ListChecks size={13} />} Create {pendingActions.length} task{pendingActions.length === 1 ? "" : "s"} from these
+              </button>
+            )}
+            {taskMsg && <p className="ai-empty" role="status">{taskMsg}</p>}
+          </>
+        )}
         {tab === "full" && <Md text={state?.summary.fullDetails ?? ""} />}
       </div>
 

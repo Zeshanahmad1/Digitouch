@@ -39,3 +39,16 @@ test("an env override replaces the default owner entirely", () => {
   assert.equal(bootstrapRoleFor("boss@example.com", "boss@example.com"), "superadmin");
   assert.equal(bootstrapRoleFor("zeshantechnologylab@gmail.com", "boss@example.com"), "member");
 });
+
+test("CEO is an approver with no admin powers", async () => {
+  const { ROLES, ROLE_LABEL, roleRank, isStaffRole, canApproveAppRequest } = await import("./roles.ts");
+  assert.ok(ROLES.includes("ceo"));
+  assert.equal(ROLE_LABEL.ceo, "CEO");
+  assert.equal(roleRank("ceo"), 0);
+  assert.equal(isStaffRole("ceo"), false);
+  assert.equal(canApproveAppRequest("ceo"), true);
+  assert.equal(canApproveAppRequest("super_admin"), true);
+  assert.equal(canApproveAppRequest("admin"), false);
+  assert.equal(canApproveAppRequest("superadmin"), false);
+  assert.equal(canApproveAppRequest("member"), false);
+});

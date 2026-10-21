@@ -4,20 +4,17 @@
  * module's own list route, so search can never show a record the person could not open.
  */
 import { Router, type IRouter, type Request } from "express";
+import { roleRank } from "../lib/roles";
 import { matchText, snippet } from "../lib/search-match";
 import { canViewConversation, meetingVisibleToMember, noticeVisibleToMember, records, type Stored } from "./operation";
 
 const router: IRouter = Router();
 const PER_GROUP = 5;
 
-type Item = { id: number; title: string; subtitle: string; href: string };
-type Group = { kind: string; label: string; items: Item[] };
+export type Item = { id: number; title: string; subtitle: string; href: string };
+export type Group = { kind: string; label: string; items: Item[] };
 
-router.get("/v1/search", async (req: Request, res): Promise<void> => {
-  const me = (req as Request & { member?: Stored }).member;
-  if (!me) { res.status(401).json({ error: "Unauthorized" }); return; }
-  const q = String(req.query.q ?? "").trim().slice(0, 80);
-  if (q.length < 2) { res.json({ q, groups: [] }); return; }
+export async function searchAll(q: string, me: Stored): Promise<Group[]> {
   const role = String(me.payload.role ?? "");
   const groups: Group[] = [];
   const add = (kind: string, label: string, items: Item[]) => { if (items.length) groups.push({ kind, label, items: items.slice(0, PER_GROUP) }); };
@@ -60,7 +57,24 @@ router.get("/v1/search", async (req: Request, res): Promise<void> => {
       .map((c) => ({ id: c.id, title: String(c.payload.name ?? "Customer"), subtitle: String(c.payload.email ?? c.payload.company ?? ""), href: "/customers" })));
   }
 
-  res.json({ q, groups });
+  // Tasks you own or created (management sees all), complaints and escalations the same way.
+  const mgmt = roleRank(role) >= 1;
+  const tasks = (await records("task")).filter((t) => (mgmt || Number(t.payload.ownerId) === me.id || Number(t.payload.createdById) === me.id) && matchText(q, t.payload.title, t.payload.notes, t.payload.ticketRef, t.payload.ownerName));
+  add("task", "Tasks", tasks.map((t) => ({ id: t.id, title: String(t.payload.title ?? "Task"), subtitle: `${String(t.payload.status ?? "todo")} · ${String(t.payload.ownerName ?? "")}`, href: "/tasks" })));
+  const complaints = (await records("complaint-ticket")).filter((c) => (mgmt || Number(c.payload.assigneeId) === me.id) && matchText(q, c.payload.subject, c.payload.ref, c.payload.requesterName, c.payload.company, c.payload.description));
+  add("complaint", "Complaints", complaints.map((c) => ({ id: c.id, title: String(c.payload.subject ?? "Complaint"), subtitle: `${String(c.payload.ref ?? "")} · ${String(c.payload.status ?? "new")}`, href: "/complaints" })));
+  const escs = (await records("noc-escalation")).filter((e) => (mgmt || Number(e.payload.fromId) === me.id || Number(e.payload.toId) === me.id) && matchText(q, e.payload.ticketRef, e.payload.subject, e.payload.reason, e.payload.fromName, e.payload.toName));
+  add("escalation", "Escalations", escs.map((e) => ({ id: e.id, title: `${String(e.payload.ticketRef ?? "")} ${String(e.payload.subject ?? "")}`.trim(), subtitle: `${String(e.payload.fromName ?? "")} → ${String(e.payload.toName ?? "")} · ${String(e.payload.status ?? "")}`, href: "/escalations" })));
+
+  return groups;
+}
+
+router.get("/v1/search", async (req: Request, res): Promise<void> => {
+  const me = (req as Request & { member?: Stored }).member;
+  if (!me) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const q = String(req.query.q ?? "").trim().slice(0, 80);
+  if (q.length < 2) { res.json({ q, groups: [] }); return; }
+  res.json({ q, groups: await searchAll(q, me) });
 });
 
 export default router;

@@ -1,4 +1,5 @@
 // @ts-nocheck -- loosely typed API payloads
+import { downloadStyledRows } from "@/lib/styled-export";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
@@ -183,7 +184,7 @@ export function SecurityAccess() {
           <input aria-label="Search the log" className={`${inputCls} min-w-40 flex-1`} placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
           <button type="button" className={toolbarButtonClass} onClick={() => void d.log.refetch()}><RefreshCw size={12} /> Refresh</button>
           <button type="button" className={toolbarButtonClass} disabled={cat === "all" && !q && days === 7} onClick={() => { setCat("all"); setQ(""); setDays(7); }}>Clear filters</button>
-          <button type="button" className={toolbarButtonClass} disabled={!shown.length} onClick={() => download(`audit-${new Date().toISOString().slice(0, 10)}.csv`, toCsv([["Time", "Category", "Action", "Detail"], ...shown.map((e: any) => [e.createdAt, e.category, e.action, e.detail])]), "text/csv;charset=utf-8")}>Export CSV</button>
+          <button type="button" className={toolbarButtonClass} disabled={!shown.length} onClick={() => downloadStyledRows(`audit-${new Date().toISOString().slice(0, 10)}`, [["Time", "Category", "Action", "Detail"], ...shown.map((e: any) => [e.createdAt, e.category, e.action, e.detail])], "Audit log")}>Download Excel</button>
         </div>
         <p className="px-4 py-2 text-[11px] text-muted-foreground">{shown.length} of {entries.length} entries</p>
         <ul className="max-h-96 divide-y divide-border overflow-auto">
@@ -241,14 +242,14 @@ export function Broadcast() {
   const [ok, setOk] = useState(false);
   const [sure, setSure] = useState(false);
   const send = useMutation({
-    mutationFn: () => apiFetch("/notices", { method: "POST", body: JSON.stringify({ title: title.trim(), body: body.trim(), priority, targetRole: "all" }) }),
+    mutationFn: () => apiFetch("/notices", { method: "POST", body: JSON.stringify({ title: title.trim(), body: body.trim(), priority, targetRole: "all", broadcast: true }) }),
     onSuccess: () => { setOk(true); setTitle(""); setBody(""); setSure(false); },
   });
   const valid = title.trim().length >= 3 && body.trim().length >= 3;
   return (
     <section className={`${card} p-5`} aria-label="Broadcast">
       <h3 className="mb-1 text-sm font-extrabold">Broadcast to everyone</h3>
-      <p className="mb-4 text-xs text-muted-foreground">Publishes a notice that every team member sees on the Notice board and in their alerts. It stays in the notice history.</p>
+      <p className="mb-4 text-xs text-muted-foreground">Publishes a notice that every team member sees on the Notice board and in their alerts. Only you (the Cloud Administrator) can delete it later; others cannot. It stays in the notice history.</p>
       <div className="mb-3 flex flex-wrap gap-2">{TEMPLATES.map(([label, t, b, p]) => (<button key={label} type="button" className={toolbarButtonClass} onClick={() => { setTitle(t); setBody(b); setPriority(p); setOk(false); setSure(false); }}>{label}</button>))}</div>
       <div className="grid gap-3 sm:max-w-xl">
         <input aria-label="Title" className={`${inputCls} w-full`} placeholder="Title" maxLength={120} value={title} onChange={(e) => { setTitle(e.target.value); setOk(false); }} />

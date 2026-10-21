@@ -13,14 +13,15 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   AVAILABILITY, E, ENTITY, adapt, apply, buildDashboard, notifyMember, deleteRow, deescalateTicket, escalateTicket, getAgents, getLevels,
-  getRow, getSettings, insertRow, loadTicket, logEvent, overrideTicket, routeTicket, rows, runAutoEscalation, saveRow,
+  autoLevelAgent, getRow, getSettings, insertRow, loadTicket, logEvent, overrideTicket, routeTicket, rows, runAutoEscalation, saveRow,
   sendAutoReply, touchAgentActivity, ensureSeed, expandShift, type Kind, type Payload, type Row,
 } from "../lib/noc-engine";
 import { one as opOne, type Stored } from "./operation";
 import { roleRank } from "../lib/roles";
-import { OVERALL_LABEL, buildAlert, eligibleTargets, ladderLabel, summarizeDelivery, validateEscalationInput, type Channel, type EmailChannel } from "../lib/escalation";
+import { OVERALL_LABEL, buildAlert, eligibleTargets, emptyTargetsReason, ladderAbove, pickNext, mayDeleteEscalation, ladderLabel, summarizeDelivery, validateEscalationInput, type Channel, type EmailChannel } from "../lib/escalation";
 
 const router: IRouter = Router();
+const ASSISTANT_MANAGER_KEY = "assistant_manager";
 const clean = (v: unknown) => String(v ?? "").trim();
 const asId = (v: unknown) => { const n = Number(Array.isArray(v) ? v[0] : v); return Number.isInteger(n) && n > 0 ? n : 0; };
 const list = (v: unknown, max = 40) => (Array.isArray(v) ? [...new Set(v.map((x) => clean(x)).filter(Boolean))].slice(0, max) : []);
@@ -42,6 +43,12 @@ async function requireDesk(req: Request, res: Response) {
   if (isMgmt(req)) return { agent: await myAgent(req), mgmt: true };
   const a = await myAgent(req);
   if (a?.levelKey) return { agent: a, mgmt: false };
+  const m = memberOf(req);
+  // Every NOC Agent (role "member") starts on L1 and sees the NOC desk and Escalations, whatever the setting says; admins then promote to L2, L3.
+  if (m && (await autoLevelAgent(m.id, true))) {
+    const b = await myAgent(req);
+    if (b?.levelKey) return { agent: b, mgmt: false };
+  }
   notFound(res);
   return null;
 }
@@ -102,7 +109,7 @@ router.get("/noc/meta", async (req, res) => {
   ]);
   res.set("Cache-Control", "no-store");
   res.json({
-    me: { id: memberOf(req)!.id, role: roleOf(req), mgmt: desk.mgmt, cloud: isCloud(req) },
+    me: { id: memberOf(req)!.id, role: roleOf(req), mgmt: desk.mgmt, cloud: isCloud(req), assistantManager: desk.agent?.levelKey === ASSISTANT_MANAGER_KEY, levelKey: desk.agent?.levelKey ?? null, levelRank: desk.agent?.levelRank ?? 0 },
     levels, designations, teams, skills,
     rules: isMgmt(req) ? rules : [], escalation: isMgmt(req) ? escalation : [], settings: isMgmt(req) ? settings : { autoReplyMode: settings.autoReplyMode },
     agents: agents.map((a) => ({ ...a })),
@@ -184,7 +191,11 @@ router.put("/noc/settings", async (req, res) => {
     defaultTeamId: b.defaultTeamId === undefined ? cur?.payload.defaultTeamId ?? null : asId(b.defaultTeamId) || null,
     defaultLevelKey: clean(b.defaultLevelKey ?? cur?.payload.defaultLevelKey),
     maxLoad: Math.max(1, Math.min(200, Number(b.maxLoad ?? cur?.payload.maxLoad) || 15)),
-    autoEscalation: b.autoEscalation === undefined ? cur?.payload.autoEscalation !== false : b.autoEscalation === true };
+    autoEscalation: b.autoEscalation === undefined ? cur?.payload.autoEscalation !== false : b.autoEscalation === true,
+    autoLevelNewAgents: b.autoLevelNewAgents === undefined ? cur?.payload.autoLevelNewAgents !== false : b.autoLevelNewAgents === true,
+    complaintSoundRoles: Array.isArray(b.complaintSoundRoles)
+      ? b.complaintSoundRoles.map(clean).filter((r) => ["member", "read_only_member", "admin", "super_admin", "ceo", "superadmin"].includes(r))
+      : (Array.isArray(cur?.payload.complaintSoundRoles) ? cur.payload.complaintSoundRoles : []) };
   if (cur) await saveRow(E.settings, cur.id, next); else await insertRow(E.settings, next);
   res.json(next);
 });
@@ -255,7 +266,8 @@ router.get("/noc/me", async (req, res) => {
 async function canSee(req: Request, t: ReturnType<typeof adapt>) {
   if (isMgmt(req)) return true;
   const a = await myAgent(req);
-  return Boolean(a && (t.assigneeId === a.id || (t.teamId != null && a.teamIds.includes(t.teamId))));
+  // Agents also see the unrouted pool (no team, nobody assigned) so a new portal complaint is never invisible.
+  return Boolean(a && a.levelKey && (t.assigneeId === a.id || (t.teamId != null && a.teamIds.includes(t.teamId)) || (!t.assigneeId && t.teamId == null)));
 }
 const kindOf = (v: unknown): Kind | null => (v === "ticket" || v === "complaint" ? v : null);
 
@@ -266,7 +278,7 @@ router.get("/noc/tickets", async (req, res) => {
   const [t1, t2] = await Promise.all([rows(ENTITY.ticket), rows(ENTITY.complaint)]);
   const me = desk.agent;
   const out = [...t1.map((r) => adapt("ticket", r)), ...t2.map((r) => adapt("complaint", r))].filter((t) => {
-    if (!desk.mgmt && !(me && (t.assigneeId === me.id || (t.teamId != null && me.teamIds.includes(t.teamId))))) return false;
+    if (!desk.mgmt && !(me && (t.assigneeId === me.id || (t.teamId != null && me.teamIds.includes(t.teamId)) || (!t.assigneeId && t.teamId == null)))) return false;
     if (state === "open" && !t.open) return false;
     if (state === "closed" && t.open) return false;
     if (level === "none" ? t.level : level && t.level !== level) return false;
@@ -291,6 +303,21 @@ router.get("/noc/tickets/:kind/:id", async (req, res) => {
     .map((r) => ({ at: clean(r.payload.timestamp) || r.createdAt.toISOString(), type: clean(r.payload.action ?? r.payload.event ?? r.payload.type ?? r.payload.message) || "Activity", by: clean(r.payload.by ?? r.payload.actorName), detail: clean(r.payload.detail) }));
   const timeline = [...events, ...extra].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   res.json({ ticket: loaded.ticket, timeline, routeReason: clean(loaded.row.payload.nocRouteReason) });
+});
+
+/** An agent picks up an unrouted, unassigned ticket (first come, first served). */
+router.post("/noc/tickets/:kind/:id/claim", async (req, res) => {
+  const kind = kindOf(req.params.kind); if (!kind) return void notFound(res);
+  const desk = await requireDesk(req, res); if (!desk) return;
+  const me = desk.agent;
+  if (!me?.levelKey) { res.status(400).json({ error: "Your profile has no NOC level yet." }); return; }
+  const loaded = await loadTicket(kind, asId(req.params.id)); if (!loaded) return void notFound(res);
+  const t = loaded.ticket;
+  if (!t.open) { res.status(400).json({ error: "This ticket is already closed." }); return; }
+  if (t.assigneeId || t.teamId != null) { res.status(409).json({ error: "Someone already picked this up." }); return; }
+  try {
+    res.json(await overrideTicket(kind, loaded.row.id, { agentId: me.id, levelKey: me.levelKey, teamId: me.teamIds[0] ?? null }, nameOf(req)));
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : "Could not pick this up." }); }
 });
 
 router.post("/noc/tickets/:kind/:id/route", async (req, res) => {
@@ -328,7 +355,7 @@ const ESC_ENTITY = "noc-escalation";
 const MGMT_LEVEL_KEY: Record<string, string> = { admin: "manager", super_admin: "senior_manager", superadmin: "cloud_admin" };
 type AgentRec = Awaited<ReturnType<typeof getAgents>>[number];
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
-const escView = (r: Row): Record<string, unknown> => ({ id: r.id, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(), ...r.payload });
+const escView = (r: Row): Payload & { id: number; createdAt: string; updatedAt: string } => ({ ...r.payload, id: r.id, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() });
 async function levelNameMap() { return new Map((await getLevels()).map((l) => [l.key, l.name])); }
 
 async function deliverEscalationAlert(target: AgentRec, p: Payload): Promise<Payload> {
@@ -360,12 +387,16 @@ async function deliverEscalationAlert(target: AgentRec, p: Payload): Promise<Pay
 router.get("/noc/escalations/targets", async (req, res) => {
   const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
   const names = await levelNameMap();
-  const targets = eligibleTargets(desk.agent, await getAgents()).map((a) => ({
+  const everyone = await getAgents();
+  const emptyReason = emptyTargetsReason(desk.agent, everyone, { levelName: names.get(desk.agent.levelKey ?? "") });
+  const targets = eligibleTargets(desk.agent, everyone).map((a) => ({
     id: a.id, name: a.name, designation: a.designation, label: ladderLabel(a, names.get(a.levelKey ?? "")), role: a.role, levelKey: a.levelKey,
     availability: a.availability, onDuty: a.onDuty, load: a.load, canEmail: Boolean(a.email && a.notifyEmail),
   }));
   res.set("Cache-Control", "no-store");
-  res.json({ from: { name: desk.agent.name, label: ladderLabel(desk.agent, names.get(desk.agent.levelKey ?? "")), designation: desk.agent.designation }, targets });
+  const nextAgent = pickNext(desk.agent, everyone);
+  const ladder = ladderAbove(desk.agent, everyone, (a) => ladderLabel(a, names.get(a.levelKey ?? "")));
+  res.json({ nextId: nextAgent?.id ?? null, ladder, from: { name: desk.agent.name, label: ladderLabel(desk.agent, names.get(desk.agent.levelKey ?? "")), designation: desk.agent.designation }, targets, emptyReason });
 });
 
 router.get("/noc/escalations", async (req, res) => {
@@ -381,8 +412,10 @@ router.get("/noc/escalations", async (req, res) => {
 router.post("/noc/escalations", async (req, res) => {
   const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
   const b = (req.body ?? {}) as Payload;
-  const kind = kindOf(b.kind), ticketId = asId(b.ticketId), toId = asId(b.toAgentId);
-  if (!kind || !ticketId || !toId) return void res.status(400).json({ error: "Choose a ticket and the person to escalate to." });
+  const kind = kindOf(b.kind), ticketId = asId(b.ticketId);
+  // "Next level": the nearest higher layer (L1 -> L2 -> L3 ...), chosen by the server so nobody can skip a level by accident.
+  const toId = b.next === true ? (pickNext(desk.agent, await getAgents())?.id ?? 0) : asId(b.toAgentId);
+  if (!kind || !ticketId || !toId) return void res.status(400).json({ error: "Choose a ticket and the person to escalate to (or nobody is active above you)." });
   const input = validateEscalationInput(b);
   if (!input.ok) return void res.status(400).json({ error: input.error });
   const loaded = await loadTicket(kind, ticketId);
@@ -443,6 +476,20 @@ router.post("/noc/escalations/:id/ack", async (req, res) => {
   res.json(escView(saved ?? row));
 });
 
+/** Delete escalations (bulk). Management: any. Everyone else: only closed ones they sent or received. */
+router.post("/noc/escalations/delete", async (req, res) => {
+  const desk = await requireDesk(req, res); if (!desk || !desk.agent) return;
+  const wanted = ids((req.body ?? {}).ids).slice(0, 200);
+  if (!wanted.length) return void res.status(400).json({ error: "Choose at least one escalation." });
+  let deleted = 0, skipped = 0;
+  for (const id of wanted) {
+    const row = await getRow(ESC_ENTITY, id);
+    if (!row || !mayDeleteEscalation(row.payload, desk.agent.id, desk.mgmt)) { skipped += 1; continue; }
+    if (await deleteRow(ESC_ENTITY, id)) deleted += 1; else skipped += 1;
+  }
+  res.json({ deleted, skipped });
+});
+
 router.post("/noc/tickets/:kind/:id/deescalate", async (req, res) => {
   const kind = kindOf(req.params.kind); if (!kind || !requireMgmt(req, res)) return void (kind || notFound(res));
   try { res.json(await deescalateTicket(kind, asId(req.params.id), nameOf(req))); }
@@ -450,8 +497,17 @@ router.post("/noc/tickets/:kind/:id/deescalate", async (req, res) => {
 });
 
 router.post("/noc/tickets/:kind/:id/override", async (req, res) => {
-  const kind = kindOf(req.params.kind); if (!kind || !requireMgmt(req, res)) return void (kind || notFound(res));
+  const kind = kindOf(req.params.kind); if (!kind) return void notFound(res);
   const b = (req.body ?? {}) as Payload;
+  if (!isMgmt(req)) {
+    // An Assistant Manager may reassign inside their own team only (no priority change, no moving it to another team).
+    const me = await myAgent(req);
+    const loaded = me?.levelKey === ASSISTANT_MANAGER_KEY ? await loadTicket(kind, asId(req.params.id)) : null;
+    const teamNow = loaded?.ticket.teamId ?? null;
+    const teamNext = b.teamId === undefined ? teamNow : asId(b.teamId) || null;
+    const ok = Boolean(me && loaded && teamNow != null && me.teamIds.includes(teamNow) && teamNext != null && me.teamIds.includes(teamNext) && b.priority === undefined);
+    if (!ok) return void notFound(res);
+  }
   try {
     res.json(await overrideTicket(kind, asId(req.params.id), {
       teamId: b.teamId === undefined ? undefined : asId(b.teamId) || null,

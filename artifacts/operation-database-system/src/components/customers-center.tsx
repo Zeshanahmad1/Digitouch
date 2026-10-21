@@ -1,4 +1,5 @@
 // @ts-nocheck -- loosely typed API payloads (see note at the top of src/App.tsx)
+import { downloadStyledRows } from "@/lib/styled-export";
 import { useEffect, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -152,10 +153,7 @@ export default function CustomersCenter() {
   const sortBy = (key: CustomerSort) => { if (key === sortKey) setSortDir((d) => (d === "asc" ? "desc" : "asc")); else { setSortKey(key); setSortDir(key === "name" ? "asc" : "desc"); } };
   const arrow = (key: CustomerSort) => (sortKey === key ? (sortDir === "asc" ? " ▲" : " ▼") : "");
   const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([toCsv(customersCsvRows(rows))], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `customers-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    downloadStyledRows(`customers-${new Date().toISOString().slice(0, 10)}`, customersCsvRows(rows), "Customers");
   };
   const deleteSelected = async () => {
     setBusy(true); setBulkError("");
@@ -186,7 +184,7 @@ export default function CustomersCenter() {
       <div className="tk-filters">
         <button type="button" className="tk-btn tk-btn-ghost" onClick={() => void list.refetch()} disabled={list.isFetching}>Refresh</button>
         <button type="button" className="tk-btn tk-btn-ghost" disabled={!filtersActive} onClick={() => { setType("all"); setQ(""); setQuick("all"); }}>Clear filters</button>
-        <button type="button" className="tk-btn tk-btn-ghost" disabled={!rows.length} onClick={exportCsv}>Export CSV ({rows.length})</button>
+        <button type="button" className="tk-btn tk-btn-ghost" disabled={!rows.length} onClick={exportCsv}>Download Excel ({rows.length})</button>
         {[["all", "Everyone"], ["open", "Has open tickets"], ["dormant", "No ticket in 90 days"]].map(([v, label]) => (
           <button key={v} type="button" aria-pressed={quick === v} className={`tk-btn tk-btn-ghost ${quick === v ? "is-active" : ""}`} onClick={() => setQuick(v as any)}>{label}</button>
         ))}

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useReverification, useUser } from "@clerk/react";
 import encodeQR from "qr";
 import { ProfileEditor } from "@/components/profile-editor";
+import { MobileVerification } from "@/components/verify-mobile";
+import { UiPrefsControls } from "@/components/ui-prefs-controls";
 import {
   UserCircle2,
   Palette,
@@ -514,6 +516,7 @@ export default function SettingsCenter() {
                   </Select>
                 </Row>
               </div>
+              <UiPrefsControls />
               <div className="mt-4 rounded-xl border border-primary/15 bg-primary/[.04] p-3 text-xs text-muted-foreground">
                 Current preference:{" "}
                 <strong className="text-foreground">{themeLabel}</strong>. It is
@@ -581,6 +584,7 @@ export default function SettingsCenter() {
               <p className="mt-1 text-xs text-muted-foreground">
                 Account security indicators and session preferences.
               </p>
+              <MobileVerification />
               <div className="mt-5">
                 <Row
                   title="Login alerts"

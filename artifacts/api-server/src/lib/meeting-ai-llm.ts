@@ -7,6 +7,7 @@
  * heuristics in meeting-ai-core.ts. Nothing here ever throws.
  */
 import { logger } from "./logger";
+import { makeSseParser } from "./sse-parse";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
 const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -105,3 +106,56 @@ export async function polishSummary(transcript: string): Promise<{
   }
   return null;
 }
+
+/** General short answer for the in-app assistant. Null when no key is set or the call fails. */
+export function askAssistantLLM(question: string, context: string): Promise<string | null> {
+  return complete({
+    system:
+      "You are the built-in assistant of a NOC / ticketing web app. Answer briefly (max 6 lines) in the user's language (English or Roman Urdu). Use only the provided context for facts about the user's data; if unknown, say so. Never invent ticket numbers.",
+    prompt: `Context:\n${context.slice(0, 2500)}\n\nQuestion: ${question.slice(0, 500)}`,
+    maxTokens: 400,
+    timeoutMs: 10000,
+  });
+}
+
+/**
+ * Streams a completion token by token (Anthropic server-sent events) so the screen fills as the model writes, like a chat app.
+ * Resolves true when the stream finished normally, false on any failure (nothing is thrown).
+ */
+export async function streamComplete(args: { system: string; prompt: string; maxTokens: number; timeoutMs?: number }, onDelta: (text: string) => void): Promise<boolean> {
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!key) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), args.timeoutMs ?? 90_000);
+  try {
+    const response = await fetch(API_URL, {
+      method: "POST", signal: controller.signal,
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: process.env.MEETING_AI_MODEL?.trim() || DEFAULT_MODEL, max_tokens: args.maxTokens, stream: true, system: args.system, messages: [{ role: "user", content: args.prompt }] }),
+    });
+    if (!response.ok || !response.body) {
+      logger.warn({ status: response.status }, "Meeting AI stream rejected");
+      return false;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const feed = makeSseParser((json) => {
+      const evt = json as { type?: string; delta?: { type?: string; text?: string } };
+      if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) onDelta(evt.delta.text);
+    });
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      feed(decoder.decode(value, { stream: true }));
+    }
+    return true;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Meeting AI stream failed");
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const ASK_SYSTEM =
+  "You are a sharp meeting copilot. Answer the question using the meeting transcript. Be direct and useful: lead with the answer, then short bullets if it helps. Use plain markdown (- bullets, **bold**). If the transcript does not contain the answer, say so plainly and suggest what to ask. Do not invent facts. Reply in the language the question was asked in (English or Roman Urdu).";

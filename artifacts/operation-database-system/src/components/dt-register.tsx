@@ -283,7 +283,7 @@ export function DtRegister({
   const total = useMemo(() => (counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0), [counts]);
 
   return (
-    <section className="premium-panel overflow-hidden" aria-label="DTI / DTO register">
+    <section className="premium-panel overflow-hidden" aria-label="Email tracking log (DTI, DTT, DTO)">
       <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
         <div role="tablist" aria-label="Register sections">
           {TABS.map((tab) => {

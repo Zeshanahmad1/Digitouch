@@ -17,6 +17,23 @@ function buildUrl(path: string) {
   return `${API_BASE}${normalizedPath}`;
 }
 
+/** Full URL for a path under the API base (used by streaming requests that cannot go through apiFetch). */
+export const apiUrl = (path: string) => buildUrl(path);
+
+/** Random id kept in this browser. Sent with every request so the Cloud Administrator can see and block a device. */
+export function deviceId(): string {
+  try {
+    let id = window.localStorage.getItem("ops-device-id") || "";
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+      id = (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`).slice(0, 64);
+      window.localStorage.setItem("ops-device-id", id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -24,6 +41,8 @@ export async function apiFetch<T>(
   const url = buildUrl(path);
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
+  const did = deviceId();
+  if (did) headers.set("X-Device-Id", did);
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -99,6 +118,9 @@ export async function apiFetch<T>(
       message = `${message} — API returned an HTML page instead of JSON. Check that the API server is running and the /api proxy is configured.`;
     }
 
+    if (response.status === 403 && (data as { accessBlocked?: unknown } | undefined)?.accessBlocked) {
+      window.dispatchEvent(new Event("ops-access-blocked"));
+    }
     throw new ApiError(response.status, message);
   }
 

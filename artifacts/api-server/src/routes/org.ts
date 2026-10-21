@@ -19,6 +19,7 @@ import { ROLES, ROLE_LABEL, roleRank, type Role } from "../lib/roles";
 import { AVAILABILITY, E, getAgents, getLevels, getRow, notifyMember, rows, saveRow } from "../lib/noc-engine";
 import { publish } from "../lib/realtime";
 import { requireLayer } from "../lib/layer-guard";
+import { hasPlatformFlag, mayManageAccount, platformOwnerConfigured } from "../lib/platform-owner";
 import { activity, type Stored } from "./operation";
 
 const router: IRouter = Router();
@@ -39,7 +40,13 @@ router.get("/org/users", async (req, res) => {
   res.json(agents.map((a) => ({
     ...a,
     roleLabel: ROLE_LABEL[a.role] ?? a.role,
-    manageable: actorRank === 3 ? a.id !== actorOf(req)!.id : roleRank(a.role) <= 1,
+    manageable: actorRank === 3
+      ? mayManageAccount(
+          { id: actorOf(req)!.id, role: actorRole(req), platformOwner: hasPlatformFlag(actorOf(req)!.payload) },
+          { id: a.id, role: a.role, platformOwner: a.platformOwner },
+          platformOwnerConfigured(process.env.PLATFORM_OWNER_EMAIL),
+        ).ok
+      : roleRank(a.role) <= 1,
   })));
 });
 
@@ -52,6 +59,15 @@ router.patch("/org/users/:id", async (req, res) => {
   const tRole = clean(target.payload.role) || "member";
   if (target.id === actor.id) { res.status(403).json({ error: "You cannot change your own role or status." }); return; }
   if (!cloud && roleRank(tRole) > 1) { res.status(404).json({ error: "Not found" }); return; }
+  if (cloud) {
+    // Platform Owner layer: a Cloud Administrator (and the Platform Owner account itself) can only be changed by the Platform Owner.
+    const verdict = mayManageAccount(
+      { id: actor.id, role: actorRole(req), platformOwner: hasPlatformFlag(actor.payload) },
+      { id: target.id, role: tRole, platformOwner: hasPlatformFlag(target.payload) },
+      platformOwnerConfigured(process.env.PLATFORM_OWNER_EMAIL),
+    );
+    if (!verdict.ok) { res.status(403).json({ error: verdict.reason }); return; }
+  }
 
   const b = (req.body ?? {}) as Record<string, unknown>;
   const reason = clean(b.reason).slice(0, 300);

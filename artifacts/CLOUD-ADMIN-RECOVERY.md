@@ -32,3 +32,9 @@ Set secret `SUPERADMIN_BOOTSTRAP_KEY` (any long random value), sign in, then:
 
 It works only for the caller whose stored verified email is the owner address, and re-activates the
 account. Remove the secret afterwards; with no key the route returns 404.
+
+## Platform Owner (optional, top layer)
+Set the server secret `PLATFORM_OWNER_EMAIL` to the Platform Owner's address. That person signs in with a verified
+e-mail and becomes Platform Owner / Root Owner (a Cloud Administrator with extra authority). Only the Platform Owner can
+then change a Cloud Administrator. To move the role, change the secret and restart; the old flag is cleared at the next sign-in.
+Leave it unset to keep the current behaviour. Integration secrets: add them under server secrets with names that start with INTEGRATION_.

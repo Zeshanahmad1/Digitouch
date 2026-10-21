@@ -8,6 +8,9 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { ConfirmDeleteProvider } from '@/components/confirm-delete';
 
 import './index.css';
+import { applyUiPrefs, readUiPrefs } from '@/lib/ui-prefs';
+
+applyUiPrefs(readUiPrefs());
 
 createRoot(document.getElementById('root')!, {
   // Keeps caught errors off reportError(), which would raise the dev overlay.

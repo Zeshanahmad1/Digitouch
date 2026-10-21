@@ -1,5 +1,8 @@
 // @ts-nocheck -- this file uses generated API-client response shapes.
+import { downloadStyledRows } from "@/lib/styled-export";
 import SettingsCenter from "./components/settings-center";
+import { PeopleSidebar } from "./components/people-sidebar";
+import { CommunicationsDock } from "./components/comm-dock";
 import ManagementCenter from "./components/management-center";
 // @ts-nocheck -- this file is written against the real generated
 // "@workspace/api-client-react" types (exact response shapes). The local
@@ -17,6 +20,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { LegalNotice, OWNER_NAME, TermsGate } from "@/components/legal";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -37,6 +41,8 @@ import {
   BarChart3,
   Bell,
   CalendarDays,
+  ListChecks,
+  Crown,
   Check,
   CheckCheck,
   Clock,
@@ -84,6 +90,7 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Eraser,
   Upload,
   UserRound,
   Users,
@@ -101,20 +108,35 @@ import { UserAvatar } from "@/components/user-avatar";
 import { MaintenancePage } from "@/components/maintenance-page";
 import LiveSupportCustomers from "@/components/live-support-customers";
 import ProfilePage from "@/components/profile-editor";
-import { CustomerPortal, PortalTrack } from "@/components/portal";
+import { CustomerPortal, LiveSupportPortal, PortalTrack } from "@/components/portal";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
 const NocSetup = lazy(() => import("@/components/noc-setup"));
 const EscalationCenter = lazy(() => import("@/components/escalation-center"));
+const CloudOpsCenter = lazy(() => import("@/components/cloud-ops-center"));
+const AdvancedToolsPage = lazy(() => import("@/components/advanced-tools"));
+const WorkToolsPage = lazy(() => import("@/components/work-tools"));
+import { DutyLine } from "@/components/duty-badge";
 const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
 const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ default: m.DtRegister })));
 const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
 const ComplaintsCenter = lazy(() => import("@/components/complaints-center"));
 const CustomersCenter = lazy(() => import("@/components/customers-center"));
+const CarrierBilling = lazy(() => import("@/components/carrier-billing"));
 // Loaded on demand so the control code is only downloaded by the Cloud Administrator.
+const PlatformOwnerPage = lazy(() => import("@/components/platform-owner-page"));
+const AppRequestsPage = lazy(() => import("@/components/app-requests-page"));
+const ExecutivePage = lazy(() => import("@/components/executive-page"));
+const ExecutiveDesk = lazy(() => import("@/components/executive-desk"));
+const ShareWithCeo = lazy(() => import("@/components/share-with-ceo"));
+const TasksCenter = lazy(() => import("@/components/tasks-center"));
+const InsightsPage = lazy(() => import("@/components/insights-page"));
+const AssistantWidget = lazy(() => import("@/components/assistant-widget"));
 const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
 import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
+import { LampGlow } from "@/components/lamp-glow";
+import { AuthLampScene } from "@/components/auth-lamp-scene";
 import AlarmsPanel from "@/components/alarms-panel";
 import TelemetryPanel from "@/components/telemetry-panel";
 import MeetingCalendar from "@/components/meeting-calendar";
@@ -143,6 +165,7 @@ import { TicketAutomationPanel } from "@/components/ticket-automation-panel";
 import { apiFetch } from "@/lib/api-fetch";
 import { AttachmentThumbs } from "@/components/attachment-thumbs";
 import { LiveSupportConsole, PublicSupportChat, SupportChatAlerts, SupportChatNavBadge } from "@/components/support-chat";
+import { ComplaintAlerts, FeatureRequestAlerts, PortalQuickLinks } from "@/components/complaint-alerts";
 import {
   useCurrentMember,
   useCurrentMemberState,
@@ -318,9 +341,12 @@ const clerkAppearance = {
 
 const nav = [
   { href: "/workspace", label: "My day", icon: CalendarDays },
+  { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/insights", label: "Insights", icon: BarChart3 },
   { href: "/", label: "Live dashboard", icon: LayoutDashboard, adminOnly: true },
   { href: "/noc-operations", label: "NOC Operations", icon: Server, nocOnly: true },
   { href: "/escalations", label: "Escalations", icon: AlertTriangle, nocOnly: true },
+  { href: "/operations-center", label: "Cloud Operations", icon: Activity, nocOnly: true, minLevel: 2 },
   { href: "/complaints", label: "Customer Complaints", icon: LifeBuoy },
   { href: "/tickets", label: "Ticket Management", icon: ClipboardList },
   { href: "/live-support", label: "Live support", icon: Headphones },
@@ -329,71 +355,94 @@ const nav = [
   { href: "/notices", label: "Notice board", icon: Bell },
   { href: "/meetings", label: "Meetings", icon: CalendarDays },
   { href: "/translator", label: "Translator", icon: Globe2 },
+  { href: "/my-connections", label: "My Connections", icon: Zap },
+  { href: "/my-calendar", label: "My Calendar & Inbox", icon: CalendarDays },
+  { href: "/customer-mail", label: "Customer Mail", icon: Mail, nocOnly: true },
+  { href: "/teams", label: "Microsoft Teams", icon: Users },
+  { href: "/team-connect", label: "Slack", icon: MessageSquare },
+  { href: "/live-sources", label: "Live Monitoring", icon: Activity, nocOnly: true, minLevel: 2 },
+  { href: "/connections-admin", label: "Connections & Activity", icon: ShieldCheck, adminOnly: true },
+  { href: "/advanced-tools", label: "Integrations", icon: Wrench, adminOnly: true },
   { href: "/noc-setup", label: "NOC Setup", icon: Settings, managementOnly: true },
   { href: "/team", label: "NOC Personnel & Roles", icon: Users, managementOnly: true },
   { href: "/databases", label: "Database manager", icon: DatabaseIcon, nocToolOnly: true },
   { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocToolOnly: true },
   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
+  { href: "/billing-routing", label: "Billing & Routing", icon: Table2 },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
+  { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
+  { href: "/app-requests", label: "App Requests", icon: Zap },
+  { href: "/executive", label: "Executive dashboard", icon: BarChart3, executiveOnly: true },
+  { href: "/ceo-desk", label: "CEO Desk", icon: Crown, executiveOnly: true },
+  { href: "/share-with-ceo", label: "Share with CEO", icon: Crown, notForRoles: ["ceo", "read_only_member"] },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/profile", label: "My Profile", icon: UserRound },
 ];
 
 
 function buildNavGroups(role: string) {
-  // Role is supplied by the canonical signed-in member profile. Keep the stored
-  // role values compatible with the existing database/auth model.
-  const account = {
-    id: "my-workspace",
-    label: "My Workspace",
-    icon: Settings,
-    items: ["/workspace", "/profile", "/settings"],
-  };
+  // Role is supplied by the canonical signed-in member profile. Stored role values stay compatible with the auth model.
+  // Every role gets the same six working tabs the team asked for; only the pages inside differ by role.
+  const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support"];
+  const communication = { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] };
+  const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
+  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/my-calendar", "/my-connections", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
+  // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
+  if (role === "ceo") {
+    return [
+      { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/ceo-desk", "/app-requests", "/insights"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets"] },
+      { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      translation, communication, workspace,
+    ];
+  }
 
   if (role === "superadmin") {
     return [
-      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/"] },
-      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator"] },
-      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/escalations", "/noc-setup", "/team"] },
-      { id: "customer-support", label: "Customers & Support", icon: LifeBuoy, items: ["/customers", "/complaints", "/tickets", "/live-support"] },
-      { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
-      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
-      account,
+      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive"] },
+      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
+      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", ...support] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      translation, communication, workspace,
     ];
   }
 
   if (role === "super_admin") {
     return [
       { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
-      { id: "noc-management", label: "NOC Management", icon: Server, items: ["/noc-operations", "/escalations", "/noc-setup", "/team"] },
-      { id: "support-oversight", label: "Support & Escalations", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
-      { id: "system-tools", label: "Monitoring & Data Tools", icon: DatabaseIcon, items: ["/monitoring", "/databases", "/duplicates", "/translator"] },
-      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
-      account,
+      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      translation, communication, workspace,
     ];
   }
 
   if (role === "admin") {
     return [
       { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
-      { id: "operations", label: "NOC & Operations", icon: Wrench, items: ["/noc-operations", "/escalations", "/monitoring"] },
-      { id: "support-desk", label: "Customer Support", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
-      { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates", "/translator"] },
-      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
-      account,
+      { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/advanced-tools", "/connections-admin"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      translation, communication, workspace,
     ];
   }
 
-  // The normal team-member profile is the app's NOC/team-user role. The NOC
-  // Operations link itself is still filtered unless the server confirms NOC
-  // access (or the signed-in member is a management role).
+  // NOC agents and other team members. The NOC links are still filtered unless the server confirms NOC access.
   return [
-    { id: "noc-workspace", label: "NOC Operations", icon: Server, items: ["/noc-operations", "/escalations"] },
-    { id: "support-desk", label: "Support Desk", icon: LifeBuoy, items: ["/complaints", "/tickets", "/live-support"] },
-    { id: "team-communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/notices", "/meetings"] },
-    { id: "system-data", label: "System & Data", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-    { id: "tools", label: "Tools", icon: Wrench, items: ["/translator"] },
-    account,
+    { id: "noc-desk", label: "NOC Desk", icon: Server, items: ["/noc-operations", "/operations-center"] },
+    { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
+    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/live-sources"] },
+    { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
+    { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+    translation, communication, workspace,
   ];
 }
 
@@ -436,6 +485,19 @@ const formatDate = (value?: string) =>
         minute: "2-digit",
       })
     : "—";
+/** Chat helpers: short time inside a bubble, and the day label for the date chip. */
+const chatTime = (value?: string) => (value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const chatDayKey = (value?: string) => (value ? new Date(value).toDateString() : "");
+const chatDayLabel = (value?: string) => {
+  if (!value) return "";
+  const d = new Date(value);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+};
 
 function csvEscape(value: unknown) {
   const text = String(value ?? "");
@@ -792,11 +854,15 @@ function Shell({ children }: { children: React.ReactNode }) {
   const allowedItems = nav.filter(
     (item) =>
       navGroups.some((group) => group.items.includes(item.href)) &&
-      (!item.nocOnly || me?.isAdmin || Boolean(noc.data)) &&
+      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member")) &&
       (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
       (!item.cloudOnly || isCloudAdmin) &&
       (!item.adminOnly || me?.isAdmin) &&
-      (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member") &&
+      (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || me?.role === "ceo") &&
+      (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
+      !(item.notForRoles ?? []).includes(String(me?.role)) &&
+      (!item.executiveOnly || me?.role === "ceo" || me?.role === "superadmin") &&
+      (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
       (isCloudAdmin || !access.isDisabled(item.href)),
   );
   const recentRank = (href: string) => { const i = recentPages.indexOf(href); return i < 0 ? 99 : i; };
@@ -929,7 +995,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="sb-brand-copy">
             <strong>Digi-Touch Operations</strong>
-            <span>{me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
+            <span>{me?.platformOwner ? "Platform Owner Console" : me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
           </div>
         </div>
         <Link
@@ -942,7 +1008,8 @@ function Shell({ children }: { children: React.ReactNode }) {
           <UserAvatar name={displayName} size={36} />
           <div>
             <strong>{displayName}</strong>
-            <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
+            <small>{me ? (String(me.designation ?? "").trim() || (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role))) : "Operator"}</small>
+            {me?.role === "member" && me.nocLevel && <DutyLine />}
           </div>
           <ChevronRight size={14} aria-hidden="true" />
         </Link>
@@ -951,11 +1018,15 @@ function Shell({ children }: { children: React.ReactNode }) {
             const items = nav.filter(
               (item) =>
                 group.items.includes(item.href) &&
-                (!item.nocOnly || me?.isAdmin || Boolean(noc.data)) &&
+                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member")) &&
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
-                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member") &&
+                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || me?.role === "ceo") &&
+                (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
+                !(item.notForRoles ?? []).includes(String(me?.role)) &&
+                (!item.executiveOnly || me?.role === "ceo" || me?.role === "superadmin") &&
+                (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
             if (!items.length) return null;
@@ -1016,8 +1087,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="sb-user">
           <div>
-            <strong>Signed in</strong>
-            <small>{displayName}</small>
+            <strong>Sign out</strong>
           </div>
           <button
             type="button"
@@ -1029,6 +1099,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </aside>
+      <CommunicationsDock />
       {mobileOpen && (
         <button
           type="button"
@@ -1184,8 +1255,12 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <ShortcutsHelp />
+        {user && <Suspense fallback={null}><AssistantWidget /></Suspense>}
         {user && <OnboardingTour userId={user.id} />}
         <SupportChatAlerts />
+        <ComplaintAlerts role={me?.role} />
+        <FeatureRequestAlerts role={me?.role} />
+        {user && <PortalQuickLinks />}
         <main className="sb-main">
           <div className="sb-content">
             {(!online || health.isError) && (
@@ -1241,8 +1316,9 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
             <PageTransitionStyles />
             <footer className="sb-footer">
-              Developed by Zeeshan-labs
+              <LegalNotice />
             </footer>
+            <TermsGate />
           </div>
         </main>
       </div>
@@ -1497,7 +1573,7 @@ function Dashboard() {
     query: { queryKey: getGetActivityQueryKey(), refetchInterval: 15000 },
   });
   const [activityCategory, setActivityCategory] = useState("all");
-  if (me && !me.isAdmin) return <Redirect to="/tickets" />;
+  if (me && !me.isAdmin) return <Redirect to={me.role === "ceo" ? "/executive" : "/tickets"} />;
   const data = q.data;
   const activityCategories = Array.from(
     new Set((activity.data ?? []).map((event) => String(event.category ?? "")).filter(Boolean)),
@@ -1506,22 +1582,12 @@ function Dashboard() {
     (event) => activityCategory === "all" || String(event.category ?? "") === activityCategory,
   );
   const exportActivityCsv = () => {
-    // Prefix spreadsheet-formula characters so exported text can never run as a formula in Excel.
-    const quote = (value: unknown) => {
-      const text = String(value ?? "");
-      return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
-    };
     const rows = [["Time", "Category", "Action", "Detail"], ...visibleActivity.map((event) => [event.createdAt, event.category, event.action, event.detail])];
-    const blob = new Blob([rows.map((row) => row.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `activity-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadStyledRows(`activity-${new Date().toISOString().slice(0, 10)}`, rows, "Activity log");
   };
   return (
     <>
+      <LampGlow variant="band" />
       <PageIntro
         eyebrow={`Live signal · auto-refresh 15s${q.dataUpdatedAt ? ` · updated ${new Date(q.dataUpdatedAt).toLocaleTimeString()}` : ""}`}
         title="Control room overview"
@@ -1586,7 +1652,7 @@ function Dashboard() {
                       disabled={!visibleActivity.length}
                       className="rounded-md border border-border px-2 py-1 text-[10px] font-extrabold hover:bg-muted disabled:opacity-50"
                     >
-                      Export CSV
+                      Download Excel
                     </button>
                     <span className="font-mono text-[10px] text-primary">
                       STREAMING
@@ -1686,603 +1752,9 @@ function Dashboard() {
   );
 }
 
-function ReplacedDatabaseManagerImplementation() {
-  const confirmDelete = useConfirmDelete();
-  const qc = useQueryClient();
-  const list = useListDatabases({
-    query: { queryKey: getListDatabasesQueryKey() },
-  });
-  const [selected, setSelected] = useState<number | null>(null);
-  const [name, setName] = useState("");
-  const [columns, setColumns] = useState("");
-  const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<number | null>(null);
-  const db = list.data?.find((item) => item.id === selected) ?? list.data?.[0];
-  const detail = useGetDatabase(db?.id ?? 0, {
-    query: { queryKey: getGetDatabaseQueryKey(db?.id ?? 0), enabled: !!db },
-  });
-  const rows = useListDatabaseRows(db?.id ?? 0, {
-    query: {
-      queryKey: getListDatabaseRowsQueryKey(db?.id ?? 0),
-      enabled: !!db,
-    },
-  });
-  const create = useCreateDatabase();
-  const update = useUpdateDatabase();
-  const remove = useDeleteDatabase();
-  const createRow = useCreateDatabaseRow();
-  const updateRow = useUpdateDatabaseRow();
-  const deleteRow = useDeleteDatabaseRow();
-  const [importing, setImporting] = useState(false);
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: getListDatabasesQueryKey() });
-    if (db)
-      qc.invalidateQueries({ queryKey: getListDatabaseRowsQueryKey(db.id) });
-  };
-  const submitDb = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!name.trim()) return;
-    const data = {
-      name: name.trim(),
-      columns: columns
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean),
-    };
-    if (editing)
-      update.mutate(
-        { databaseId: editing, data },
-        {
-          onSuccess: () => {
-            setEditing(null);
-            setName("");
-            setColumns("");
-            refresh();
-          },
-        },
-      );
-    else
-      create.mutate(
-        { data },
-        {
-          onSuccess: () => {
-            setName("");
-            setColumns("");
-            refresh();
-          },
-        },
-      );
-  };
-  const addRow = () => {
-    if (!db) return;
-    createRow.mutate(
-      {
-        databaseId: db.id,
-        data: {
-          values: Object.fromEntries(db.columns.map((column) => [column, ""])),
-        },
-      },
-      { onSuccess: refresh },
-    );
-  };
-  const importFile = async (file?: File) => {
-    if (!file) return;
-    setImporting(true);
-    try {
-      const parsed = await parseDataFile(file);
-      const created = await create.mutateAsync({
-        data: {
-          name: file.name.replace(/\.(csv|tsv|txt|xlsx|xls)$/i, ""),
-          columns: parsed.headers,
-        },
-      });
-      for (const row of parsed.rows)
-        await createRow.mutateAsync({
-          databaseId: created.id,
-          data: { values: row },
-        });
-      setSelected(created.id);
-      refresh();
-    } finally {
-      setImporting(false);
-    }
-  };
-  const visibleRows = (rows.data ?? []).filter((row) =>
-    JSON.stringify(row.values).toLowerCase().includes(search.toLowerCase()),
-  );
-  return (
-    <>
-      <PageIntro
-        eyebrow="Imported data · CSV / XLSX"
-        title="Database manager"
-        detail="Keep operational datasets inspectable, searchable, and easy to hand off."
-        action={
-          <div className="flex flex-wrap gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-card px-3.5 py-2 text-xs font-extrabold hover:bg-muted">
-              <Upload size={14} />
-              {importing ? "Importing…" : "Import file"}
-              <input
-                type="file"
-                className="hidden"
-                accept=".csv,.tsv,.txt,.xlsx,.xls"
-                onChange={(event) => void importFile(event.target.files?.[0])}
-              />
-            </label>
-            <Button onClick={() => document.getElementById("db-name")?.focus()}>
-              <Plus size={14} />
-              New dataset
-            </Button>
-          </div>
-        }
-      />
-      <div className="grid gap-5 xl:grid-cols-[300px_1fr]">
-        <Panel className="h-fit">
-          <PanelHead
-            title="Datasets"
-            detail={`${list.data?.length ?? 0} available`}
-            action={<FileSpreadsheet size={15} className="text-primary" />}
-          />
-          {list.isLoading ? (
-            <Busy />
-          ) : !list.data?.length ? (
-            <Empty
-              icon={DatabaseIcon}
-              title="No datasets connected"
-              detail="Create the first dataset to begin importing operational rows."
-            />
-          ) : (
-            <div className="p-2">
-              {list.data.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setSelected(item.id)}
-                  className={`mb-1 flex w-full items-center justify-between rounded-md px-3 py-3 text-left transition-colors ${db?.id === item.id ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold">
-                      {item.name}
-                    </p>
-                    <p className="mt-1 font-mono text-[10px] text-muted-foreground">
-                      {item.rowCount.toLocaleString()} rows ·{" "}
-                      {(Array.isArray(item.columns) ? item.columns : []).length}{" "}
-                      cols
-                    </p>
-                  </div>
-                  <ArrowRight
-                    size={13}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-          <form onSubmit={submitDb} className="border-t border-border p-3">
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[.15em] text-muted-foreground">
-              {editing ? "Edit dataset" : "Create dataset"}
-            </p>
-            <input
-              id="db-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Dataset name"
-              className="mb-2 w-full rounded-md border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
-            />
-            <input
-              value={columns}
-              onChange={(event) => setColumns(event.target.value)}
-              placeholder="Columns, comma separated"
-              className="mb-2 w-full rounded-md border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
-            />
-            <div className="flex gap-2">
-              <Button
-                type="submit"
-                disabled={create.isPending || update.isPending}
-              >
-                <Check size={14} />
-                Save
-              </Button>
-              {editing && (
-                <Button
-                  variant="quiet"
-                  onClick={() => {
-                    setEditing(null);
-                    setName("");
-                    setColumns("");
-                  }}
-                >
-                  Cancel
-                </Button>
-              )}
-            </div>
-          </form>
-        </Panel>
-        <Panel className="min-w-0">
-          <PanelHead
-            title={db?.name ?? "Select a dataset"}
-            detail={
-              db
-                ? `${(detail.data?.rowCount ?? db.rowCount).toLocaleString()} rows · updated ${formatDate(detail.data?.updatedAt ?? db.updatedAt)}`
-                : "Choose a dataset from the left"
-            }
-            action={
-              db && (
-                <div className="flex gap-1">
-                  <Button
-                    variant="quiet"
-                    onClick={() => {
-                      setEditing(db.id);
-                      setName(db.name);
-                      setColumns(db.columns.join(", "));
-                    }}
-                  >
-                    <Pencil size={13} />
-                  </Button>
-                  <Button
-                    variant="danger"
-                    onClick={async () =>
-                      (await confirmDelete({
-                        detail: "This dataset and all its rows.",
-                      })) &&
-                      remove.mutate(
-                        { databaseId: db.id },
-                        { onSuccess: refresh },
-                      )
-                    }
-                  >
-                    <Trash2 size={13} />
-                  </Button>
-                </div>
-              )
-            }
-          />
-          {!db ? (
-            <Empty
-              icon={Table2}
-              title="Select a dataset"
-              detail="Your imported rows will appear in a focused table view."
-            />
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search
-                    size={14}
-                    className="absolute left-3 top-2.5 text-muted-foreground"
-                  />
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search every column"
-                    className="w-full rounded-md border border-input bg-background py-2 pl-9 pr-3 text-xs outline-none focus:border-primary"
-                  />
-                </div>
-                <Button variant="quiet" onClick={addRow}>
-                  <Plus size={13} />
-                  Add row
-                </Button>
-                <Button
-                  variant="quiet"
-                  onClick={() =>
-                    downloadCsv(
-                      `${db.name}.csv`,
-                      db.columns,
-                      visibleRows.map((row) => row.values),
-                    )
-                  }
-                >
-                  <Download size={13} />
-                  CSV
-                </Button>
-                <Button
-                  variant="quiet"
-                  onClick={() =>
-                    exportXlsx(
-                      `${db.name}.xlsx`,
-                      db.columns,
-                      visibleRows.map((row) => row.values),
-                    )
-                  }
-                >
-                  <FileSpreadsheet size={13} />
-                  Excel
-                </Button>
-              </div>
-              {rows.isLoading ? (
-                <Busy />
-              ) : !visibleRows.length ? (
-                <Empty
-                  icon={Table2}
-                  title="No rows in this dataset"
-                  detail="Add a row manually or import an exported file to populate this view."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="zd-table">
-                    <thead className="bg-muted/55 text-[10px] uppercase tracking-[.12em] text-muted-foreground">
-                      <tr>
-                        <th className="px-4 py-3 font-bold">#</th>
-                        {db.columns.map((column) => (
-                          <th key={column} className="px-4 py-3 font-bold">
-                            {column}
-                          </th>
-                        ))}
-                        <th className="px-4 py-3" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {visibleRows.map((row) => (
-                        <tr key={row.id} className="hover:bg-muted/40">
-                          <td className="px-4 py-3 font-mono text-muted-foreground">
-                            {row.id}
-                          </td>
-                          {db.columns.map((column) => (
-                            <td key={column}>
-                              <InlineText
-                                label={column}
-                                value={String(row.values[column] ?? "")}
-                                onSave={(value) =>
-                                  updateRow.mutateAsync({
-                                    databaseId: db.id,
-                                    rowId: row.id,
-                                    data: { values: { ...row.values, [column]: value } },
-                                  }).then(() => refresh())
-                                }
-                              />
-                            </td>
-                          ))}
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              onClick={async () =>
-                                (await confirmDelete({
-                                  detail: "This row.",
-                                })) &&
-                                deleteRow.mutate(
-                                  { databaseId: db.id, rowId: row.id },
-                                  { onSuccess: refresh },
-                                )
-                              }
-                              className="text-muted-foreground hover:text-destructive"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </Panel>
-      </div>
-    </>
-  );
-}
-
-function ReplacedDuplicateEngineImplementation() {
-  const qc = useQueryClient();
-  const list = useListDuplicateAnalyses({
-    query: { queryKey: getListDuplicateAnalysesQueryKey() },
-  });
-  const [file, setFile] = useState<File | null>(null);
-  const [idColumn, setIdColumn] = useState("");
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
-  const [selected, setSelected] = useState<number | null>(null);
-  const create = useCreateDuplicateAnalysis();
-  const detail = useGetDuplicateAnalysis(selected ?? 0, {
-    query: {
-      enabled: !!selected,
-      queryKey: getGetDuplicateAnalysisQueryKey(selected ?? 0),
-    },
-  });
-  const readFile = async (nextFile?: File) => {
-    if (!nextFile) return;
-    const parsed = await parseDataFile(nextFile);
-    setFile(nextFile);
-    setHeaders(parsed.headers);
-    setIdColumn(parsed.headers[0] ?? "");
-    setRows(parsed.rows);
-  };
-  const analyze = () => {
-    if (!file || !headers.length || !idColumn) return;
-    create.mutate(
-      { data: { filename: file.name, idColumn, headers, rows } },
-      {
-        onSuccess: (result) => {
-          setSelected(result.id);
-          qc.invalidateQueries({
-            queryKey: getListDuplicateAnalysesQueryKey(),
-          });
-        },
-      },
-    );
-  };
-  const exportReport = () => {
-    const analysis = detail.data;
-    if (!analysis) return;
-    downloadText(
-      `${analysis.filename}-duplicate-report.csv`,
-      [
-        "pattern,count,duplicateCount,sampleIds",
-        ...analysis.patterns.map((pattern) =>
-          [
-            pattern.pattern,
-            pattern.count,
-            pattern.duplicateCount,
-            (pattern.sampleIds ?? []).join("|"),
-          ]
-            .map(csvEscape)
-            .join(","),
-        ),
-      ].join("\n"),
-    );
-  };
-  return (
-    <>
-      <PageIntro
-        eyebrow="Integrity · pattern analysis"
-        title="Duplicate search engine"
-        detail="Find collisions before they become costly. Upload a flat file, choose its identity column, and inspect the patterns."
-        action={
-          <Button
-            variant="quiet"
-            onClick={exportReport}
-            disabled={!detail.data}
-          >
-            <Download size={14} />
-            Export report
-          </Button>
-        }
-      />
-      <div className="grid gap-5 xl:grid-cols-[.78fr_1.22fr]">
-        <Panel>
-          <PanelHead
-            title="New analysis"
-            detail="CSV and XLSX parsing happens locally before submission"
-            action={<Copy size={15} className="text-primary" />}
-          />
-          <div className="space-y-4 p-4">
-            <label
-              htmlFor="duplicate-file"
-              className="group flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-primary/35 bg-primary/[.03] px-5 py-10 text-center hover:bg-primary/[.06]"
-            >
-              <Upload size={22} className="mb-2 text-primary" />
-              <span className="text-sm font-extrabold">
-                {file ? file.name : "Drop CSV or browse files"}
-              </span>
-              <span className="mt-1 text-xs text-muted-foreground">
-                Large files are analyzed in the browser without freezing the
-                page
-              </span>
-              <input
-                id="duplicate-file"
-                type="file"
-                accept=".csv,.tsv,.txt,.xlsx,.xls"
-                className="hidden"
-                onChange={(event) => void readFile(event.target.files?.[0])}
-              />
-            </label>
-            {headers.length > 0 && (
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold text-muted-foreground">
-                  Identity column
-                </label>
-                <select
-                  value={idColumn}
-                  onChange={(event) => setIdColumn(event.target.value)}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs"
-                >
-                  {headers.map((header) => (
-                    <option key={header} value={header}>
-                      {header}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-                  {rows.length.toLocaleString()} rows detected ·{" "}
-                  {headers.length} columns
-                </p>
-              </div>
-            )}
-            <Button
-              onClick={analyze}
-              disabled={!file || !headers.length || create.isPending}
-            >
-              <Sparkles size={14} />
-              {create.isPending ? "Analyzing…" : "Run analysis"}
-            </Button>
-          </div>
-        </Panel>
-        <Panel>
-          <PanelHead
-            title="Analysis history"
-            detail={`${list.data?.length ?? 0} completed scans`}
-            action={<FileText size={15} className="text-muted-foreground" />}
-          />
-          {list.isLoading ? (
-            <Busy />
-          ) : !list.data?.length ? (
-            <Empty
-              icon={Copy}
-              title="No analyses yet"
-              detail="Your completed identity scans and grouped patterns will be listed here."
-            />
-          ) : (
-            <div className="divide-y divide-border">
-              {list.data.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setSelected(item.id)}
-                  className={`flex w-full items-center justify-between px-4 py-4 text-left hover:bg-muted/45 ${selected === item.id ? "bg-primary/[.04]" : ""}`}
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold">
-                      {item.filename}
-                    </p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      ID: <span className="font-mono">{item.idColumn}</span> ·{" "}
-                      {formatDate(item.createdAt)}
-                    </p>
-                  </div>
-                  <div className="ml-3 flex shrink-0 items-center gap-4 text-right">
-                    <div>
-                      <p className="font-mono text-sm font-medium text-destructive">
-                        {item.duplicateRows}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        duplicates
-                      </p>
-                    </div>
-                    <ArrowRight size={14} className="text-muted-foreground" />
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-          {detail.data && (
-            <div className="border-t border-border bg-muted/25 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <p className="text-xs font-extrabold">Pattern groups</p>
-                <span className="font-mono text-[10px] text-primary">
-                  {detail.data.totalRows} rows scanned
-                </span>
-              </div>
-              {(Array.isArray(detail.data.patterns) ? detail.data.patterns : [])
-                .length ? (
-                (Array.isArray(detail.data.patterns)
-                  ? detail.data.patterns
-                  : []
-                ).map((pattern) => (
-                  <div
-                    key={pattern.pattern}
-                    className="mb-2 flex items-center justify-between rounded-md bg-card p-3 text-xs"
-                  >
-                    <span className="font-mono text-muted-foreground">
-                      {pattern.pattern}
-                    </span>
-                    <span className="font-bold">
-                      {pattern.duplicateCount} collisions
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  No duplicate patterns found.
-                </p>
-              )}
-            </div>
-          )}
-        </Panel>
-      </div>
-    </>
-  );
-}
-
 function OriginalModuleFrame({ title, src }: { title: string; src: string }) {
   return (
-    <div className="flex min-h-[calc(100dvh-190px)] flex-col">
+    <div className="flex min-h-[calc(100dvh-130px)] flex-col">
       <div className="mb-3 flex items-center justify-between">
         <div>
           <p className="font-mono text-[10px] font-medium uppercase tracking-[.2em] text-primary">
@@ -2299,7 +1771,7 @@ function OriginalModuleFrame({ title, src }: { title: string; src: string }) {
       <iframe
         title={title}
         src={`${basePath}${src}`}
-        className="min-h-[calc(100dvh-250px)] w-full flex-1 rounded-lg border border-border bg-background"
+        className="min-h-[calc(100dvh-190px)] w-full flex-1 rounded-lg border border-border bg-background"
       />
     </div>
   );
@@ -3195,14 +2667,10 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                     className={toolbarButtonClass}
                     disabled={!filtered.length}
                     onClick={() => {
-                      const blob = new Blob([toCsv([["ID", "Reference", "Subject", "Sender", "Status", "Priority", "Received"], ...filtered.map((t: any) => [t.id, t.dtReference ?? "", t.subject, t.sender, t.status, t.priority, t.createdAt])])], { type: "text/csv;charset=utf-8" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url; a.download = `tickets-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
-                      URL.revokeObjectURL(url);
+                      downloadStyledRows(`tickets-${new Date().toISOString().slice(0, 10)}`, [["ID", "Reference", "Subject", "Sender", "Status", "Priority", "Received"], ...filtered.map((t: any) => [t.id, t.dtReference ?? "", t.subject, t.sender, t.status, t.priority, t.createdAt])], "Tickets");
                     }}
                   >
-                    Export CSV ({filtered.length})
+                    Download Excel ({filtered.length})
                   </button>
                 </span>
               </div>
@@ -3345,10 +2813,10 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
         <div className="reg-wrap" role="region" aria-labelledby="dt-register-heading">
           <div className="mb-2 px-1">
             <h2 id="dt-register-heading" className="text-base font-extrabold tracking-tight">
-              DTI · DTT · DTO register
+              Email Tracking Log
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Click a row (or its reply icon) to open that ticket in the inbox below and start the reply.
+              All incoming emails auto-fetch their DTI &amp; DTT, and every reply you send auto-fetches its DTO. Click a row to reply.
             </p>
           </div>
           <DtRegister onReplyInInbox={startReply} onOpenEmailSettings={onOpenEmailSettings} />
@@ -4589,17 +4057,19 @@ function Chat() {
     setSoundMuted(next);
     try { localStorage.setItem(CHAT_MUTE_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
   };
-  const [call, setCall] = useState<{ room: string; title: string } | null>(
+  const [call, setCall] = useState<{ room: string; title: string; chatId?: number } | null>(
     null,
   );
   const send = useCreateMessage();
   const deleteConversation = useDeleteConversation();
 
   const handleDeleteConversation = async () => {
-    if (!active || active.kind !== "group" || deleteConversation.isPending)
+    if (!active || (active.kind !== "group" && active.kind !== "direct") || deleteConversation.isPending)
       return;
     const confirmed = await confirmDelete({
-      detail: `"${active.name}" and all its messages.`,
+      detail: active.kind === "direct"
+        ? `this private chat and all its messages, for both of you.`
+        : `"${active.name}" and all its messages.`,
     });
     if (!confirmed) return;
     deleteConversation.mutate(
@@ -4620,6 +4090,21 @@ function Chat() {
         },
       },
     );
+  };
+  // "Clear chat": hides the history for me only; the other people keep theirs.
+  const handleClearConversation = async () => {
+    if (!active) return;
+    if (!window.confirm(`Clear this chat for you? "${active.name}" will look empty on your side only.`)) return;
+    try {
+      await apiFetch(`/chat/conversations/${active.id}/clear`, { method: "POST" });
+      void apiFetch(`/chat/conversations/${active.id}/read`, { method: "POST" }).catch(() => undefined);
+      void qc.invalidateQueries({ queryKey: getListMessagesQueryKey(active.id) });
+      void qc.invalidateQueries({ queryKey: getListConversationsQueryKey() });
+      void qc.invalidateQueries({ queryKey: ["comm-conversations"] });
+      void qc.invalidateQueries({ queryKey: ["dm-messages", active.id] });
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "The chat could not be cleared.");
+    }
   };
   const remove = useDeleteMessage();
   const refresh = () =>
@@ -4740,6 +4225,21 @@ function Chat() {
         }
       />
       <div className="grid min-h-[610px] gap-5 xl:grid-cols-[300px_1fr]">
+        <div className="min-w-0 space-y-5">
+        {/* People, my status and channels live here, inside Team chat (not in the sidebar). */}
+        <Panel className="pp-page overflow-hidden">
+          <PanelHead title="People & channels" detail="Click a name to chat · channels below" />
+          <PeopleSidebar
+            onOpenConversation={(conversationId) => {
+              // Open the chat in the big pane of this page instead of a floating window.
+              setConversationSearch("");
+              setSelected(conversationId);
+              void apiFetch(`/chat/conversations/${conversationId}/read`, { method: "POST" }).catch(() => undefined);
+              void conversations.refetch();
+              void qc.invalidateQueries({ queryKey: ["comm-conversations"] });
+            }}
+          />
+        </Panel>
         <Panel className="overflow-hidden">
           <PanelHead
             title="Conversations"
@@ -4756,17 +4256,27 @@ function Chat() {
                       setCall({
                         room: jitsiRoomName(String(active.id)),
                         title: active.name,
+                        chatId: Number(active.id),
                       });
                     }}
                     className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-primary"
                   >
                     <Video size={15} />
                   </button>
-                  {isAdmin && active.kind === "group" && (
+                  <button
+                    type="button"
+                    aria-label="Clear chat"
+                    title="Clear chat (only for you)"
+                    onClick={() => void handleClearConversation()}
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-primary"
+                  >
+                    <Eraser size={15} />
+                  </button>
+                  {((isAdmin && active.kind === "group") || active.kind === "direct") && (
                     <button
                       type="button"
-                      aria-label="Delete group conversation"
-                      title="Delete group conversation"
+                      aria-label={active.kind === "direct" ? "Delete chat" : "Delete group conversation"}
+                      title={active.kind === "direct" ? "Delete chat (for both people)" : "Delete group conversation"}
                       disabled={deleteConversation.isPending}
                       onClick={handleDeleteConversation}
                       className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
@@ -4868,6 +4378,7 @@ function Chat() {
             </>
           )}
         </Panel>
+        </div>
         <Panel className="min-w-0 overflow-hidden">
           <PanelHead
             title={active?.name ?? "Select a conversation"}
@@ -4885,6 +4396,7 @@ function Chat() {
                     setCall({
                       room: jitsiRoomName(String(active.id)),
                       title: active.name,
+                      chatId: Number(active.id),
                     });
                   }}
                   className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-primary"
@@ -4915,7 +4427,8 @@ function Chat() {
                 ) : !visibleMessages.length ? (
                   <Empty icon={Search} title="No matching messages" detail="Change the search text or turn off Pinned only." />
                 ) : (
-                  visibleMessages.map((message) => {
+                  visibleMessages.map((message, index) => {
+                    const m = message as any;
                     const senderEmail = (
                       message as unknown as { senderEmail?: string | null }
                     ).senderEmail;
@@ -4926,118 +4439,144 @@ function Chat() {
                         }
                       ).senderRole ?? "member";
                     const isMine = !!senderEmail && senderEmail === me?.email;
+                    const prev = (index > 0 ? visibleMessages[index - 1] : undefined) as any;
+                    const newDay = !prev || chatDayKey(prev.createdAt) !== chatDayKey(m.createdAt);
+                    const startsGroup = newDay || prev.senderEmail !== m.senderEmail || prev.senderName !== m.senderName;
+                    const react = async (emoji: string) => {
+                      try {
+                        await apiFetch(`/chat/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) });
+                        refresh();
+                      } catch (e) {
+                        setSendError(e instanceof Error ? e.message : "Reaction failed.");
+                      }
+                    };
+                    const translated = translatedChatMessages[Number(message.id)];
+                    const hasAttachment = !!message.attachmentUrl;
+                    const hasReactions = !!m.reactions?.length;
+                    const inlineMeta = !hasAttachment && !hasReactions && !translated;
+                    const meta = (
+                      <span className="chat-meta">
+                        <span>{chatTime(m.createdAt)}</span>
+                        {isMine && <MessageTicks status={m.deliveryStatus} />}
+                      </span>
+                    );
                     return (
-                      <div
-                        key={message.id}
-                        className={`group mb-3 flex gap-2 ${isMine ? "flex-row-reverse" : ""}`}
-                      >
-                        {!isMine && (
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-extrabold text-primary">
-                            {message.senderName.slice(0, 2).toUpperCase()}
+                      <div key={message.id}>
+                        {newDay && (
+                          <div className="chat-day">
+                            <span>{chatDayLabel(m.createdAt)}</span>
                           </div>
                         )}
-                        <div
-                          className={`chat-bubble min-w-0 max-w-[78%] rounded-2xl px-3.5 py-2.5 ${
-                            isMine
-                              ? "chat-bubble-out rounded-br-md"
-                              : "chat-bubble-in rounded-bl-md"
-                          }`}
-                        >
-                          <div className="mb-1 flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-extrabold">
-                              {message.senderName}
-                            </span>
-                            <RoleBadge role={senderRole} />
-                            {isMine && (
-                              <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wide text-muted-foreground">
-                                You
-                              </span>
+                        <div className={`chat-row${isMine ? " is-mine" : ""}${startsGroup ? " is-first" : ""}`}>
+                          {!isMine &&
+                            (startsGroup ? (
+                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-extrabold text-primary">
+                                {message.senderName.slice(0, 2).toUpperCase()}
+                              </div>
+                            ) : (
+                              <div className="h-7 w-7 shrink-0" aria-hidden="true" />
+                            ))}
+                          <div className={`chat-bubble ${isMine ? "chat-bubble-out" : "chat-bubble-in"}`}>
+                            {!isMine && startsGroup && (
+                              <div className="chat-who">
+                                <span>{message.senderName}</span>
+                                {senderRole !== "member" && <RoleBadge role={senderRole} />}
+                              </div>
                             )}
-                          </div>
-                          {message.quotedBody && (
-                            <div className="mt-1 border-l-2 border-primary/40 pl-2 text-[11px] text-muted-foreground">
-                              {message.quotedBody}
+                            {message.quotedBody && <div className="chat-quote">{message.quotedBody}</div>}
+                            {m.pinnedAt && <div className="chat-pin">📌 Pinned</div>}
+                            <div className="chat-text">
+                              {message.body}
+                              {inlineMeta && meta}
                             </div>
-                          )}
-                          {(message as any).pinnedAt && <div className="mb-1 text-[9px] font-black uppercase tracking-wide text-primary">📌 Pinned message</div>}
-                          <p className="whitespace-pre-wrap text-[13.5px] leading-5">{message.body}</p>
-                          <button type="button" onClick={() => void translateChatMessage(Number(message.id), String(message.body ?? ""))} className="mt-1 text-[10px] font-bold text-primary hover:underline">Translate message</button>
-                          {translatedChatMessages[Number(message.id)] && <div className="mt-1 rounded-md border border-primary/20 bg-background/70 p-2 text-xs"><div className="mb-1 text-[9px] font-bold uppercase tracking-wide text-primary">Translation · {chatTargetLanguage.toUpperCase()}</div><p className="whitespace-pre-wrap leading-5">{translatedChatMessages[Number(message.id)]}</p></div>}
-                          {!!(message as any).reactions?.length && <div className="mt-2 flex flex-wrap gap-1">{(message as any).reactions.map((reaction: any) => <button key={reaction.emoji} type="button" title={`${reaction.count} reaction(s)`} onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji: reaction.emoji }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Reaction failed."); } }} className={`rounded-full border px-2 py-0.5 text-[10px] ${reaction.reacted ? "border-primary bg-primary/10" : "border-border bg-background"}`}>{reaction.emoji} {reaction.count}</button>)}</div>}
-                          <div className="mt-2 flex flex-wrap gap-1">{["👍", "❤️", "😂", "👀", "✅"].map((emoji) => <button key={emoji} type="button" aria-label={`React ${emoji}`} title={`React ${emoji}`} onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/reactions`, { method: "POST", body: JSON.stringify({ emoji }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Reaction failed."); } }} className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-background">{emoji}</button>)}</div>
-                          {message.attachmentUrl &&
-                            isAudioAttachment(message) && (
-                              <audio
-                                controls
-                                className="mt-2 h-9 max-w-[260px]"
-                                src={message.attachmentUrl}
-                              />
+                            {translated && (
+                              <div className="chat-translation">
+                                <div className="chat-translation-label">Translation · {chatTargetLanguage.toUpperCase()}</div>
+                                <p className="whitespace-pre-wrap leading-5">{translated}</p>
+                              </div>
                             )}
-                          {message.attachmentUrl &&
-                            !isAudioAttachment(message) && (
+                            {hasReactions && (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {m.reactions.map((reaction: any) => (
+                                  <button
+                                    key={reaction.emoji}
+                                    type="button"
+                                    title={`${reaction.count} reaction(s)`}
+                                    onClick={() => void react(reaction.emoji)}
+                                    className={`rounded-full border px-2 py-0.5 text-[10px] ${reaction.reacted ? "border-primary bg-primary/10" : "border-border bg-background"}`}
+                                  >
+                                    {reaction.emoji} {reaction.count}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {hasAttachment && isAudioAttachment(message) && (
+                              <audio controls className="mt-1 h-9 max-w-[260px]" src={message.attachmentUrl} />
+                            )}
+                            {hasAttachment && !isAudioAttachment(message) && (
                               <a
                                 href={message.attachmentUrl}
-                                download={
-                                  message.attachmentName ?? "attachment"
-                                }
-                                className="mt-2 inline-flex items-center gap-2 rounded border border-border px-2 py-1 text-[10px] font-bold text-primary"
+                                download={message.attachmentName ?? "attachment"}
+                                className="mt-1 inline-flex items-center gap-2 rounded border border-border px-2 py-1 text-[10px] font-bold text-primary"
                               >
                                 <Download size={12} />
-                                {message.attachmentName ??
-                                  "Download attachment"}
+                                {message.attachmentName ?? "Download attachment"}
                               </a>
                             )}
-                          <div className="mt-1 flex items-center justify-end gap-3 text-[10px] font-bold text-muted-foreground">
-                            <span className="font-mono">
-                              {formatDate(message.createdAt)}
-                            </span>
-                            {isMine && <MessageTicks status={(message as any).deliveryStatus} />}
-                            <button
-                              type="button"
-                              aria-label="Copy message text"
-                              onClick={() => { void navigator.clipboard?.writeText(String(message.body ?? "")).catch(() => undefined); }}
-                              className="transition-opacity hover:text-primary"
-                            >
-                              Copy
-                            </button>
-                            {isAdmin && (
+                            {!inlineMeta && <div className="chat-meta-row">{meta}</div>}
+                            <div className="chat-tools" role="toolbar" aria-label="Message actions">
+                              {["👍", "❤️", "😂", "👀", "✅"].map((emoji) => (
+                                <button key={emoji} type="button" aria-label={`React ${emoji}`} title={`React ${emoji}`} onClick={() => void react(emoji)}>
+                                  {emoji}
+                                </button>
+                              ))}
+                              <span className="chat-tools-sep" aria-hidden="true" />
+                              <button type="button" onClick={() => void translateChatMessage(Number(message.id), String(message.body ?? ""))}>
+                                Translate
+                              </button>
                               <button
-                                onClick={() =>
-                                  setQuote({
-                                    id: message.id,
-                                    body: message.body,
-                                  })
-                                }
                                 type="button"
-                                aria-label="Quote message"
-                                className="transition-opacity hover:text-primary"
+                                aria-label="Copy message text"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(String(message.body ?? "")).catch(() => undefined);
+                                }}
                               >
-                                Quote
+                                Copy
                               </button>
-                            )}
-                            {isAdmin && (
-                              <button type="button" onClick={async () => { try { await apiFetch(`/chat/messages/${message.id}/pin`, { method: "POST", body: JSON.stringify({ pinned: !(message as any).pinnedAt }) }); refresh(); } catch (e) { setSendError(e instanceof Error ? e.message : "Pin update failed."); } }} className="transition-opacity hover:text-primary">
-                                {(message as any).pinnedAt ? "Unpin" : "Pin"}
-                              </button>
-                            )}
-                            {isAdmin && (
-                              <button
-                                onClick={async () =>
-                                  (await confirmDelete({
-                                    detail: "This message.",
-                                  })) &&
-                                  remove.mutate(
-                                    { messageId: message.id },
-                                    { onSuccess: refresh },
-                                  )
-                                }
-                                type="button"
-                                aria-label={`Delete message from ${message.senderName}`}
-                                className="transition-opacity hover:text-destructive"
-                              >
-                                Delete
-                              </button>
-                            )}
+                              {isAdmin && (
+                                <button type="button" aria-label="Quote message" onClick={() => setQuote({ id: message.id, body: message.body })}>
+                                  Quote
+                                </button>
+                              )}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await apiFetch(`/chat/messages/${message.id}/pin`, { method: "POST", body: JSON.stringify({ pinned: !m.pinnedAt }) });
+                                      refresh();
+                                    } catch (e) {
+                                      setSendError(e instanceof Error ? e.message : "Pin update failed.");
+                                    }
+                                  }}
+                                >
+                                  {m.pinnedAt ? "Unpin" : "Pin"}
+                                </button>
+                              )}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete message from ${message.senderName}`}
+                                  className="hover:!text-destructive"
+                                  onClick={async () =>
+                                    (await confirmDelete({ detail: "This message." })) &&
+                                    remove.mutate({ messageId: message.id }, { onSuccess: refresh })
+                                  }
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -5126,8 +4665,8 @@ function Chat() {
                         submitMessage();
                       }
                     }}
-                    placeholder="Message this channel… (Enter to send, Shift+Enter for a new line)"
-                    className="min-h-[44px] flex-1 resize-none rounded-md border border-input bg-background p-2.5 text-xs outline-none focus:border-primary"
+                    placeholder="Type a message…  (Enter = send, Shift+Enter = new line)"
+                    rows={1} className="chat-composer-input max-h-36 flex-1 resize-none rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary/20"
                   />
                   <Button
                     type="submit"
@@ -5155,7 +4694,7 @@ function Chat() {
           title={call.title}
           displayName={me.name}
           email={me.email}
-          aiMeetingId={call.title === "Team room" ? "general" : undefined}
+          aiMeetingId={call.title === "Team room" ? "general" : Number.isInteger(call.chatId) ? 1_000_000_000 + (call.chatId as number) : undefined}
         />
       )}
     </>
@@ -5166,6 +4705,9 @@ function Notices() {
   const confirmDelete = useConfirmDelete();
   const qc = useQueryClient();
   const isAdmin = useIsAdmin();
+  const isCloudAdminUser = useCurrentMember()?.role === "superadmin";
+  // A Cloud Administrator broadcast can only be deleted by the Cloud Administrator.
+  const canDeleteNotice = (notice: any) => isCloudAdminUser || notice.broadcast !== true;
   const list = useListNotices({
     query: { queryKey: getListNoticesQueryKey(), refetchInterval: 15000 },
   });
@@ -5218,7 +4760,7 @@ function Notices() {
   const noticePages = Math.max(1, Math.ceil(sortedNotices.length / NOTICE_PAGE));
   const noticePageIndex = Math.min(noticePage, noticePages - 1);
   const pageNotices = sortedNotices.slice(noticePageIndex * NOTICE_PAGE, (noticePageIndex + 1) * NOTICE_PAGE);
-  const shownNoticeIds = shownNotices.map((notice: any) => Number(notice.id));
+  const shownNoticeIds = shownNotices.filter(canDeleteNotice).map((notice: any) => Number(notice.id));
   const allNoticesSelected = shownNoticeIds.length > 0 && shownNoticeIds.every((id: number) => noticeSelected.includes(id));
   const deleteSelectedNotices = async () => {
     setNoticeBulkBusy(true);
@@ -5437,7 +4979,7 @@ function Notices() {
                         <h3 className="text-base font-extrabold tracking-tight">
                           {notice.title}
                         </h3>
-                        <p className="mt-1 text-xs text-muted-foreground">{notice.authorName} · {formatDate(notice.updatedAt)}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{notice.authorName} · {formatDate(notice.updatedAt)}{notice.broadcast === true && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-extrabold text-foreground"><Lock size={10} aria-hidden="true" /> Cloud Admin broadcast</span>}</p>
                         <div className="mt-2 flex flex-wrap gap-1.5">{(notice.pinned || notice.priority === "critical" || notice.priority === "high") && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-black uppercase text-primary">{notice.pinned ? "Pinned · " : ""}{notice.priority ?? "normal"}</span>}{notice.expiresAt && <span className="rounded-full bg-muted px-2 py-0.5 text-[9px] font-bold text-muted-foreground">Expires {formatDate(notice.expiresAt)}</span>}</div>
                         <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground">
                           {notice.body}
@@ -5492,13 +5034,13 @@ function Notices() {
                             >
                               <Pencil size={14} />
                             </button>
-                            <input
+                            {canDeleteNotice(notice) && <input
                               type="checkbox"
                               aria-label={`Select ${notice.title}`}
                               checked={noticeSelected.includes(Number(notice.id))}
                               onChange={() => { setNoticeBulkConfirm(false); setNoticeSelected((prev) => (prev.includes(Number(notice.id)) ? prev.filter((id) => id !== Number(notice.id)) : [...prev, Number(notice.id)])); }}
-                            />
-                            <button
+                            />}
+                            {canDeleteNotice(notice) && <button
                               type="button"
                               aria-label={`Delete ${notice.title}`}
                               onClick={async () =>
@@ -5513,7 +5055,7 @@ function Notices() {
                               className="rounded-lg border border-border p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                             >
                               <Trash2 size={14} />
-                            </button>
+                            </button>}
                           </>
                         )}
                       </div>
@@ -5556,7 +5098,7 @@ function Notices() {
               />
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-[11px] font-bold">Priority<select value={noticePriority} onChange={(event) => setNoticePriority(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-                <label className="space-y-1 text-[11px] font-bold">Audience role<select value={noticeTargetRole} onChange={(event) => setNoticeTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="superadmin">Cloud Administrator</option></select></label>
+                <label className="space-y-1 text-[11px] font-bold">Audience role<select value={noticeTargetRole} onChange={(event) => setNoticeTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="ceo">CEO</option><option value="superadmin">Cloud Administrator</option></select></label>
                 <label className="space-y-1 text-[11px] font-bold">Target team IDs (optional)<input value={noticeTargetTeamIds} onChange={(event) => setNoticeTargetTeamIds(event.target.value)} placeholder="e.g. 2, 4" className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
                 <label className="space-y-1 text-[11px] font-bold">Expiry (optional)<input type="datetime-local" value={noticeExpiresAt} onChange={(event) => setNoticeExpiresAt(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
               </div>
@@ -5690,7 +5232,6 @@ function Monitoring() {
   const monitoring = q.data;
   const degraded = Boolean(monitoring?.errors) || Boolean(inbox.data && !inbox.data.connected);
   const downloadReport = () => {
-    const quote = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
     const rows: unknown[][] = [
       ["Metric", "Value"],
       ["Checked at", monitoring?.checkedAt],
@@ -5700,13 +5241,7 @@ function Monitoring() {
       ["Support inbox", inbox.data?.connected ? `${inbox.data.provider} connected` : "not connected"],
       ...modules.map(([name, value]) => [`Module: ${name}`, value]),
     ];
-    const blob = new Blob([rows.map((row) => row.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `monitoring-${new Date().toISOString().slice(0, 16).replace(":", "")}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadStyledRows(`monitoring-${new Date().toISOString().slice(0, 16).replace(":", "")}`, rows, "Monitoring report");
   };
   const modules = Object.entries(monitoring?.moduleUsage ?? {});
   return (
@@ -6016,7 +5551,7 @@ function CloudAdministrator() {
   // Stealth: everyone else gets an ordinary "not found" page.
   if (member?.role !== "superadmin") return <NotFound />;
   const pages = nav
-    .filter((item) => !["/cloud-administrator", "/customers", "/profile"].includes(item.href))
+    .filter((item) => !["/cloud-administrator", "/platform-owner", "/customers", "/profile"].includes(item.href))
     .map((item) => ({ href: item.href, label: item.label }));
   return (
     <>
@@ -6531,47 +6066,60 @@ function Landing() {
               <div>
                 <p className="text-xs font-bold">Welcome to Digi-Touch</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Developed by Zeeshan-labs
+                  Developed by {OWNER_NAME}
                 </p>
               </div>
             </div>
           </div>
         </div>
         <p className="mt-10 border-t border-border pt-4 text-center text-[11px] text-muted-foreground">
-          Developed by Zeeshan-labs
+          <LegalNotice />
         </p>
       </div>
     </div>
   );
 }
 
+const authDarkVariables = {
+  colorPrimary: "#facc15",
+  colorBackground: "#18181b",
+  colorForeground: "#f4f4f5",
+  colorMutedForeground: "#a1a1aa",
+  colorInput: "#27272a",
+  colorInputForeground: "#f4f4f5",
+  colorNeutral: "#ffffff",
+  colorDanger: "#f87171",
+  borderRadius: "0.6rem",
+};
+
+const authAppearance = {
+  variables: authDarkVariables,
+  layout: { socialButtonsPlacement: "bottom" as const, socialButtonsVariant: "blockButton" as const },
+};
+
 function SignInPage() {
   return (
-    <div className="ods-auth-screen ods-clerk-screen flex min-h-[100dvh] items-center justify-center bg-background px-4">
+    <AuthLampScene>
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
         signUpUrl={`${basePath}/sign-up`}
+        appearance={authAppearance}
       />
-      <p className="fixed inset-x-0 bottom-3 text-center text-[11px] text-muted-foreground">
-        Developed by Zeeshan-labs
-      </p>
-    </div>
+    </AuthLampScene>
   );
 }
 
 function SignUpPage() {
   return (
-    <div className="ods-auth-screen ods-clerk-screen flex min-h-[100dvh] items-center justify-center bg-background px-4">
+    <AuthLampScene>
       <SignUp
         routing="path"
         path={`${basePath}/sign-up`}
         signInUrl={`${basePath}/sign-in`}
+        appearance={authAppearance}
       />
-      <p className="fixed inset-x-0 bottom-3 text-center text-[11px] text-muted-foreground">
-        Developed by Zeeshan-labs
-      </p>
-    </div>
+    </AuthLampScene>
   );
 }
 
@@ -6601,6 +6149,20 @@ function CloudOnly({ children }: { children: React.ReactNode }) {
   return member?.role === "superadmin" ? <>{children}</> : <NotFound />;
 }
 
+/** Billing & Routing: CEO, NOC agents, admin, Senior Operations Manager and Cloud Administrator. (Only the last two can edit.) */
+function BillingAccess({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.isAdmin || member?.role === "ceo" || member?.role === "member" ? <>{children}</> : <NotFound />;
+}
+
+/** Executive dashboard and CEO Desk: the CEO and the Cloud Administrator only. */
+function ExecutiveOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
+}
+
 function ManagementOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
@@ -6614,18 +6176,29 @@ function StaffOnly({ children }: { children: React.ReactNode }) {
   return member?.isAdmin ? <>{children}</> : <NotFound />;
 }
 
+/** Renders one of the connected-account pages for the signed-in role. */
+function WorkToolsRoute({ view }: { view: string }) {
+  const { member } = useCurrentMemberState();
+  return (
+    <Suspense fallback={<AuthLoading />}>
+      <WorkToolsPage view={view} role={member?.role ?? "member"} />
+    </Suspense>
+  );
+}
+
 /** NOC Operations is for verified NOC-level members or staff management roles. */
 function NocDeskOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+  // NOC Agents (role "member") start on L1, so they are let in even before a level is written on their record.
+  return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
 }
 
 /** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
 function NocToolsOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || member?.role === "member" ? <>{children}</> : <NotFound />;
+  return member?.isAdmin || member?.role === "member" || member?.role === "ceo" ? <>{children}</> : <NotFound />;
 }
 
 /** Customers records are Cloud Administrator only; everyone else sees a plain 404. */
@@ -6672,6 +6245,24 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
   const { signOut } = useClerk();
   const { member } = useCurrentMemberState();
   const blocked = Boolean(isSignedIn && member && member.role !== "superadmin" && ["suspended", "disabled"].includes(member.status ?? ""));
+  const [accessBlocked, setAccessBlocked] = useState(false);
+  useEffect(() => {
+    const on = () => setAccessBlocked(true);
+    window.addEventListener("ops-access-blocked", on);
+    return () => window.removeEventListener("ops-access-blocked", on);
+  }, []);
+  if (isSignedIn && accessBlocked) {
+    return (
+      <div className="mt-screen" role="alert">
+        <div className="mt-card">
+          <p className="mt-eyebrow">Digi-Touch Operations</p>
+          <h1 className="mt-title">Access Blocked</h1>
+          <div className="mt-banner">Your access to this workspace has been blocked by the Cloud Administrator. If you think this is a mistake, please contact them.</div>
+          <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* sign-out must still complete */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
   if (!blocked) return <>{children}</>;
   return (
     <div className="mt-screen" role="alert">
@@ -6818,6 +6409,70 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/operations-center"
+          component={() => (
+            <ProtectedPage>
+              <NocDeskOnly>
+                <CloudOpsCenter />
+              </NocDeskOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/my-connections"
+          component={() => (
+            <ProtectedPage><WorkToolsRoute view="connections" /></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/my-calendar"
+          component={() => (
+            <ProtectedPage><WorkToolsRoute view="calendar" /></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/teams"
+          component={() => (
+            <ProtectedPage><WorkToolsRoute view="teams" /></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/team-connect"
+          component={() => (
+            <ProtectedPage><WorkToolsRoute view="team" /></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/customer-mail"
+          component={() => (
+            <ProtectedPage><NocDeskOnly><WorkToolsRoute view="customer" /></NocDeskOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/live-sources"
+          component={() => (
+            <ProtectedPage><NocDeskOnly><WorkToolsRoute view="live" /></NocDeskOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/connections-admin"
+          component={() => (
+            <ProtectedPage><StaffOnly><WorkToolsRoute view="admin" /></StaffOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/advanced-tools/*?"
+          component={() => (
+            <ProtectedPage>
+              <NocDeskOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <AdvancedToolsPage />
+                </Suspense>
+              </NocDeskOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/noc-setup"
           component={() => (
             <ProtectedPage>
@@ -6834,6 +6489,82 @@ function AppRouter() {
           component={() => (
             <ProtectedPage>
               <MyWorkspace />
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/platform-owner"
+          component={() => (
+            <ProtectedPage>
+              <CloudOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <PlatformOwnerPage />
+                </Suspense>
+              </CloudOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/executive"
+          component={() => (
+            <ProtectedPage>
+              <ExecutiveOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <ExecutivePage />
+                </Suspense>
+              </ExecutiveOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/ceo-desk"
+          component={() => (
+            <ProtectedPage>
+              <ExecutiveOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <ExecutiveDesk />
+                </Suspense>
+              </ExecutiveOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/share-with-ceo"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <ShareWithCeo />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/app-requests"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <AppRequestsPage />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/tasks"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <TasksCenter />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/insights"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <InsightsPage />
+              </Suspense>
             </ProtectedPage>
           )}
         />
@@ -6872,6 +6603,18 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/billing-routing"
+          component={() => (
+            <ProtectedPage>
+              <BillingAccess>
+                <Suspense fallback={<AuthLoading />}>
+                  <CarrierBilling />
+                </Suspense>
+              </BillingAccess>
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/profile"
           component={() => (
             <ProtectedPage>
@@ -6880,6 +6623,7 @@ function AppRouter() {
           )}
         />
         <Route path="/portal" component={CustomerPortal} />
+        <Route path="/live-support-portal" component={LiveSupportPortal} />
         <Route
           path="/portal/track/:token"
           component={({ params }) => <PortalTrack token={params.token} />}
@@ -6905,10 +6649,12 @@ function ClerkProviderWithRoutes() {
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
       localization={{
+        dividerText: "or continue with",
+        socialButtonsBlockButton: "{{provider|titleize}}",
         signIn: {
           start: {
             title: "Welcome back",
-            subtitle: "Sign in to access your account",
+            subtitle: "Enter your details to access your account",
           },
         },
         signUp: {

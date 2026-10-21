@@ -1,4 +1,5 @@
 // @ts-nocheck -- Clerk session resources are loosely typed here
+import { downloadStyledRows } from "@/lib/styled-export";
 import { useEffect, useState } from "react";
 import { useAuth, useUser } from "@clerk/react";
 import { Loader2 } from "lucide-react";
@@ -42,16 +43,8 @@ export function ProfileSecurity({ profile }: { profile?: any }) {
   };
 
   const exportMine = () => {
-    const quote = (v: unknown) => {
-      const t = String(v ?? "");
-      return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
-    };
     const rows = [["Field", "Value"], ["Name", profile?.name], ["Email", profile?.email], ["Role", profile?.role], ["Phone", profile?.phone], ["Job title", profile?.jobTitle], ["Department", profile?.department], ["Location", profile?.location], ["Member since", profile?.memberSince], ["About", profile?.bio]];
-    const blob = new Blob([rows.map((r) => r.map(quote).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "my-profile.csv"; a.click();
-    URL.revokeObjectURL(url);
+    downloadStyledRows("my-profile", rows, "My profile details");
   };
 
   return (
@@ -77,7 +70,7 @@ export function ProfileSecurity({ profile }: { profile?: any }) {
           <button type="button" className="tk-btn tk-btn-ghost" disabled={busy || !others.length} onClick={() => void signOutOthers()}>
             {busy ? "Signing out…" : others.length ? `Sign out ${others.length} other device${others.length === 1 ? "" : "s"}` : "No other devices"}
           </button>
-          <button type="button" className="tk-btn tk-btn-ghost" onClick={exportMine} disabled={!profile}>Download my details (CSV)</button>
+          <button type="button" className="tk-btn tk-btn-ghost" onClick={exportMine} disabled={!profile}>Download my details (Excel)</button>
           {notifState === "unsupported" ? null : notifState === "granted" ? (
             <span className="tk-muted" style={{ alignSelf: "center", fontSize: 12 }}>Desktop notifications are on (shown when this tab is in the background).</span>
           ) : notifState === "denied" ? (

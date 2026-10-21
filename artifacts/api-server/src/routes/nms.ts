@@ -19,12 +19,14 @@ import { Router, type IRouter, type Request } from "express";
 import { cliValidate } from "../lib/nms-http";
 import { normalizeAlarm, type NormalizedAlarm } from "../lib/nms-normalize";
 import { verifyWebhook } from "../lib/webhook-auth";
+import { keyLock } from "../lib/key-lock";
 import { DEFAULT_PREFS, emailAccess, sanitizePrefs } from "../lib/email-prefs";
 import { buildHandoverDraft } from "../lib/handover-summary";
 import { getAgents } from "../lib/noc-engine";
 import { ownerEmailFrom } from "../lib/roles";
 import { publish } from "../lib/realtime";
 import { activity, create, records, update, withDates, type Stored } from "./operation";
+import { afterAlarmChange, noteAlarmResolvedOnTicket, notifySlack, openTicketForAlarm } from "./nms-actions";
 
 export const publicNmsRouter: IRouter = Router();
 const router: IRouter = Router();
@@ -72,7 +74,13 @@ async function incidentMemberIds(): Promise<number[]> {
   }
 }
 
-export async function ingest(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
+// Two webhooks for the same alarm are handled one after the other, so they cannot both create a record.
+const lockAlarm = keyLock();
+export function ingest(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
+  return lockAlarm(a.dedupeKey, () => ingestUnlocked(a));
+}
+
+async function ingestUnlocked(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
   const existing = (await records(ALARM)).find((r) => r.payload.dedupeKey === a.dedupeKey);
   const now = new Date().toISOString();
 
@@ -89,6 +97,16 @@ export async function ingest(a: NormalizedAlarm): Promise<{ key: string; action:
     await update(ALARM, existing.id, next);
     const channelId = Number(existing.payload.channelId ?? 0);
     if (channelId && wasFiring && a.status === "resolved") await postBotMessage(channelId, alarmText(a));
+    // Follow-ups run only on a real transition, so repeated "still firing" webhooks stay silent (idempotent).
+    if (wasFiring && a.status === "resolved") {
+      const shown = { ...a, severity: String(existing.payload.severity ?? a.severity) };
+      afterAlarmChange(() => notifySlack(shown, "resolved"), "slack-resolved");
+      const ticketId = Number(existing.payload.ticketId ?? 0);
+      if (ticketId) afterAlarmChange(() => noteAlarmResolvedOnTicket(ticketId, shown), "ticket-note-resolved");
+    } else if (!wasFiring && a.status === "firing") {
+      afterAlarmChange(() => notifySlack(a, "firing"), "slack-refire");
+      if (!existing.payload.ticketId) afterAlarmChange(() => openTicketForAlarm(existing.id, a), "ticket-refire");
+    }
     return { key: a.dedupeKey, action: a.status === "resolved" ? "resolved" : "updated", alarmId: existing.id };
   }
   if (a.status === "resolved") return { key: a.dedupeKey, action: "ignored" };
@@ -110,6 +128,8 @@ export async function ingest(a: NormalizedAlarm): Promise<{ key: string; action:
     await postBotMessage(channelId, alarmText(a));
   }
   await activity("Alarm received", "noc", `[${a.severity}] ${a.host}: ${a.summary}`.slice(0, 200));
+  afterAlarmChange(() => notifySlack(a, "firing"), "slack-new");
+  afterAlarmChange(() => openTicketForAlarm(alarm.id, a), "ticket-new");
   publish({ type: "tickets-changed", reason: "alarm" });
   return { key: a.dedupeKey, action: channelId ? "incident-opened" : "created", alarmId: alarm.id };
 }
@@ -119,8 +139,12 @@ publicNmsRouter.post("/v1/alarms/webhook/:source", async (req, res): Promise<voi
   const auth = String(req.headers.authorization ?? "");
   const check = verifyWebhook({
     secret: process.env.NMS_WEBHOOK_SECRET,
-    token: String(req.headers["x-webhook-token"] ?? req.query.token ?? ""),
+    // The secret in the URL (?token=) is refused unless ALARM_ALLOW_URL_TOKEN=on: URLs end up in proxy and browser logs.
+    token: String(req.headers["x-webhook-token"] ?? (process.env.ALARM_ALLOW_URL_TOKEN === "on" ? req.query.token : "") ?? ""),
     bearer: auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "",
+    // HMAC of the raw body (captured in app.ts). Lets a sender prove the body was not altered, without sending the secret.
+    signature: String(req.headers["x-signature"] ?? ""),
+    rawBody: (req as Request & { rawBody?: string }).rawBody ?? null,
   });
   if (!check.ok) {
     res.status(check.reason === "disabled" ? 503 : 401).json({ error: check.reason === "disabled" ? "Alarm webhook is not configured." : "Unauthorized" });

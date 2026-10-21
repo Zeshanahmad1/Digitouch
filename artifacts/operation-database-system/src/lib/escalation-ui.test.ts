@@ -38,3 +38,49 @@ test("status text and filter", () => {
   assert.equal(matchesFilter({ ticketRef: "DT-9" }, "zzz"), false);
   assert.equal(matchesFilter({ ticketRef: "DT-9" }, "  "), true);
 });
+
+import { escalationStats, escalationsCsv, minutesText } from "./escalation-ui.ts";
+
+const NOW = Date.parse("2026-10-14T12:00:00Z");
+test("stats count waiting, no-answer, undelivered and average ack time", () => {
+  const received = [{ status: "open" }, { status: "acknowledged", createdAt: "2026-10-14T10:00:00Z", ackAt: "2026-10-14T10:30:00Z" }];
+  const sent = [
+    { status: "open", senderTold: true, delivery: { overall: "failed" } },
+    { status: "open", delivery: { overall: "delivered" } },
+    { status: "acknowledged", createdAt: "2026-10-14T09:00:00Z", ackAt: "2026-10-14T10:30:00Z" },
+  ];
+  const s = escalationStats(received, sent, NOW);
+  assert.equal(s.waitingForMe, 1);
+  assert.equal(s.sentOpen, 2);
+  assert.equal(s.noAnswer, 1);
+  assert.equal(s.notDelivered, 1);
+  assert.equal(s.acknowledgedToday, 2);
+  assert.equal(s.avgAckMinutes, 60);
+});
+test("stats with nothing are zero / unknown", () => {
+  const s = escalationStats([], [], NOW);
+  assert.deepEqual([s.waitingForMe, s.avgAckMinutes], [0, null]);
+});
+test("minute text", () => {
+  assert.equal(minutesText(null), "—");
+  assert.equal(minutesText(45), "45 min");
+  assert.equal(minutesText(125), "2 h 5 min");
+  assert.equal(minutesText(120), "2 h");
+});
+test("csv quotes commas, hides newlines and neutralises formulas", () => {
+  const csv = escalationsCsv([{ ticketRef: "DTT-1", subject: 'Link, "down"', reason: "=cmd()\nline", status: "open", hop: "L1 → L2", createdAt: "x" }]);
+  const [head, row] = csv.split("\r\n");
+  assert.ok(head.startsWith("Ticket,Subject"));
+  assert.ok(row.includes('"Link, ""down"""'));
+  assert.ok(row.includes("'=cmd() line"));
+  assert.ok(!row.includes("\n"));
+});
+
+import { canDeleteEscalation } from "./escalation-ui.ts";
+test("delete rule matches the server", () => {
+  const done = { fromId: 1, toId: 2, status: "acknowledged" };
+  assert.equal(canDeleteEscalation({ ...done, status: "open" }, 1, false), false);
+  assert.equal(canDeleteEscalation({ ...done, status: "open" }, 1, true), true);
+  assert.equal(canDeleteEscalation(done, 2, false), true);
+  assert.equal(canDeleteEscalation(done, 5, false), false);
+});
