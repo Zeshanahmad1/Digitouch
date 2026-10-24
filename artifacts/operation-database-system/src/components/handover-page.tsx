@@ -7,6 +7,7 @@ import { handoverReportHtml, openPrintReport } from "@/lib/print-report";
 import { pruneSelection, toggleAll, toggleId } from "@/lib/selection";
 import { Collapsible, useUndoDelete } from "@/components/ui-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
+import { poll } from "@/lib/poll";
 
 const field = "w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary";
 
@@ -21,7 +22,7 @@ export default function HandoverPage() {
   const [selected, setSelected] = useState([]);
 
   const members = useQuery({ queryKey: ["tasks", "members"], queryFn: () => apiFetch("/team/members"), retry: false, staleTime: 60000 });
-  const list = useQuery({ queryKey: ["handover", box], queryFn: () => apiFetch(`/handover?box=${box}`), refetchInterval: 30000 });
+  const list = useQuery({ queryKey: ["handover", box], queryFn: () => apiFetch(`/handover?box=${box}`), refetchInterval: poll(30000) });
   const refresh = () => qc.invalidateQueries({ queryKey: ["handover"] });
   const undo = useUndoDelete(async (ids) => { await apiFetch("/handover/delete", { method: "POST", body: JSON.stringify({ ids }) }).catch(() => undefined); refresh(); });
   const rows = useMemo(() => (Array.isArray(list.data) ? list.data : []).filter((r) => !undo.hidden.includes(r.id)), [list.data, undo.hidden]);

@@ -79,34 +79,9 @@ const REST: { inbound: string[]; outbound: string[] } = { inbound: [], outbound:
 export const CONNECTORS: ConnectorDef[] = [
   /* ---------------- Project & Work Management ---------------- */
   {
-    id: "trello", name: "Trello", group: "project", provider: "Atlassian Trello", implementation: "live_test", category: "trello", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["read"], defaultEndpoint: "https://api.trello.com", events: REST,
-    test: { method: "GET", path: "/1/members/me?fields=id", authMethod: "api_key_header", apiKeyHeader: "Authorization", secretFormat: 'OAuth oauth_consumer_key="<key>", oauth_token="<token>"' },
-    note: "Connection test only. Board and card synchronization is not built; field mapping and conflict rules must be agreed first.",
-  },
-  {
-    id: "asana", name: "Asana", group: "project", provider: "Asana", implementation: "live_test", category: "asana", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["default (read)"], defaultEndpoint: "https://app.asana.com", events: REST,
-    test: { method: "GET", path: "/api/1.0/users/me", authMethod: "bearer", secretFormat: "Personal access token" },
-    note: "Connection test only. Task synchronization is not built.",
-  },
-  {
     id: "jira", name: "Jira", group: "project", provider: "Atlassian Jira Cloud", implementation: "live_test", category: "jira", access: "desk",
     capabilities: ["connection-test"], requiredPermissions: ["read:jira-user"], defaultEndpoint: "https://your-site.atlassian.net", events: REST,
     test: { method: "GET", path: "/rest/api/3/myself", authMethod: "basic", secretFormat: "account-email:api-token" },
-  },
-  {
-    id: "linear", name: "Linear", group: "project", provider: "Linear", implementation: "live_test", category: "linear", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["read"], defaultEndpoint: "https://api.linear.app", events: REST,
-    test: {
-      method: "POST", path: "/graphql", body: { query: "{ viewer { id } }" }, authMethod: "api_key_header", apiKeyHeader: "Authorization", secretFormat: "Personal API key (sent without the word Bearer)",
-      verify: (b) => (b?.errors?.length ? "Linear rejected the request." : b?.data?.viewer?.id ? null : "The service answered, but did not accept the credentials."),
-    },
-  },
-  {
-    id: "clickup", name: "ClickUp", group: "project", provider: "ClickUp", implementation: "live_test", category: "clickup", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["read"], defaultEndpoint: "https://api.clickup.com", events: REST,
-    test: { method: "GET", path: "/api/v2/user", authMethod: "api_key_header", apiKeyHeader: "Authorization", secretFormat: "Personal API token (sent without the word Bearer)" },
   },
 
   /* ---------------- Communication & Documents ---------------- */
@@ -116,11 +91,6 @@ export const CONNECTORS: ConnectorDef[] = [
     events: { inbound: [], outbound: ["alarm.firing (P1, P2)", "alarm.resolved (P1, P2)"] },
     test: { method: "POST", path: "/auth.test", authMethod: "bearer", secretFormat: "Bot token (xoxb-…)", verify: (b) => (b?.ok === true ? null : `Slack rejected the token${b?.error ? ` (${String(b.error).slice(0, 60)})` : ""}.`) },
     note: "Posts one message when a P1/P2 alarm starts and one when it resolves, to the channel set on the integration. Inbound Slack events are not built.",
-  },
-  {
-    id: "notion", name: "Notion", group: "communication", provider: "Notion", implementation: "live_test", category: "notion", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["read content"], defaultEndpoint: "https://api.notion.com", events: REST,
-    test: { method: "GET", path: "/v1/users/me", headers: { "Notion-Version": "2022-06-28" }, authMethod: "bearer", secretFormat: "Internal integration secret" },
   },
 
   /* ---------------- Monitoring & Observability ---------------- */
@@ -148,16 +118,6 @@ export const CONNECTORS: ConnectorDef[] = [
       verify: (b) => (b?.error ? "Zabbix rejected the token." : Array.isArray(b?.result) ? null : "The endpoint did not answer like the Zabbix API."),
     },
   },
-  {
-    id: "sentry", name: "Sentry", group: "monitoring", provider: "Sentry", implementation: "live_test", category: "sentry", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["org:read"], defaultEndpoint: "https://sentry.io", events: REST,
-    test: { method: "GET", path: "/api/0/organizations/", authMethod: "bearer", secretFormat: "Auth token" },
-  },
-  {
-    id: "datadog", name: "Datadog", group: "monitoring", provider: "Datadog", implementation: "live_test", category: "datadog", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["API key"], defaultEndpoint: "https://api.datadoghq.com", events: REST,
-    test: { method: "GET", path: "/api/v1/validate", authMethod: "api_key_header", apiKeyHeader: "DD-API-KEY", secretFormat: "API key (use the site-specific endpoint, e.g. api.datadoghq.eu)", verify: (b) => ok(b, "valid") },
-  },
 
   /* ---------------- Network & Infrastructure ---------------- */
   { id: "prtg", name: "PRTG", group: "network", provider: "Paessler", implementation: "live_test", category: "prtg", access: "desk",
@@ -184,18 +144,8 @@ export const CONNECTORS: ConnectorDef[] = [
     capabilities: ["connection-test"], requiredPermissions: ["read-only fine-grained token"], defaultEndpoint: "https://api.github.com", events: REST,
     test: { method: "GET", path: "/user", headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, authMethod: "bearer", secretFormat: "Personal access token" },
   },
-  {
-    id: "gitlab", name: "GitLab", group: "devops", provider: "GitLab", implementation: "live_test", category: "gitlab", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["read_api"], defaultEndpoint: "https://gitlab.com", events: REST,
-    test: { method: "GET", path: "/api/v4/user", authMethod: "api_key_header", apiKeyHeader: "PRIVATE-TOKEN", secretFormat: "Personal access token" },
-  },
 
   /* ---------------- Automation & Integration ---------------- */
-  {
-    id: "n8n", name: "n8n", group: "automation", provider: "n8n", implementation: "live_test", category: "n8n", access: "desk",
-    capabilities: ["connection-test"], requiredPermissions: ["API key"], defaultEndpoint: "https://your-n8n.example.com", events: REST,
-    test: { method: "GET", path: "/api/v1/workflows?limit=1", authMethod: "api_key_header", apiKeyHeader: "X-N8N-API-KEY", secretFormat: "n8n API key" },
-  },
   { id: "webhooks", name: "Webhooks", group: "automation", provider: "This application", implementation: "page", href: "/advanced-tools/webhooks", access: "desk",
     capabilities: ["alarm-webhook"], requiredPermissions: [], events: { inbound: ["POST /api/v1/alarms/webhook/:source"], outbound: [] } },
 

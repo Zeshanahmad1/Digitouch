@@ -7,6 +7,7 @@ import { Loader2, Copy, Printer, X, Eye, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { HideShow, SortTh, useSort } from "@/components/page-tools";
 import { printExecutiveReport } from "@/components/executive-report";
+import { poll } from "@/lib/poll";
 
 const TOTALS = [
   ["open", "Open tickets"], ["slaBreached", "SLA breached"], ["slaRisk", "SLA at risk (<1h)"], ["escalated", "Escalated"],
@@ -126,8 +127,8 @@ export default function ExecutivePage() {
   const [days, setDays] = useState(7);
   const [open, setOpen] = useState(null);
   const [copied, setCopied] = useState(false);
-  const q = useQuery({ queryKey: ["executive-summary", days], queryFn: () => apiFetch(`/executive/summary?days=${days}`), refetchInterval: 30000 });
-  const shares = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["executive-summary", days], queryFn: () => apiFetch(`/executive/summary?days=${days}`), refetchInterval: poll(30000) });
+  const shares = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: poll(30000) });
   const cust = useSort(q.data?.customers ?? [], { name: (c) => c.name, open: (c) => c.open, breached: (c) => c.breached, raised: (c) => c.raised }, { key: "breached", dir: "desc" });
   const ppl = useSort(q.data?.people ?? [], { name: (p) => p.name, open: (p) => p.open, resolved: (p) => p.resolved, breached: (p) => p.breached }, { key: "open", dir: "desc" });
   if (q.isLoading) return <p className="tk-center"><Loader2 className="animate-spin" size={16} /> Loading…</p>;

@@ -1,9 +1,8 @@
 /**
  * Per-agent email preferences, and who may touch the SHARED mailbox settings.
  * Personal preferences: every active team member (NOC agents included).
- * Shared mailbox credentials (IMAP/SMTP passwords): staff only by default, because one
- * L1 agent could otherwise read or change the mailbox for the whole team. An owner can
- * turn on NOC_AGENTS_CAN_EDIT_MAILBOX to grant agents full edit access.
+ * Shared mailbox setup (connect, test, sync, edit): NOC agents, CEO and staff. Read-only members
+ * may view it. Only admins can disconnect it. NOC_AGENTS_CAN_EDIT_MAILBOX is no longer needed.
  */
 export type EmailPrefs = {
   notifyOnCreate: boolean; notifyOnAssign: boolean; notifyOnEscalate: boolean; notifyOnResolve: boolean;
@@ -48,11 +47,12 @@ export function sanitizePrefs(input: unknown): EmailPrefs {
   };
 }
 
-export type EmailAccess = { personalPrefs: boolean; sharedMailbox: "none" | "masked" | "full"; sharedMailboxEdit: boolean };
+export type EmailAccess = { personalPrefs: boolean; sharedMailbox: "none" | "masked" | "full"; sharedMailboxEdit: boolean; canDisconnect: boolean };
 
 export function emailAccess(role: string, opts: { agentsCanEditMailbox?: boolean } = {}): EmailAccess {
   const staff = ["admin", "super_admin", "superadmin"].includes(role);
-  if (staff) return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true };
-  if (role === "member") return opts.agentsCanEditMailbox ? { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true } : { personalPrefs: true, sharedMailbox: "masked", sharedMailboxEdit: false };
-  return { personalPrefs: false, sharedMailbox: "none", sharedMailboxEdit: false };
+  if (staff) return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: true };
+  if (role === "member" || role === "ceo") return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: false };
+  if (role === "read_only_member") return { personalPrefs: false, sharedMailbox: "masked", sharedMailboxEdit: false, canDisconnect: false };
+  return { personalPrefs: false, sharedMailbox: "none", sharedMailboxEdit: false, canDisconnect: false };
 }

@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { specsByCategory, useConnectorCatalog, CATALOG_KEY } from "@/lib/connector-catalog";
+import { poll } from "@/lib/poll";
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—");
 const TONE = {
@@ -41,7 +42,7 @@ function Card({ title, source, sourceKind, children }) {
 const Big = ({ n, label, tone }) => <div><p className={`text-2xl font-extrabold ${tone ?? ""}`}>{n ?? "—"}</p><p className="text-[11px] text-muted-foreground">{label}</p></div>;
 
 function Overview() {
-  const q = useQuery({ queryKey: ["ops-overview"], queryFn: () => apiFetch<any>("/ops/overview"), refetchInterval: 15000 });
+  const q = useQuery({ queryKey: ["ops-overview"], queryFn: () => apiFetch<any>("/ops/overview"), refetchInterval: poll(15000) });
   const o = q.data;
   const exportCsv = () => {
     if (!o) return;
@@ -152,7 +153,7 @@ function Events({ url }) {
 
 function Integrations({ canManage }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["ops-integrations"], queryFn: () => apiFetch<any[]>("/ops/integrations"), refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["ops-integrations"], queryFn: () => apiFetch<any[]>("/ops/integrations"), refetchInterval: poll(20000) });
   const [editing, setEditing] = useState<any>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
@@ -225,7 +226,7 @@ const emptyDevice = { name: "", kind: "switch", vendor: "", model: "", endpoint:
 
 function Devices({ canManage, isStaff }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["ops-devices"], queryFn: () => apiFetch<any[]>("/ops/devices"), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["ops-devices"], queryFn: () => apiFetch<any[]>("/ops/devices"), refetchInterval: poll(30000) });
   // Starts in the server's name order; click a header to sort (Status: worst first when descending).
   const DEV_SEVERITY: Record<string, number> = { down: 3, degraded: 2, up: 1, unknown: 0 };
   const devSort = useSort(q.data ?? [], { name: (d) => d.name, site: (d) => d.site, environment: (d) => d.environment, status: (d) => DEV_SEVERITY[d.status] ?? 0, lastCheck: (d) => (d.lastCheckAt ? Date.parse(d.lastCheckAt) : 0) }, { key: "name", dir: "asc" });

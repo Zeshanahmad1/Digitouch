@@ -19,7 +19,7 @@ export type RealtimeEvent =
   | { type: "followup"; id: number; ticketReference: string | null; from: string }
   | { type: "reply-deleted"; ids: number[] }
   | { type: "support-chat"; kind: "open" | "message"; ticketId: number; ticketReference: string | null; from: string; subject: string }
-  | { type: "tickets-changed"; reason: string }
+  | { type: "tickets-changed"; reason: string; severity?: string }
   | { type: "meeting-ai"; meetingId: number; active: boolean }
   | { type: "access-changed" }
   | { type: "member-changed"; memberId: number }
@@ -28,12 +28,14 @@ export type RealtimeEvent =
   | { type: "ceo-share"; action: "new" | "update"; id: number }
   | { type: "complaint-alert"; ref: string; subject: string; requesterType: string; requesterName: string; priority: string; soundRoles: string[] }
   // Private events (sent with publishTo, to named people only)
+  | { type: "notify"; title: string; link: string }
   | { type: "typing"; conversationId: number; memberId: number; name: string }
   | { type: "chat-status"; conversationId: number; status: "delivered" | "read"; by: number }
   | { type: "call"; callId: string; conversationId: number; from: number; fromName: string; signal: "invite" | "accept" | "reject" | "offer" | "answer" | "candidate" | "end"; sdp?: string; candidate?: Record<string, unknown>; reason?: string }
   // Broadcast, no private content
   | { type: "presence"; memberId: number; statusPreset: string; statusText: string }
-  | { type: "channels-changed" };
+  | { type: "channels-changed" }
+  | { type: "nodes-changed" };
 
 const clients = new Set<Response>();
 /** Which team member owns each connection (only set when the stream route knows who is connected). */

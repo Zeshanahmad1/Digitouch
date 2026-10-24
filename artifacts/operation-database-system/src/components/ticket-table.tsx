@@ -16,6 +16,9 @@ export type TicketRow = {
   requesterCompany?: string | null;
   linkedDtos?: string[] | null;
   retentionFlag?: boolean | null;
+  ticketType?: string | null;
+  holdState?: string | null;
+  resolvedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   trackUrl?: string | null;
@@ -32,7 +35,34 @@ const statusStyle: Record<string, string> = {
   open: "bg-warning/10 text-warning border-warning/25",
   "in-progress": "bg-primary/10 text-primary border-primary/25",
   resolved: "bg-success/10 text-success border-success/25",
+  closed: "bg-muted text-muted-foreground border-border",
+  pending: "bg-info/10 text-info border-info/25",
+  "on-hold": "bg-muted text-foreground border-border",
 };
+/** Solved tickets show as "Closed" once they have been solved for this many days (display only; nothing is changed in the data). */
+export const CLOSED_AFTER_DAYS = 7;
+const TYPE_OPTIONS = [
+  { value: "", label: "—" },
+  { value: "question", label: "Question" },
+  { value: "incident", label: "Incident" },
+  { value: "problem", label: "Problem" },
+  { value: "task", label: "Task" },
+];
+const typeStyle: Record<string, string> = {
+  incident: "bg-destructive/10 text-destructive",
+  problem: "bg-warning/10 text-warning",
+  question: "bg-info/10 text-info",
+  task: "bg-muted text-muted-foreground",
+};
+/** The status shown to people: Pending / On hold win over the base status; old Solved tickets read "Closed". */
+export function shownStatus(t: Pick<TicketRow, "status" | "holdState" | "resolvedAt">): string {
+  if (t.holdState === "pending" || t.holdState === "on-hold") return t.holdState;
+  if (t.status === "resolved" && t.resolvedAt) {
+    const age = Date.now() - Date.parse(t.resolvedAt);
+    if (Number.isFinite(age) && age > CLOSED_AFTER_DAYS * 86_400_000) return "closed";
+  }
+  return t.status;
+}
 
 /** Highlighted, always-first [DTIxxx] / [DTOxxx] tag. */
 export function DtTag({
@@ -101,7 +131,7 @@ export function TicketTable({
   // Starts in the order the page gives (no change); click a header to sort, click again to reverse.
   const sortApi = useSort(tickets, {
     ref: (t) => t.dtReference || t.dtiNumber || String(t.id), subject: (t) => t.subject, company: (t) => t.requesterCompany,
-    priority: (t) => PRIORITY_RANK[String(t.priority).toLowerCase()] ?? 0, status: (t) => t.status, received: (t) => Date.parse(t.createdAt),
+    priority: (t) => PRIORITY_RANK[String(t.priority).toLowerCase()] ?? 0, status: (t) => shownStatus(t), type: (t) => t.ticketType, received: (t) => Date.parse(t.createdAt),
   }, { key: "page-order", dir: "desc" });
   const rows = sortApi.sorted;
   const allSelected =
@@ -131,11 +161,12 @@ export function TicketTable({
     <table className="saas-table zd-table">
       <colgroup>
         {isAdmin && <col style={{ width: 40 }} />}
-        <col style={{ width: "15%" }} />
+        <col style={{ width: "14%" }} />
         <col />
-        <col style={{ width: "15%" }} />
+        <col style={{ width: "12%" }} />
+        <col style={{ width: "9%" }} />
+        <col style={{ width: "11%" }} />
         <col style={{ width: "13%" }} />
-        <col style={{ width: "15%" }} />
         <col style={{ width: "11%" }} />
       </colgroup>
       <thead>
@@ -148,6 +179,7 @@ export function TicketTable({
           <SortTh api={sortApi} k="ref">Ticket</SortTh>
           <SortTh api={sortApi} k="subject">Subject &amp; sender</SortTh>
           <SortTh api={sortApi} k="company">Company</SortTh>
+          <SortTh api={sortApi} k="type">Type</SortTh>
           <SortTh api={sortApi} k="priority">Priority</SortTh>
           <SortTh api={sortApi} k="status">Status</SortTh>
           <SortTh api={sortApi} k="received">Received</SortTh>
@@ -201,6 +233,16 @@ export function TicketTable({
               </td>
               <td>
                 <InlineSelect
+                  label="Type"
+                  value={t.ticketType ?? ""}
+                  disabled={!editable}
+                  options={TYPE_OPTIONS}
+                  tone={(v) => typeStyle[v] ?? "bg-muted text-muted-foreground"}
+                  onSave={(v) => onEdit!(t.id, { ticketType: v })}
+                />
+              </td>
+              <td>
+                <InlineSelect
                   label="Priority"
                   value={t.priority}
                   disabled={!editable}
@@ -212,15 +254,18 @@ export function TicketTable({
               <td>
                 <InlineSelect
                   label="Status"
-                  value={t.status}
+                  value={shownStatus(t)}
                   disabled={!editable}
                   options={[
                     { value: "open", label: "Open" },
                     { value: "in-progress", label: "In progress" },
-                    { value: "resolved", label: "Resolved" },
+                    { value: "pending", label: "Pending (waiting for customer)" },
+                    { value: "on-hold", label: "On hold (waiting for others)" },
+                    { value: "resolved", label: "Solved" },
+                    ...(shownStatus(t) === "closed" ? [{ value: "closed", label: "Closed" }] : []),
                   ]}
                   tone={(v) => statusStyle[v] ?? statusStyle.open}
-                  onSave={(v) => onEdit!(t.id, { status: v })}
+                  onSave={(v) => (v === "closed" ? undefined : onEdit!(t.id, v === "pending" || v === "on-hold" ? { holdState: v } : { status: v }))}
                 />
               </td>
               <td className="zd-date">

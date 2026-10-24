@@ -19,6 +19,8 @@ import {
   describeCors,
   securityHeaders,
 } from "./lib/security";
+import { ipBlockGuard, strike, trackSignedIn } from "./lib/ip-guard";
+import { bigBodyPrefixes, bodyLimitsFromEnv, wantsBigBody } from "./lib/body-limits";
 
 const app: Express = express();
 app.disable("x-powered-by");
@@ -42,6 +44,8 @@ app.use(
     },
   }),
 );
+// Blocked addresses (see lib/ip-guard.ts) are refused first, before the sign-in proxy, body parsing or any database work.
+app.use(ipBlockGuard());
 // Sign-in / sign-up brute-force guard. Only the password / code ATTEMPTS and new sign-ups are counted (never the
 // page loads or session refreshes), and the limits are generous so a whole office behind one address is never locked out.
 // Per-account lockout and bot protection are Clerk dashboard settings (see the note delivered with this change).
@@ -55,6 +59,7 @@ app.use(
     key: clientIp,
     disabled: process.env.RATE_LIMIT_DISABLED === "1",
     when: (req) => req.method === "POST" && /\/sign_ins\/[^/]+\/attempt_(first|second)_factor$/.test(authUrl(req)),
+    onLimited: (req) => strike(req, "sign-in"),
   }),
 );
 app.use(
@@ -66,6 +71,7 @@ app.use(
     key: clientIp,
     disabled: process.env.RATE_LIMIT_DISABLED === "1",
     when: (req) => req.method === "POST" && /\/sign_ups(\/[^/]+\/(prepare|attempt)_verification)?$/.test(authUrl(req)),
+    onLimited: (req) => strike(req, "sign-up"),
   }),
 );
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
@@ -82,8 +88,9 @@ app.use(securityHeaders());
 // Private API: only our own app (or ALLOWED_ORIGINS) may call it with cookies. Public portal/webhook paths stay open without cookies.
 app.use(cors(corsDelegate()));
 app.use(crossSiteWriteGuard());
-// Alarm webhooks are small JSON: refuse anything over 2 MB before it is even read.
-app.use(contentLengthCap((p) => p.startsWith("/api/v1/alarms/webhook"), 2 * 1024 * 1024));
+// Alarm webhooks and network ingest (route samples, syslog, node heartbeats) are small JSON: refuse anything over 2 MB before it is even read.
+const isIngestPath = (p: string) => p.startsWith("/api/v1/alarms/webhook") || p.startsWith("/api/v1/network/");
+app.use(contentLengthCap(isIngestPath, 2 * 1024 * 1024));
 // Public (no sign-in) writes: customer portal tickets/replies and guest chat messages. Spam is rejected before the body is parsed.
 app.use(
   createRateLimiter({
@@ -93,6 +100,7 @@ app.use(
     key: clientIp,
     disabled: rateLimitsOff,
     when: (req) => req.method === "POST" && urlOf(req).startsWith("/api/public/"),
+    onLimited: (req) => strike(req, "public-write"),
   }),
 );
 app.use(
@@ -102,24 +110,30 @@ app.use(
     max: 3000,
     key: clientIp,
     disabled: rateLimitsOff,
-    when: (req) => urlOf(req).startsWith("/api/v1/alarms/webhook"),
+    when: (req) => isIngestPath(urlOf(req)),
   }),
 );
 // Chat attachments, voice notes, and group icons are sent as base64 data
 // URLs, which comfortably exceed Express's 100kb JSON default. 20mb keeps
 // reasonably sized images/short voice clips working end to end.
-app.use(
-  express.json({
-    limit: "20mb",
-    // Keep the exact bytes of alarm webhooks so their HMAC signature (x-signature) can be verified.
-    verify: (req, _res, buf) => {
-      if (String((req as Request).originalUrl ?? "").startsWith("/api/v1/alarms/webhook")) {
-        (req as Request & { rawBody?: string }).rawBody = buf.toString("utf8");
-      }
-    },
-  }),
-);
-app.use(express.urlencoded({ extended: true, limit: "20mb" }));
+// Small JSON bodies by default (1 MB). Only file-carrying routes (lib/body-limits.ts) may send up to 20 MB:
+// chat pictures and voice notes (base64 data URLs), group icons, complaint / ticket attachments, profile photos, billing uploads.
+const bodyLimits = bodyLimitsFromEnv(process.env);
+const bigPrefixes = bigBodyPrefixes(process.env);
+// Keep the exact bytes of alarm webhooks so their HMAC signature (x-signature) can be verified.
+const keepRawBody = (req: unknown, _res: unknown, buf: Buffer): void => {
+  if (isIngestPath(String((req as Request).originalUrl ?? ""))) {
+    (req as Request & { rawBody?: string }).rawBody = buf.toString("utf8");
+  }
+};
+const jsonSmall = express.json({ limit: bodyLimits.small, verify: keepRawBody });
+const jsonBig = express.json({ limit: bodyLimits.big, verify: keepRawBody });
+const formSmall = express.urlencoded({ extended: true, limit: bodyLimits.small });
+const formBig = express.urlencoded({ extended: true, limit: bodyLimits.big });
+app.use((req: Request, res: Response, next: NextFunction): void => {
+  const big = wantsBigBody(req.originalUrl ?? req.url, bigPrefixes);
+  (big ? jsonBig : jsonSmall)(req, res, (err?: unknown) => (err ? next(err) : (big ? formBig : formSmall)(req, res, next)));
+});
 app.use(
   clerkMiddleware((req) => ({
     publishableKey: publishableKeyFromHost(
@@ -137,6 +151,7 @@ const signedInId = (req: Request): string | null => {
     return null;
   }
 };
+app.use("/api", trackSignedIn(signedInId));
 app.use(
   "/api",
   createRateLimiter({

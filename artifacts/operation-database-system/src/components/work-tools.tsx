@@ -16,6 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarDays, CheckCircle2, Download, Inbox, Loader2, Mail, MessageSquare, PlugZap, RefreshCw, Send, ShieldCheck, Unplug, Activity } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { CopyButton } from "@/components/toolbar-bits";
+import { poll } from "@/lib/poll";
 
 const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-extrabold hover:bg-muted disabled:opacity-50";
 const primary = "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-extrabold text-primary-foreground hover:opacity-90 disabled:opacity-50";
@@ -398,7 +399,7 @@ function ConnectionsAdmin({ isCloud }) {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["conn-admin"], queryFn: () => apiFetch("/connections/admin") });
   const setup = useQuery({ queryKey: ["conn-setup"], queryFn: () => apiFetch("/connections/setup"), enabled: isCloud, retry: false });
-  const log = useQuery({ queryKey: ["conn-activity"], queryFn: () => apiFetch("/connections/activity"), refetchInterval: 60_000 });
+  const log = useQuery({ queryKey: ["conn-activity"], queryFn: () => apiFetch("/connections/activity"), refetchInterval: poll(60_000) });
   const remove = useMutation({ mutationFn: (id) => apiFetch(`/connections/admin/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: ["conn-admin"] }) });
   return (
     <Page title="Connections & Activity" icon={ShieldCheck} intro="See who has connected which account and what they did with it. The Cloud Administrator also finishes the one-time setup that lets people click Connect.">

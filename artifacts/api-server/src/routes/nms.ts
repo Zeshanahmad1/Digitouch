@@ -22,11 +22,16 @@ import { verifyWebhook } from "../lib/webhook-auth";
 import { keyLock } from "../lib/key-lock";
 import { DEFAULT_PREFS, emailAccess, sanitizePrefs } from "../lib/email-prefs";
 import { buildHandoverDraft } from "../lib/handover-summary";
-import { getAgents } from "../lib/noc-engine";
+import { getAgents, logEvent } from "../lib/noc-engine";
 import { ownerEmailFrom } from "../lib/roles";
+import { strike } from "../lib/ip-guard";
+import { plannedWorkFor, runbookFor } from "../lib/playbook-store";
+import { findParent } from "../lib/alarm-group";
+import { logger } from "../lib/logger";
 import { publish } from "../lib/realtime";
 import { activity, create, records, update, withDates, type Stored } from "./operation";
 import { afterAlarmChange, noteAlarmResolvedOnTicket, notifySlack, openTicketForAlarm } from "./nms-actions";
+import { mailboxFlagOn } from "../lib/mailbox-flag";
 
 export const publicNmsRouter: IRouter = Router();
 const router: IRouter = Router();
@@ -80,12 +85,42 @@ export function ingest(a: NormalizedAlarm): Promise<{ key: string; action: strin
   return lockAlarm(a.dedupeKey, () => ingestUnlocked(a));
 }
 
+/** What happens when a NEW alarm is announced: incident channel (P1), activity entry, Slack, ticket. Also used when planned work ends. */
+async function announceNewAlarm(alarmId: number, a: NormalizedAlarm): Promise<number | null> {
+  let channelId: number | null = null;
+  if (a.severity === "P1") {
+    const channel = await create("conversation", {
+      name: `INC-${alarmId} ${a.host || a.summary}`.slice(0, 80),
+      kind: "group",
+      memberIds: await incidentMemberIds(),
+      description: `Incident channel opened automatically for a P1 alarm from ${a.source}.`,
+      avatarUrl: null,
+      incident: true,
+      alarmId,
+    });
+    channelId = channel.id;
+    const row = (await records(ALARM)).find((r) => r.id === alarmId);
+    if (row) await update(ALARM, alarmId, { ...row.payload, channelId });
+    await postBotMessage(channelId, alarmText(a));
+  }
+  await activity("Alarm received", "noc", `[${a.severity}] ${a.host}: ${a.summary}`.slice(0, 200));
+  afterAlarmChange(() => notifySlack(a, "firing"), "slack-new");
+  afterAlarmChange(() => openTicketForAlarm(alarmId, a), "ticket-new");
+  publish({ type: "tickets-changed", reason: "alarm", severity: a.severity });
+  return channelId;
+}
+
 async function ingestUnlocked(a: NormalizedAlarm): Promise<{ key: string; action: string; alarmId?: number }> {
-  const existing = (await records(ALARM)).find((r) => r.payload.dedupeKey === a.dedupeKey);
+  const all = await records(ALARM);
+  const existing = all.find((r) => r.payload.dedupeKey === a.dedupeKey);
   const now = new Date().toISOString();
+  // Planned work: the alarm is recorded, but nobody is paged, no ticket is opened, nothing goes to Slack.
+  const win = a.status === "firing" ? await plannedWorkFor(a.host, a.labels) : null;
 
   if (existing) {
     const wasFiring = existing.payload.status === "firing";
+    const wasSuppressed = existing.payload.suppressed === true;
+    const suppressNow = a.status === "firing" && !!win && (!wasFiring || wasSuppressed);
     const next = {
       ...existing.payload,
       status: a.status,
@@ -93,8 +128,10 @@ async function ingestUnlocked(a: NormalizedAlarm): Promise<{ key: string; action
       lastSeenAt: now,
       count: Number(existing.payload.count ?? 1) + 1,
       resolvedAt: a.status === "resolved" ? now : null,
+      ...(suppressNow ? { suppressed: true, windowId: win!.id, windowTitle: win!.title } : {}),
     };
     await update(ALARM, existing.id, next);
+    if (suppressNow || (wasSuppressed && a.status === "resolved")) return { key: a.dedupeKey, action: "suppressed", alarmId: existing.id };
     const channelId = Number(existing.payload.channelId ?? 0);
     if (channelId && wasFiring && a.status === "resolved") await postBotMessage(channelId, alarmText(a));
     // Follow-ups run only on a real transition, so repeated "still firing" webhooks stay silent (idempotent).
@@ -111,27 +148,52 @@ async function ingestUnlocked(a: NormalizedAlarm): Promise<{ key: string; action
   }
   if (a.status === "resolved") return { key: a.dedupeKey, action: "ignored" };
 
-  const alarm = await create(ALARM, { ...a, count: 1, lastSeenAt: now, channelId: null, ackBy: null, ackAt: null, resolvedAt: null });
-  let channelId: number | null = null;
-  if (a.severity === "P1") {
-    const channel = await create("conversation", {
-      name: `INC-${alarm.id} ${a.host || a.summary}`.slice(0, 80),
-      kind: "group",
-      memberIds: await incidentMemberIds(),
-      description: `Incident channel opened automatically for a P1 alarm from ${a.source}.`,
-      avatarUrl: null,
-      incident: true,
-      alarmId: alarm.id,
-    });
-    channelId = channel.id;
-    await update(ALARM, alarm.id, { ...alarm.payload, channelId });
-    await postBotMessage(channelId, alarmText(a));
+  const base = { ...a, count: 1, lastSeenAt: now, channelId: null, ackBy: null, ackAt: null, resolvedAt: null };
+  if (win) {
+    const alarm = await create(ALARM, { ...base, suppressed: true, windowId: win.id, windowTitle: win.title });
+    await activity("Alarm during planned work", "noc", `[${a.severity}] ${a.host}: ${a.summary} (${win.title})`.slice(0, 200));
+    return { key: a.dedupeKey, action: "suppressed", alarmId: alarm.id };
   }
-  await activity("Alarm received", "noc", `[${a.severity}] ${a.host}: ${a.summary}`.slice(0, 200));
-  afterAlarmChange(() => notifySlack(a, "firing"), "slack-new");
-  afterAlarmChange(() => openTicketForAlarm(alarm.id, a), "ticket-new");
-  publish({ type: "tickets-changed", reason: "alarm" });
+  // Grouping: a milder-or-equal alarm from the same site within 10 minutes joins the first alarm instead of opening its own ticket.
+  const parent = findParent(
+    all.map((r) => ({ id: r.id, status: r.payload.status, suppressed: r.payload.suppressed, groupId: r.payload.groupId, severity: r.payload.severity, host: r.payload.host, labels: r.payload.labels, createdAtMs: r.createdAt.getTime() })),
+    a, Date.now(),
+  );
+  if (parent) {
+    const alarm = await create(ALARM, { ...base, groupId: parent.id });
+    const pRow = all.find((r) => r.id === parent.id)!;
+    await update(ALARM, parent.id, { ...pRow.payload, relatedCount: Number(pRow.payload.relatedCount ?? 0) + 1 });
+    const ticketId = Number(pRow.payload.ticketId ?? 0);
+    if (ticketId) afterAlarmChange(() => logEvent("ticket", ticketId, "Related alarm", "Alarm pipeline", `[${a.severity}] ${a.host}: ${a.summary}`), "group-note");
+    await activity("Alarm grouped", "noc", `[${a.severity}] ${a.host}: ${a.summary}`.slice(0, 200));
+    publish({ type: "tickets-changed", reason: "alarm" });
+    return { key: a.dedupeKey, action: "grouped", alarmId: alarm.id };
+  }
+  const alarm = await create(ALARM, base);
+  const channelId = await announceNewAlarm(alarm.id, a);
   return { key: a.dedupeKey, action: channelId ? "incident-opened" : "created", alarmId: alarm.id };
+}
+
+/** Alarms hidden by planned work that are STILL firing once the window has ended or was cancelled are announced now. */
+export async function releaseSuppressed(): Promise<number> {
+  const held = (await records(ALARM)).filter((r) => r.payload.suppressed === true && r.payload.status === "firing");
+  let released = 0;
+  for (const r of held) {
+    if (await plannedWorkFor(r.payload.host, r.payload.labels)) continue;
+    await lockAlarm(String(r.payload.dedupeKey), async () => {
+      const fresh = (await records(ALARM)).find((x) => x.id === r.id);
+      if (!fresh || fresh.payload.suppressed !== true || fresh.payload.status !== "firing") return;
+      await update(ALARM, r.id, { ...fresh.payload, suppressed: false, releasedAt: new Date().toISOString() });
+      await announceNewAlarm(r.id, { ...(fresh.payload as unknown as NormalizedAlarm) });
+      released += 1;
+    });
+  }
+  return released;
+}
+
+export function startPlannedWorkSweep(): void {
+  const timer = setInterval(() => { void releaseSuppressed().catch((err) => logger.error({ err }, "Planned work sweep failed")); }, 60_000);
+  timer.unref?.();
 }
 
 publicNmsRouter.post("/v1/alarms/webhook/:source", async (req, res): Promise<void> => {
@@ -147,6 +209,7 @@ publicNmsRouter.post("/v1/alarms/webhook/:source", async (req, res): Promise<voi
     rawBody: (req as Request & { rawBody?: string }).rawBody ?? null,
   });
   if (!check.ok) {
+    if (check.reason !== "disabled") strike(req, "bad-token");
     res.status(check.reason === "disabled" ? 503 : 401).json({ error: check.reason === "disabled" ? "Alarm webhook is not configured." : "Unauthorized" });
     return;
   }
@@ -160,10 +223,18 @@ publicNmsRouter.post("/v1/alarms/webhook/:source", async (req, res): Promise<voi
 router.get("/v1/alarms", async (req, res): Promise<void> => {
   if (!isTeam(req)) { res.status(403).json({ error: "Forbidden" }); return; }
   const all = await records(ALARM);
-  const firing = all.filter((r) => r.payload.status === "firing");
+  // Alarms hidden by planned work, and alarms grouped under another alarm, are not counted as separate problems.
+  const visible = all.filter((r) => r.payload.suppressed !== true);
+  const firing = visible.filter((r) => r.payload.status === "firing");
+  const alarms = await Promise.all(all.slice(0, 200).map(async (r) => {
+    const v = withDates(r) as Record<string, unknown>;
+    const p = r.payload;
+    if (p.status === "firing" && p.suppressed !== true && !p.groupId) v.runbook = await runbookFor({ source: p.source, host: p.host, summary: p.summary });
+    return v;
+  }));
   res.json({
-    counts: { firing: firing.length, p1: firing.filter((r) => r.payload.severity === "P1").length, total: all.length },
-    alarms: all.slice(0, 200).map(withDates),
+    counts: { firing: firing.filter((r) => !r.payload.groupId).length, p1: firing.filter((r) => r.payload.severity === "P1" && !r.payload.groupId).length, total: all.length, plannedWork: all.filter((r) => r.payload.suppressed === true && r.payload.status === "firing").length },
+    alarms,
   });
 });
 
@@ -184,18 +255,18 @@ router.post("/v1/cli/validate", (req, res): void => {
 });
 
 router.get("/v1/email-access", (req, res): void => {
-  res.json(emailAccess(String(member(req)?.payload.role ?? ""), { agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true" }));
+  { const role = String(member(req)?.payload.role || "member"); res.json({ ...emailAccess(role), role }); }
 });
 
 router.get("/support/email-prefs", async (req, res): Promise<void> => {
-  if (!emailAccess(String(member(req)?.payload.role ?? "")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
+  if (!emailAccess(String(member(req)?.payload.role || "member")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
   const mine = (await records(PREFS)).find((r) => Number(r.payload.memberId) === member(req)?.id);
   res.json(mine ? sanitizePrefs(mine.payload.prefs) : DEFAULT_PREFS);
 });
 
 router.put("/support/email-prefs", async (req, res): Promise<void> => {
   const me = member(req);
-  if (!me || !emailAccess(String(me.payload.role ?? "")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
+  if (!me || !emailAccess(String(me.payload.role || "member")).personalPrefs) { res.status(403).json({ error: "Forbidden" }); return; }
   const prefs = sanitizePrefs(req.body);
   const mine = (await records(PREFS)).find((r) => Number(r.payload.memberId) === me.id);
   if (mine) await update(PREFS, mine.id, { memberId: me.id, prefs });
@@ -209,7 +280,7 @@ router.get("/v1/integrations/status", (req, res): void => {
     webhookConfigured: String(process.env.NMS_WEBHOOK_SECRET ?? "").length >= 16,
     ownerEmail: ownerEmailFrom(process.env.SUPERADMIN_EMAIL),
     ownerEmailFromSecret: Boolean(String(process.env.SUPERADMIN_EMAIL ?? "").trim()),
-    agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true",
+    agentsCanEditMailbox: mailboxFlagOn(),
     bootstrapKeyPresent: Boolean(String(process.env.SUPERADMIN_BOOTSTRAP_KEY ?? "").trim()),
   });
 });

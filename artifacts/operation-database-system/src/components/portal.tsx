@@ -2,9 +2,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Headphones, Loader2, LifeBuoy, Send } from "lucide-react";
+import { CheckCircle2, Headphones, Loader2, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { BrandLogo } from "@/components/brand-logo";
 import { AttachmentPicker, PRIORITY_LABEL, StatusPill, Thread, type Attachment } from "@/components/ticket-shared";
+import { poll } from "@/lib/poll";
 
 const basePath = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 const TYPE_OPTIONS = [
@@ -13,19 +15,19 @@ const TYPE_OPTIONS = [
   ["client", "Client"],
 ];
 
-function PortalShell({ children, embed }: { children: React.ReactNode; embed: boolean }) {
+export function PortalShell({ children, embed }: { children: React.ReactNode; embed: boolean }) {
   return (
     <div className={`pt-screen ${embed ? "is-embed" : ""}`}>
       <div className="pt-card">
         {!embed && (
           <header className="pt-brand">
-            <span className="pt-logo"><LifeBuoy size={18} /></span>
+            <BrandLogo size={36} radius={10} />
             <div><strong>Digi-Touch Support</strong><span>Complaint & help portal</span></div>
           </header>
         )}
         {children}
       </div>
-      {!embed && <p className="pt-foot">Digi-Touch Operations</p>}
+      {!embed && <p className="pt-foot">Digi-Touch Operations · <a href="/help">Help center</a> · <a href="/status">Service status</a></p>}
     </div>
   );
 }
@@ -126,13 +128,41 @@ export function CustomerPortal() {
 }
 
 /** Public tracking page opened from the e-mail link: status + conversation + reply. */
+/** After a ticket is resolved the customer can rate it (1 to 5) and leave a comment; the rating can be changed. */
+function RatingBox({ token, ticket }: { token: string; ticket: any }) {
+  const qc = useQueryClient();
+  const [score, setScore] = useState<number>(ticket.rating?.score ?? 0);
+  const [comment, setComment] = useState<string>(ticket.rating?.comment ?? "");
+  const [editing, setEditing] = useState(!ticket.rating);
+  const send = useMutation({
+    mutationFn: () => apiFetch<any>(`/public/portal/tickets/${token}/rating`, { method: "POST", body: JSON.stringify({ score, comment }) }),
+    onSuccess: (data) => { qc.setQueryData(["portal-track", token], data); setEditing(false); },
+  });
+  if (!editing && ticket.rating) {
+    return <div className="pt-success"><p><strong>Thank you for your feedback.</strong> You rated this {ticket.rating.score} out of 5.</p><button type="button" className="pt-btn" onClick={() => setEditing(true)}>Change my rating</button></div>;
+  }
+  return (
+    <form className="pt-form" onSubmit={(e) => { e.preventDefault(); if (score) send.mutate(); }}>
+      <p><strong>How did we do?</strong></p>
+      <div role="radiogroup" aria-label="Rating" style={{ display: "flex", gap: 6 }}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={score === n} aria-label={`${n} out of 5`} onClick={() => setScore(n)} className="pt-btn" style={{ fontWeight: 700, outline: score >= n ? "2px solid #f59e0b" : "none", background: score >= n ? "#fef3c7" : undefined, color: score >= n ? "#92400e" : undefined }}>{n}</button>
+        ))}
+      </div>
+      <label>Comment (optional)<textarea rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} /></label>
+      {send.isError && <p className="pt-error" role="alert">{(send.error as Error).message}</p>}
+      <button type="submit" className="pt-btn pt-btn-primary" disabled={send.isPending || !score}>{send.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Send rating</button>
+    </form>
+  );
+}
+
 export function PortalTrack({ token }: { token: string }) {
   const qc = useQueryClient();
   const [reply, setReply] = useState("");
   const ticket = useQuery({
     queryKey: ["portal-track", token],
     queryFn: () => apiFetch<any>(`/public/portal/tickets/${token}`),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
     retry: false,
   });
   const send = useMutation({
@@ -156,6 +186,7 @@ export function PortalTrack({ token }: { token: string }) {
             <StatusPill status={ticket.data.status} />
           </div>
           <Thread messages={ticket.data.thread.map((m) => ({ ...m, authorType: m.from === "agent" ? "agent" : "requester" }))} />
+          {ticket.data.canRate && <RatingBox key={ticket.data.rating?.score ?? 0} token={token} ticket={ticket.data} />}
           {ticket.data.status === "closed" ? (
             <p className="pt-muted">This ticket is closed. Please submit a new request if you still need help.</p>
           ) : (

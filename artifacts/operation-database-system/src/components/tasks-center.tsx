@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { toolbarButtonClass } from "@/components/toolbar-bits";
 import { BulkBar, HideShow, PRIORITY_RANK, SavedViewsBar, SortTh, downloadCsv, useBulkSelect, useSavedViews, useSort } from "@/components/page-tools";
 import { useCurrentMember } from "@/hooks/use-current-member";
+import { poll } from "@/lib/poll";
 
 const STATUS_LABEL = { todo: "To do", in_progress: "In progress", blocked: "Blocked", done: "Done" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
@@ -217,11 +218,11 @@ export default function TasksCenter() {
   const [error, setError] = useState("");
 
   const members = useQuery({ queryKey: ["tasks", "members"], queryFn: () => apiFetch("/team/members"), retry: false, staleTime: 60000 });
-  const summary = useQuery({ queryKey: ["tasks", "summary"], queryFn: () => apiFetch("/tasks/summary"), refetchInterval: 20000 });
+  const summary = useQuery({ queryKey: ["tasks", "summary"], queryFn: () => apiFetch("/tasks/summary"), refetchInterval: poll(20000) });
   const list = useQuery({
     queryKey: ["tasks", "list", scope, status, q],
     queryFn: () => apiFetch(`/tasks?scope=${scope}${status ? `&status=${status}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
-    refetchInterval: 20000,
+    refetchInterval: poll(20000),
   });
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["tasks"] }); };
 

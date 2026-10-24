@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
 import { onLive } from "@/lib/live-events";
+import { poll } from "@/lib/poll";
 
 export interface Person {
   id: number;
@@ -19,7 +20,7 @@ export interface Person {
 /** Other team members: photo, name, live status text. Refreshed by live events and every 20 s as a fallback. */
 export function usePeople(enabled = true) {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["people-active"], queryFn: () => apiFetch<Person[]>("/users/active-agents"), refetchInterval: 20_000, enabled });
+  const query = useQuery({ queryKey: ["people-active"], queryFn: () => apiFetch<Person[]>("/users/active-agents"), refetchInterval: poll(20_000), enabled });
   useEffect(() => {
     if (!enabled) return;
     const refresh = () => void qc.invalidateQueries({ queryKey: ["people-active"] });

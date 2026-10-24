@@ -9,6 +9,7 @@ import { CopyButton } from "@/components/toolbar-bits";
 import { customersCsvRows, dormant, hasOpenTickets, sortCustomers, type CustomerSort } from "@/lib/customer-insights";
 import { toCsv } from "@/lib/admin-insights";
 import { PriorityPill, StatusPill, TYPE_LABEL, fmtDate } from "@/components/ticket-shared";
+import { poll } from "@/lib/poll";
 
 const TYPES = ["customer", "vendor", "client"];
 
@@ -17,7 +18,7 @@ function CustomerDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const detail = useQuery({
     queryKey: ["customer", id],
     queryFn: () => apiFetch<any>(`/customers/${id}`),
-    refetchInterval: 20000,
+    refetchInterval: poll(20000),
   });
   const [draft, setDraft] = useState<any>(null);
   useEffect(() => { if (detail.data) setDraft(null); }, [detail.data?.customer?.id]);
@@ -139,7 +140,7 @@ export default function CustomersCenter() {
   const list = useQuery({
     queryKey: ["customers", params.toString()],
     queryFn: () => apiFetch<any>(`/customers?${params}`),
-    refetchInterval: 20000,
+    refetchInterval: poll(20000),
   });
   const counts = list.data?.counts ?? {};
   const rows = sortCustomers(

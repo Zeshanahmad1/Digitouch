@@ -1,6 +1,7 @@
 // @ts-nocheck -- small sidebar widget, same convention as the other operations components
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "short" });
@@ -10,7 +11,7 @@ const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "short" });
  * Only NOC agents get it; it comes from the real shift schedule.
  */
 export function DutyLine() {
-  const q = useQuery({ queryKey: ["my-duty"], queryFn: () => apiFetch("/noc/me"), refetchInterval: 60_000, staleTime: 30_000, retry: false });
+  const q = useQuery({ queryKey: ["my-duty"], queryFn: () => apiFetch("/noc/me"), refetchInterval: poll(60_000), staleTime: 30_000, retry: false });
   const a = q.data;
   if (!a) return null;
   const on = a.onDuty === true;

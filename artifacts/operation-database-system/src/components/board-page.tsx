@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { pruneSelection, toggleAll, toggleId } from "@/lib/selection";
 import { useUndoDelete } from "@/components/ui-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
+import { poll } from "@/lib/poll";
 
 const COLUMNS = [
   { key: "todo", label: "To do", dot: "bg-slate-400" },
@@ -102,7 +103,7 @@ export default function BoardPage() {
   const [selectMode, setSelectMode] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [hiddenCols, setHiddenCols] = useState(readHidden);
-  const q = useQuery({ queryKey: ["board", scope], queryFn: () => apiFetch(`/tasks?scope=${scope}`), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["board", scope], queryFn: () => apiFetch(`/tasks?scope=${scope}`), refetchInterval: poll(30000) });
   const members = useQuery({ queryKey: ["tasks", "members"], queryFn: () => apiFetch("/team/members"), retry: false, staleTime: 60000 });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["board"] }); qc.invalidateQueries({ queryKey: ["tasks"] }); };
   const move = useMutation({ mutationFn: ({ id, status }) => apiFetch(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }), onSettled: refresh });

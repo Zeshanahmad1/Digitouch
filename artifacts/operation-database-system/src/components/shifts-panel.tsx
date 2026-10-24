@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Loader2, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useNocMeta } from "@/components/noc-operations";
+import { poll } from "@/lib/poll";
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -55,7 +56,7 @@ export default function ShiftsPanel() {
   const [start, setStart] = useState(() => addDays(new Date(), -1));
   const [edit, setEdit] = useState(null);
   const from = iso(start), to = iso(addDays(start, 14));
-  const q = useQuery({ queryKey: ["shifts", from], queryFn: () => apiFetch<any>(`/shifts?from=${from}&to=${to}`), refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["shifts", from], queryFn: () => apiFetch<any>(`/shifts?from=${from}&to=${to}`), refetchInterval: poll(20000) });
   const del = useMutation({ mutationFn: (id) => apiFetch(`/shifts/${id}`, { method: "DELETE" }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["shifts"] }); void qc.invalidateQueries({ queryKey: ["noc-meta"] }); } });
   const seriesIds = [...new Set((q.data?.shifts ?? []).map((s) => s.id))];
   const sel = useBulkSelect(seriesIds);

@@ -22,19 +22,10 @@ export const CATEGORIES = {
   solarwinds: { label: "SolarWinds", testable: true },
   // Advanced Tools connectors (provider-specific read-only tests live in connectors.ts)
   slack: { label: "Slack", testable: true },
-  trello: { label: "Trello", testable: true },
-  asana: { label: "Asana", testable: true },
   jira: { label: "Jira", testable: true },
-  linear: { label: "Linear", testable: true },
-  clickup: { label: "ClickUp", testable: true },
-  notion: { label: "Notion", testable: true },
-  sentry: { label: "Sentry", testable: true },
-  datadog: { label: "Datadog", testable: true },
   netbox: { label: "NetBox", testable: true },
   librenms: { label: "LibreNMS", testable: true },
   github: { label: "GitHub", testable: true },
-  gitlab: { label: "GitLab", testable: true },
-  n8n: { label: "n8n", testable: true },
   other: { label: "Other service (ticketing, cloud, reporting…)", testable: true },
 } as const;
 export type Category = keyof typeof CATEGORIES;

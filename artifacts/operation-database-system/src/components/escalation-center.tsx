@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { canDeleteEscalation, deliveryView, escalationStats, escalationsRows, matchesFilter, minutesText, statusText } from "@/lib/escalation-ui";
+import { poll } from "@/lib/poll";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—");
 const TONE: Record<string, string> = {
@@ -176,11 +177,11 @@ export default function EscalationCenter() {
   const [deleting, setDeleting] = useState(false);
   const [delMsg, setDelMsg] = useState("");
 
-  const tickets = useQuery({ queryKey: ["esc-tickets"], queryFn: () => apiFetch<any[]>("/noc/tickets?state=open"), refetchInterval: 20000 });
-  const targets = useQuery({ queryKey: ["esc-targets"], queryFn: () => apiFetch<any>("/noc/escalations/targets"), refetchInterval: 30000 });
-  const sent = useQuery({ queryKey: ["esc", "sent"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=sent"), refetchInterval: 10000 });
-  const received = useQuery({ queryKey: ["esc", "received"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=received"), refetchInterval: 10000 });
-  const all = useQuery({ queryKey: ["esc", "all"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=all"), refetchInterval: 15000, enabled: Boolean(me?.isAdmin), retry: false });
+  const tickets = useQuery({ queryKey: ["esc-tickets"], queryFn: () => apiFetch<any[]>("/noc/tickets?state=open"), refetchInterval: poll(20000) });
+  const targets = useQuery({ queryKey: ["esc-targets"], queryFn: () => apiFetch<any>("/noc/escalations/targets"), refetchInterval: poll(30000) });
+  const sent = useQuery({ queryKey: ["esc", "sent"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=sent"), refetchInterval: poll(10000) });
+  const received = useQuery({ queryKey: ["esc", "received"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=received"), refetchInterval: poll(10000) });
+  const all = useQuery({ queryKey: ["esc", "all"], queryFn: () => apiFetch<any[]>("/noc/escalations?scope=all"), refetchInterval: poll(15000), enabled: Boolean(me?.isAdmin), retry: false });
 
   const [kind, ticketId] = selected ? selected.split(":") : ["", ""];
   const detail = useQuery({ queryKey: ["esc-ticket", selected], queryFn: () => apiFetch<any>(`/noc/tickets/${kind}/${ticketId}`), enabled: Boolean(selected) });

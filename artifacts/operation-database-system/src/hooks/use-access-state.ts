@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 /**
  * What the Cloud Administrator has set for the app. This replaces the old
@@ -31,7 +32,7 @@ export function useAccessState(enabled = true) {
   const query = useQuery({
     queryKey: ["access-state"],
     queryFn: () => apiFetch<AccessState>("/access/state"),
-    refetchInterval: 10000,
+    refetchInterval: poll(10000),
     refetchOnWindowFocus: true,
     retry: false,
     enabled,
@@ -64,7 +65,7 @@ export function usePublicMaintenance() {
   return useQuery({
     queryKey: ["public-maintenance"],
     queryFn: () => apiFetch<{ enabled: boolean; note: string; message: string }>("/public/maintenance"),
-    refetchInterval: 10000,
+    refetchInterval: poll(10000),
     refetchOnWindowFocus: true,
     retry: false,
   });

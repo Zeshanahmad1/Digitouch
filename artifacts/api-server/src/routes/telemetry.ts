@@ -5,7 +5,7 @@
  *   PUT  /api/v1/telemetry/thresholds   Cloud Administrator only
  * A once-a-minute sampler pings the database and turns a sustained Degraded/Down state into an
  * alarm (source "self-monitor") using the same alarm pipeline as external NMS tools.
- * Data lives in memory (6 h) and resets when the app restarts; thresholds are persisted.
+ * Data lives in memory (6 h), is saved once a minute and restored when the app restarts; thresholds are persisted too.
  */
 import type { NextFunction, Request, Response } from "express";
 import { Router, type IRouter } from "express";
@@ -90,8 +90,27 @@ async function sample() {
   } catch { /* the sampler must never crash the app */ }
 }
 
+// ---- keep the numbers across restarts: saved once a minute, loaded at start-up ----
+const SNAPSHOT = "telemetry-snapshot";
+
+async function saveSnapshot() {
+  try {
+    const snap = store.snapshot();
+    const row = (await records(SNAPSHOT))[0];
+    if (row) await update(SNAPSHOT, row.id, snap as never); else await create(SNAPSHOT, snap as never);
+  } catch { /* losing one save is harmless */ }
+}
+
+async function restoreSnapshot() {
+  try {
+    const row = (await records(SNAPSHOT))[0];
+    if (row) store.restore(row.payload);
+  } catch { /* start empty */ }
+}
+
 if (process.env.NODE_ENV !== "test") {
-  const timer = setInterval(() => void sample(), 60_000);
+  const restored = restoreSnapshot(); // must finish before the first save, or an empty store would overwrite the saved one
+  const timer = setInterval(() => void restored.then(sample).then(saveSnapshot), 60_000);
   timer.unref?.();
 }
 

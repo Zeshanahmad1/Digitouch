@@ -35,6 +35,18 @@ const clean = (value: unknown) => String(value ?? "").trim();
 
 const PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 const STATUSES = ["open", "in-progress", "resolved"] as const;
+/** Zendesk-style ticket type. Empty = not set yet. */
+export const TICKET_TYPES = ["question", "incident", "problem", "task"] as const;
+/** "Pending" (waiting for the customer) and "On hold" (waiting for someone else). Empty = not waiting. The core `status` is untouched. */
+export const HOLD_STATES = ["pending", "on-hold"] as const;
+const optionalOneOf = <T extends readonly string[]>(allowed: T): FieldRule => ({
+  parse(raw) {
+    const v = clean(raw).toLowerCase();
+    if (v === "") return "";
+    if (!(allowed as readonly string[]).includes(v)) throw new Error(`Must be one of: ${allowed.join(", ")} (or empty)`);
+    return v;
+  },
+});
 const MANAGEMENT_LABEL: Record<string, string> = {
   open: "New",
   "in-progress": "In Progress",
@@ -77,6 +89,8 @@ const FIELD_RULES: Record<string, FieldRule> = {
   subject: text(300, true),
   priority: oneOf(PRIORITIES),
   status: oneOf(STATUSES),
+  ticketType: optionalOneOf(TICKET_TYPES),
+  holdState: optionalOneOf(HOLD_STATES),
   requesterCompany: text(120),
   requesterName: text(120),
   requesterEmail: {
@@ -271,6 +285,16 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
   if (Object.keys(errors).length && !audit.length) {
     res.status(422).json({ error: "Nothing was saved", errors });
     return;
+  }
+
+  // Pending / On hold sit on top of the normal status: choosing a real status again ends the waiting state,
+  // and a ticket that is waiting cannot also be Resolved.
+  if (Object.prototype.hasOwnProperty.call(changes, "status") && !Object.prototype.hasOwnProperty.call(changes, "holdState") && !errors.status) {
+    next.holdState = "";
+  }
+  if (clean(next.holdState) && next.status === "resolved") {
+    next.status = "in-progress";
+    audit.push("status -> in-progress (ticket is waiting)");
   }
 
   // ROOT CAUSE of "Resolved does not save": this used to reject the change with

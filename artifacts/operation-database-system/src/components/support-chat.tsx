@@ -1,8 +1,9 @@
 // components/support-chat.tsx — Phase 6: guest live chat, agent console, live alert.
+import { BrandLogo } from "@/components/brand-logo";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Headphones, Send, Volume2, VolumeX, X } from "lucide-react";
+import { Bell, Send, Volume2, VolumeX, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { playMeetingAlert, playMessageAlert } from "@/lib/notification-sound";
 
@@ -76,9 +77,9 @@ export function PublicSupportChat({ token }: { token: string }) {
   return (
     <div className="sc-public">
       <header className="sc-public-head">
-        <Headphones size={18} aria-hidden="true" />
+        <BrandLogo size={30} radius={8} />
         <div>
-          <strong>Live support</strong>
+          <strong>Digi-Touch Live support</strong>
           {data && <small>{data.ticket.subject}{data.ticket.dtt ? ` · ${data.ticket.dtt}` : ""}</small>}
         </div>
       </header>

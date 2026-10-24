@@ -18,6 +18,7 @@ import {
   fmtDate,
   type Attachment,
 } from "@/components/ticket-shared";
+import { poll } from "@/lib/poll";
 
 const CATEGORIES = ["General", "Billing", "Technical issue", "Service quality", "Account access", "Feature request", "Other"];
 
@@ -80,7 +81,7 @@ function TicketDetail({ id, admin, assignees, onClose }: { id: number; admin: bo
   const detail = useQuery({
     queryKey: ["complaint", id],
     queryFn: () => apiFetch<any>(`/complaints/${id}`),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   const [reply, setReply] = useState("");
   const [note, setNote] = useState(false);
@@ -234,7 +235,7 @@ function MyComplaints() {
   const mine = useQuery({
     queryKey: ["complaints-mine"],
     queryFn: () => apiFetch<any[]>("/complaints/mine"),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   return (
     <div className="tk-layout">
@@ -296,7 +297,7 @@ function Desk() {
   const desk = useQuery({
     queryKey: ["complaints-desk", params.toString()],
     queryFn: () => apiFetch<any>(`/complaints?${params}`),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   const bulk = useMutation({
     mutationFn: (body: any) => apiFetch("/complaints/bulk", { method: "POST", body: JSON.stringify(body) }),

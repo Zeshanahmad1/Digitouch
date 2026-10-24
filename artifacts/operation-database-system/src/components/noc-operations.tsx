@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { PriorityPill, StatusPill, Thread, fmtDate } from "@/components/ticket-shared";
 import UserManagement from "@/components/user-management";
 import ShiftsPanel from "@/components/shifts-panel";
+import { poll } from "@/lib/poll";
 
 export const AVAIL_LABEL = { available: "Available", busy: "Busy", away: "Away", offline: "Offline", on_leave: "On leave", dnd: "Do not disturb" };
 const KIND_LABEL = { ticket: "Email", complaint: "Portal" };
@@ -26,7 +27,7 @@ function Bar({ label, value, max, tone }) {
 /* --------------------------------- dashboard --------------------------------- */
 function Dashboard() {
   const meta = useNocMeta();
-  const d = useQuery({ queryKey: ["noc-dashboard"], queryFn: () => apiFetch<any>("/noc/dashboard"), refetchInterval: 15000 });
+  const d = useQuery({ queryKey: ["noc-dashboard"], queryFn: () => apiFetch<any>("/noc/dashboard"), refetchInterval: poll(15000) });
   if (d.isLoading || !d.data) return <p className="tk-center"><Loader2 className="animate-spin" size={18} /></p>;
   const t = d.data.totals;
   const cards = [
@@ -67,7 +68,7 @@ function Dashboard() {
 /* ------------------------------- ticket detail ------------------------------- */
 function ComplaintConversation({ id }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["complaint", id], queryFn: () => apiFetch<any>(`/complaints/${id}`), refetchInterval: 15000 });
+  const q = useQuery({ queryKey: ["complaint", id], queryFn: () => apiFetch<any>(`/complaints/${id}`), refetchInterval: poll(15000) });
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
   const send = useMutation({
@@ -114,7 +115,7 @@ function EmailReply({ id, onSent }) {
 
 function TicketPanel({ kind, id, meta, mgmt, onClose }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["noc-ticket", kind, id], queryFn: () => apiFetch<any>(`/noc/tickets/${kind}/${id}`), refetchInterval: 15000 });
+  const q = useQuery({ queryKey: ["noc-ticket", kind, id], queryFn: () => apiFetch<any>(`/noc/tickets/${kind}/${id}`), refetchInterval: poll(15000) });
   const [mode, setMode] = useState("");
   const [f, setF] = useState({ levelKey: "", agentId: "", teamId: "", reason: "", note: "", priority: "", showAll: false, target: "next" });
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
@@ -218,7 +219,7 @@ function Queue({ meta, mgmt }) {
   const [flt, setFlt] = useState({ state: "open", level: "", team: "", assignee: "", q: "" });
   const [open, setOpen] = useState(null);
   const params = new URLSearchParams(Object.entries(flt).filter(([, v]) => v));
-  const list = useQuery({ queryKey: ["noc-tickets", params.toString()], queryFn: () => apiFetch<any[]>(`/noc/tickets?${params}`), refetchInterval: 15000 });
+  const list = useQuery({ queryKey: ["noc-tickets", params.toString()], queryFn: () => apiFetch<any[]>(`/noc/tickets?${params}`), refetchInterval: poll(15000) });
   const qc = useQueryClient();
   const [claimErr, setClaimErr] = useState("");
   const claim = useMutation({

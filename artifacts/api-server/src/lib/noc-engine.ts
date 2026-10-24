@@ -19,13 +19,21 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import { db, operationRecordsTable } from "@workspace/db";
-import { publish } from "./realtime";
+import { publish, publishTo } from "./realtime";
 import { logger } from "./logger";
 import { resolveAssignedNocLevel } from "./roles";
 import { newPortalTrackToken, portalButtonHtml, portalButtonText, portalTrackUrl } from "./portal-links";
 import { publicOrigin } from "./support-chat";
 import { ackAction } from "./escalation";
 import { slaAction, slaMessage } from "./sla-watch";
+import { triggerFires } from "./escalation-rules";
+import { isLegacySlaJump, ladderPreset } from "./escalation-ladder";
+import { slaDueFor, slaHoursFromEnv } from "./sla-policy";
+import { chaseAction, chaseMessage, chasePolicy, type ChaseAction } from "./auto-chase";
+import { autoApplyPlan, buildTriagePrompt, parseTriage, type Triage } from "./ai-triage";
+import { triageEnabled, triageLLM, triageModel } from "./ai-triage-llm";
+import { searchArticles, type Article } from "./kb";
+import { setMailboxFlag } from "./mailbox-flag";
 
 export type Kind = "ticket" | "complaint";
 export const ENTITY: Record<Kind, string> = { ticket: "ticket", complaint: "complaint-ticket" };
@@ -178,6 +186,7 @@ export async function logEvent(kind: Kind, ticketId: number, type: string, by: s
 /** Persisted internal notification (shows in the existing notification bell). */
 export async function notifyMember(memberId: number, title: string, body: string, link = "") {
   await insertRow("noc-notification", { memberId, title: title.slice(0, 160), body: body.slice(0, 400), link }).catch(() => undefined);
+  publishTo([memberId], { type: "notify", title: title.slice(0, 160), link });
 }
 
 /* ------------------------------- shifts ------------------------------- */
@@ -607,6 +616,10 @@ export async function overrideTicket(kind: Kind, id: number, o: { teamId?: numbe
   if (o.priority) {
     const p = normPriority(o.priority);
     payload = { ...payload, priority: kind === "complaint" ? p : p };
+    if (kind === "ticket" && clean(payload.slaDueSource) === "auto") {
+      const due = slaDueFor(ticket.createdAt, p, TICKET_SLA);
+      if (due) payload = { ...payload, slaDueAt: due };
+    }
     await logEvent(kind, id, "Priority changed", by, `${ticket.priority} → ${p}`);
   }
   const keepAgent = o.agentId === undefined ? (ticket.assigneeId ? agents.find((a) => a.id === ticket.assigneeId) ?? null : null) : agent;
@@ -623,55 +636,93 @@ export async function touchAgentActivity(kind: Kind, id: number) {
   } catch { /* best effort */ }
 }
 
-/** Periodic job: inactivity + SLA-breach escalation rules. Safe to run repeatedly. */
-export async function runAutoEscalation(): Promise<number> {
-  await ensureSeed();
+/** What the next sweep would escalate (no writes). Shared by the sweep itself and by the dry-run preview. */
+type DueEscalation = { kind: Kind; row: Row; ticket: NocTicket; rule: Row; target: EscTarget; key: string };
+
+async function collectDueEscalations(now: number): Promise<DueEscalation[]> {
   const settings = await getSettings();
-  if (settings.autoEscalation === false) return 0;
+  if (settings.autoEscalation === false) return [];
   const rules = (await rows(E.esc)).filter((r) => r.payload.active !== false);
-  if (!rules.length) return 0;
-  let count = 0;
-  const now = Date.now();
+  if (!rules.length) return [];
+  const out: DueEscalation[] = [];
   for (const kind of ["ticket", "complaint"] as const) {
     for (const row of await rows(ENTITY[kind])) {
       const t = adapt(kind, row);
       if (!t.open || !t.level) continue;
+      // The ball is in the customer's court: nobody is "inactive" and the SLA clock is paused.
+      if (clean(row.payload.managementStatus) === "Pending" && clean(row.payload.pendingReason).toLowerCase().includes("waiting for customer")) continue;
       const done = new Set(asArray(row.payload.nocAutoKeys));
       for (const rule of rules) {
         const trig = (rule.payload.trigger ?? {}) as Payload;
-        const prios = asArray(trig.priorities);
-        if (prios.length && !prios.includes(t.priority)) continue;
-        const from = clean(trig.fromLevelKey);
-        if (from && from !== t.level) continue;
         const key = `${rule.id}@${t.level}`;
         if (done.has(key)) continue;
-        let fire = false;
-        if (clean(trig.type) === "inactive") {
-          const last = Date.parse(t.lastAgentActivityAt ?? t.routedAt ?? t.createdAt);
-          fire = now - last >= (Number(trig.minutes) || 0) * 60_000;
-        } else if (clean(trig.type) === "sla-breach") {
-          fire = Boolean(t.dueAt && Date.parse(t.dueAt) < now);
-        }
-        if (!fire) continue;
+        const facts = { level: t.level, priority: t.priority, createdAt: t.createdAt, dueAt: t.dueAt, routedAt: t.routedAt, lastAgentActivityAt: t.lastAgentActivityAt };
+        if (!triggerFires(trig, facts, now)) continue;
         const tg = (rule.payload.target ?? {}) as Payload;
         const target: EscTarget =
           clean(tg.kind) === "level" ? { type: "level", levelKey: clean(tg.levelKey) } :
           clean(tg.kind) === "team" ? { type: "team", teamId: Number(tg.teamId) } :
           clean(tg.kind) === "agent" ? { type: "agent", agentId: Number(tg.agentId) } :
           clean(tg.kind) === "admin" ? { type: "admin" } : { type: "next" };
-        try {
-          const fresh = await getRow(ENTITY[kind], row.id);
-          if (fresh) await saveRow(ENTITY[kind], row.id, { ...fresh.payload, nocAutoKeys: [...done, key] });
-          await escalateTicket(kind, row.id, target, { by: "Escalation rule", reason: clean(rule.payload.name), auto: true });
-          count += 1;
-        } catch (err) {
-          logger.warn({ err: err instanceof Error ? err.message : err, ticket: row.id }, "auto-escalation skipped");
-        }
+        out.push({ kind, row, ticket: t, rule, target, key });
         break; // one escalation per ticket per sweep
       }
     }
   }
+  return out;
+}
+
+/** Periodic job: inactivity, SLA-percent and SLA-breach escalation rules. Safe to run repeatedly. */
+export async function runAutoEscalation(): Promise<number> {
+  await ensureSeed();
+  let count = 0;
+  for (const d of await collectDueEscalations(Date.now())) {
+    try {
+      const fresh = await getRow(ENTITY[d.kind], d.row.id);
+      if (fresh) await saveRow(ENTITY[d.kind], d.row.id, { ...fresh.payload, nocAutoKeys: [...asArray(fresh.payload.nocAutoKeys), d.key] });
+      await escalateTicket(d.kind, d.row.id, d.target, { by: "Escalation rule", reason: clean(d.rule.payload.name), auto: true });
+      count += 1;
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : err, ticket: d.row.id }, "auto-escalation skipped");
+    }
+  }
   return count;
+}
+
+/** Dry run: the tickets the next sweep (within a minute) would escalate, and why. Changes nothing. */
+export async function previewAutoEscalation() {
+  await ensureSeed();
+  return (await collectDueEscalations(Date.now())).map((d) => ({
+    kind: d.kind, id: d.row.id, ref: d.ticket.ref, subject: d.ticket.subject, level: d.ticket.level, rule: clean(d.rule.payload.name),
+    target: d.target.type === "next" ? "next level" : d.target.type === "level" ? `level ${d.target.levelKey}` : d.target.type,
+  }));
+}
+
+/**
+ * Adds the recommended escalation ladder (lib/escalation-ladder.ts). Idempotent: a rule whose name already exists is skipped.
+ * With replaceLegacy the factory rule "SLA breached -> Operations Manager" is switched off (not deleted), because it would skip the ladder.
+ */
+export async function installLadderPreset(opts: { replaceLegacy?: boolean } = {}) {
+  await ensureSeed();
+  const levels = (await getLevels()).filter((l) => l.active).sort((a, b) => a.rank - b.rank);
+  const wanted = ladderPreset(levels.map((l) => l.key));
+  const existing = await rows(E.esc);
+  const have = new Set(existing.map((r) => clean(r.payload.name).toLowerCase()));
+  const added: string[] = [], skipped: string[] = [], deactivated: string[] = [];
+  for (const rule of wanted) {
+    if (have.has(rule.name.toLowerCase())) { skipped.push(rule.name); continue; }
+    await insertRow(E.esc, rule as unknown as Payload);
+    added.push(rule.name);
+  }
+  if (opts.replaceLegacy !== false) {
+    for (const r of existing) {
+      if (r.payload.active !== false && isLegacySlaJump(r.payload)) {
+        await saveRow(E.esc, r.id, { ...r.payload, active: false });
+        deactivated.push(clean(r.payload.name));
+      }
+    }
+  }
+  return { added, skipped, deactivated };
 }
 
 /**
@@ -722,14 +773,199 @@ export async function runSlaWatch(): Promise<number> {
   return sent;
 }
 
+/* ----------------------------- AI triage ----------------------------- */
+const NOT_TRIAGED = new Set(["alarm", "internal", "monitoring"]);
+let triageHits: number[] = [];
+const triageAllowed = (now: number): boolean => {
+  triageHits = triageHits.filter((t) => now - t < 60_000);
+  if (triageHits.length >= 30) return false; // at most 30 AI calls a minute
+  triageHits.push(now);
+  return true;
+};
+
+/** Writes category / priority / skills into a ticket payload. A changed priority moves an automatic SLA time with it. */
+function withTriageFields(p: Payload, createdAt: string, fields: { category?: string; priority?: string; skills?: string[] }): Payload {
+  const next: Payload = { ...p };
+  if (fields.category) next.category = fields.category;
+  if (fields.skills?.length) next.nocRequiredSkills = fields.skills;
+  if (fields.priority) {
+    next.priority = fields.priority;
+    if (clean(p.slaDueSource) === "auto") {
+      const due = slaDueFor(createdAt, fields.priority, TICKET_SLA);
+      if (due) next.slaDueAt = due;
+    }
+  }
+  return next;
+}
+
+/**
+ * Asks the AI about one ticket and stores the answer on it (payload.aiTriage). Never throws, never sends anything to the customer.
+ * apply: also writes the cautious part of the answer (see autoApplyPlan). force: ignore the on/off switch (used by "try it").
+ */
+export async function runAiTriage(ticketId: number, opts: { apply?: boolean; force?: boolean } = {}): Promise<Triage | null> {
+  try {
+    if (!triageEnabled()) return null;
+    if (!opts.force && (await getSettings()).aiTriage !== true) return null;
+    const row = await getRow(ENTITY.ticket, ticketId);
+    if (!row || row.payload.aiTriage) return null;
+    const t = adapt("ticket", row);
+    if (NOT_TRIAGED.has(t.source.toLowerCase()) || (!t.subject.trim() && !t.body.trim())) return null;
+    if (!triageAllowed(Date.now())) return null;
+    const skills = (await rows(E.skill)).filter((r) => r.payload.active !== false).map((r) => clean(r.payload.name)).filter(Boolean);
+    const articles = (await rows("kb-article")).filter((r) => r.payload.published === true).map((r) => r.payload as unknown as Article);
+    const kb = searchArticles(articles, `${t.subject} ${t.body.slice(0, 400)}`, 3).map((a) => ({ title: a.title, snippet: a.body.slice(0, 300) }));
+    const { system, prompt } = buildTriagePrompt({ subject: t.subject, body: t.body, firstName: t.requesterName.split(" ")[0] ?? "", knownSkills: skills, kb });
+    const result = parseTriage(await triageLLM(system, prompt), skills);
+    if (!result) {
+      await saveRow(ENTITY.ticket, ticketId, { ...row.payload, aiTriageFailAt: new Date().toISOString() });
+      return null;
+    }
+    const plan = opts.apply ? autoApplyPlan(result, { category: t.category, priority: t.priority, skills: t.requiredSkills }) : {};
+    const applied = Object.keys(plan);
+    const fresh = (await getRow(ENTITY.ticket, ticketId)) ?? row;
+    await saveRow(ENTITY.ticket, ticketId, {
+      ...withTriageFields(fresh.payload, t.createdAt, plan),
+      aiTriage: { ...result, kb: kb.map((k) => k.title), at: new Date().toISOString(), model: triageModel(), applied },
+    });
+    await logEvent("ticket", ticketId, "AI triage", "AI", `${result.category} · ${result.priority} · ${Math.round(result.confidence * 100)}% · ${result.summary}${applied.length ? ` · applied: ${applied.join(", ")}` : " · suggestion only"}`);
+    return result;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : err, ticketId }, "AI triage skipped");
+    return null;
+  }
+}
+
+/** A person pressed "Apply": category, priority and skills from the stored suggestion go onto the ticket. */
+export async function applyAiTriage(ticketId: number, by: string): Promise<{ applied: string[] } | null> {
+  const row = await getRow(ENTITY.ticket, ticketId);
+  const ai = row?.payload.aiTriage as Partial<Triage> | undefined;
+  if (!row || !ai?.category) return null;
+  const t = adapt("ticket", row);
+  const priority = ["low", "medium", "high", "urgent"].includes(clean(ai.priority)) ? clean(ai.priority) : undefined;
+  const skills = Array.isArray(ai.skills) ? ai.skills.map(clean).filter(Boolean) : [];
+  const applied = ["category", ...(priority ? ["priority"] : []), ...(skills.length ? ["skills"] : [])];
+  await saveRow(ENTITY.ticket, ticketId, {
+    ...withTriageFields(row.payload, t.createdAt, { category: clean(ai.category), priority, skills }),
+    aiTriage: { ...ai, applied, appliedBy: by, appliedAt: new Date().toISOString() },
+  });
+  await logEvent("ticket", ticketId, "AI suggestion applied", by, `${clean(ai.category)}${priority ? ` · ${priority}` : ""}`);
+  return { applied };
+}
+
+/** The latest tickets that have an AI suggestion. */
+export async function recentAiTriage(limit = 25) {
+  const out: Array<{ id: number; ref: string; subject: string; at: string; current: { category: string; priority: string }; ai: Payload }> = [];
+  for (const row of await rows(ENTITY.ticket)) {
+    const ai = row.payload.aiTriage as Payload | undefined;
+    if (!ai || typeof ai !== "object") continue;
+    const t = adapt("ticket", row);
+    out.push({ id: row.id, ref: t.ref, subject: t.subject, at: clean(ai.at), current: { category: t.category, priority: t.priority }, ai });
+  }
+  return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, limit);
+}
+
+/** "Try it": triage up to n of the newest open tickets that have no suggestion yet (suggestions only). */
+export async function runRecentAiTriage(n = 5): Promise<{ done: number }> {
+  let done = 0;
+  for (const row of await rows(ENTITY.ticket)) {
+    if (done >= n) break;
+    if (row.payload.aiTriage || !adapt("ticket", row).open) continue;
+    if (await runAiTriage(row.id, { force: true })) done += 1;
+  }
+  return { done };
+}
+
+/* ----------------------- customer follow-up chaser ----------------------- */
+type DueChase = { row: Row; ticket: NocTicket; action: Exclude<ChaseAction, "none"> };
+
+async function collectDueChases(now: number): Promise<DueChase[]> {
+  const policy = chasePolicy(await getSettings());
+  if (!policy.enabled) return [];
+  const out: DueChase[] = [];
+  for (const row of await rows(ENTITY.ticket)) {
+    const t = adapt("ticket", row);
+    if (!t.open) continue;
+    const p = row.payload;
+    const action = chaseAction({
+      open: t.open, managementStatus: clean(p.managementStatus), pendingReason: clean(p.pendingReason), pendingSince: clean(p.pendingSince) || null,
+      lastCustomerReplyAt: clean(p.lastCustomerReplyAt) || null, chaseFor: clean(p.chaseFor) || null, chaseCount: Number(p.chaseCount) || 0,
+      lastChaseAt: clean(p.lastChaseAt) || null, lastFailAt: clean(p.chaseFailAt) || null, requesterEmail: t.requesterEmail, source: t.source,
+    }, policy, now);
+    if (action !== "none") out.push({ row, ticket: t, action });
+  }
+  return out;
+}
+
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+async function executeChase(d: DueChase): Promise<boolean> {
+  const fresh = await getRow(ENTITY.ticket, d.row.id);
+  if (!fresh) return false;
+  const p = fresh.payload;
+  const policy = chasePolicy(await getSettings());
+  const nowIso = new Date().toISOString();
+  const pendingSince = clean(p.pendingSince);
+  const count = clean(p.chaseFor) === pendingSince ? Number(p.chaseCount) || 0 : 0;
+  const msg = chaseMessage(d.action, { name: d.ticket.requesterName, ref: d.ticket.ref, subject: d.ticket.subject,
+    daysLeft: d.action === "remind1" ? (policy.closeHours - policy.firstHours) / 24 : (policy.closeHours - policy.secondHours) / 24 });
+  let token = String(p.trackToken ?? "").trim();
+  if (!/^[a-f0-9]{48}$/i.test(token)) token = newPortalTrackToken();
+  const { sendSupportEmailReply } = await import("./support-inbox");
+  const sent = await sendSupportEmailReply({
+    to: d.ticket.requesterEmail, subject: msg.subject, body: msg.body, portalUrl: portalTrackUrl(token),
+    html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:22px;color:#202124">${escHtml(msg.body).replace(/\n/g, "<br>")}</div>`,
+  }).catch(() => ({ ok: false, message: "send failed" }));
+  const activity = (action: string, extra: Payload) => insertRow("ticket-activity", { ticketId: d.row.id, timestamp: nowIso, actorId: null, actorName: "Auto follow-up", actorRole: "system", action, ...extra });
+
+  if (d.action === "close") {
+    await saveRow(ENTITY.ticket, d.row.id, {
+      ...p, trackToken: token, status: "resolved", managementStatus: "Resolved", progressStage: "Resolved", progressPercent: 100, pendingSince: null,
+      resolvedAt: nowIso, resolvedBy: null, resolvedByName: "Auto follow-up", resolutionCategory: "Other",
+      resolutionSummary: `Closed automatically: no reply from the customer after ${Math.round(policy.closeHours / 24)} days of waiting.`,
+      lastAction: "Closed automatically (no customer reply)", lastActionAt: nowIso, chaseFor: pendingSince, chaseCount: count + 1, lastChaseAt: nowIso,
+    });
+    await logEvent("ticket", d.row.id, "Closed automatically", "Auto follow-up", sent.ok ? "no customer reply; closing notice e-mailed" : "no customer reply; closing notice could not be e-mailed");
+    await activity("Status changed", { oldValue: "Pending", newValue: "Resolved", note: "Closed automatically: no customer reply" });
+    return true;
+  }
+  if (!sent.ok) {
+    await saveRow(ENTITY.ticket, d.row.id, { ...p, chaseFailAt: nowIso });
+    logger.warn({ ticket: d.row.id, why: sent.message }, "customer reminder could not be sent; will retry in 30 minutes");
+    return false;
+  }
+  await saveRow(ENTITY.ticket, d.row.id, { ...p, trackToken: token, chaseFor: pendingSince, chaseCount: count + 1, lastChaseAt: nowIso, chaseFailAt: null });
+  const label = d.action === "remind1" ? "Reminder 1 sent to customer" : "Final reminder sent to customer";
+  await logEvent("ticket", d.row.id, label, "Auto follow-up", d.ticket.requesterEmail);
+  await activity(label, { newValue: d.ticket.requesterEmail });
+  return true;
+}
+
+/** Periodic job: reminders and auto-close for tickets waiting for the customer. Off until settings.autoChase is on. At most 20 tickets per run. */
+export async function runAutoChase(): Promise<number> {
+  await ensureSeed();
+  let n = 0;
+  for (const d of (await collectDueChases(Date.now())).slice(0, 20)) {
+    try { if (await executeChase(d)) n += 1; } catch (err) { logger.warn({ err: err instanceof Error ? err.message : err, ticket: d.row.id }, "auto follow-up skipped"); }
+  }
+  return n;
+}
+
+/** Dry run: what the next run would do. Changes nothing. */
+export async function previewAutoChase() {
+  await ensureSeed();
+  return (await collectDueChases(Date.now())).map((d) => ({ id: d.row.id, ref: d.ticket.ref, subject: d.ticket.subject, to: d.ticket.requesterEmail, action: d.action }));
+}
+
 let timer: NodeJS.Timeout | null = null;
 export function isAutoEscalationRunning() { return timer !== null; }
 export function startAutoEscalation() {
   if (timer) return;
+  void getSettings().then((s) => setMailboxFlag(s.agentsCanEditMailbox === true)).catch(() => undefined);
   timer = setInterval(() => {
     runAutoEscalation().catch((err) => logger.error({ err }, "auto-escalation failed"));
     runEscalationAckReminders().catch((err) => logger.error({ err }, "escalation reminders failed"));
     runSlaWatch().catch((err) => logger.error({ err }, "SLA watch failed"));
+    runAutoChase().catch((err) => logger.error({ err }, "auto follow-up failed"));
   }, 60_000);
   timer.unref?.();
 }
@@ -780,15 +1016,51 @@ async function linkCustomer(ticketId: number) {
   await saveRow(ENTITY.ticket, ticketId, { ...r.payload, customerId: c.id });
 }
 
+const TICKET_SLA = slaHoursFromEnv(process.env);
+
+/**
+ * Gives a ticket its SLA due time (created + hours for its priority) unless it already has one.
+ * Tickets never had one, so SLA warnings, breach counts and the SLA escalation rules saw nothing on them.
+ */
+export async function stampSlaDue(ticketId: number): Promise<boolean> {
+  try {
+    const row = await getRow(ENTITY.ticket, ticketId);
+    if (!row || clean(row.payload.slaDueAt)) return false;
+    const due = slaDueFor(row.createdAt.toISOString(), normPriority(row.payload.priority), TICKET_SLA);
+    if (!due) return false;
+    await saveRow(ENTITY.ticket, ticketId, { ...row.payload, slaDueAt: due, slaDueSource: "auto" });
+    return true;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : err, ticketId }, "could not set the SLA time");
+    return false;
+  }
+}
+
+/** Sets the SLA due time on tickets that are still open and were created in the last `days` days (1 to 30). */
+export async function backfillSlaDue(days = 3): Promise<{ stamped: number; scanned: number }> {
+  const since = Date.now() - Math.max(1, Math.min(30, Math.floor(Number(days)) || 3)) * 86_400_000;
+  let stamped = 0, scanned = 0;
+  for (const row of await rows(ENTITY.ticket)) {
+    if (row.createdAt.getTime() < since) continue;
+    if (!adapt("ticket", row).open || clean(row.payload.slaDueAt)) continue;
+    scanned += 1;
+    if (await stampSlaDue(row.id)) stamped += 1;
+  }
+  return { stamped, scanned };
+}
+
 /** Customer → ticket → [auto reply] → MANDATORY router. Never throws. */
 export async function afterTicketCreated(kind: Kind, id: number, via = "email") {
   try {
     await ensureSeed();
     await logEvent(kind, id, via === "email" ? "Email received · ticket created" : "Ticket created", via);
     if (kind === "ticket") await linkCustomer(id);
+    if (kind === "ticket") await stampSlaDue(id);
     const s = await getSettings();
     if (kind === "ticket" && clean(s.autoReplyMode) === "automatic") await sendAutoReply(kind, id);
+    if (kind === "ticket" && s.aiTriage === true && s.aiTriageAutoApply === true) await runAiTriage(id, { apply: true });
     await routeTicket(kind, id, { by: "Router" });
+    if (kind === "ticket") void runAiTriage(id); // suggestions only; does nothing when already done or switched off
   } catch (err) {
     logger.error({ err, kind, id }, "NOC routing failed");
   }

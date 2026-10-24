@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { slaState } from "@/lib/sla";
 import { filterAudit, healthChecks, inactiveAccounts, summarizeUsers, toCsv } from "@/lib/admin-insights";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
+import { poll } from "@/lib/poll";
 
 const card = "rounded-lg border border-border bg-card";
 const inputCls = "rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary";
@@ -18,8 +19,8 @@ const download = (name: string, text: string, type: string) => {
 };
 
 function useAdminData() {
-  const members = useQuery({ queryKey: ["ca", "members"], queryFn: () => apiFetch<any[]>("/team/members"), refetchInterval: 30000 });
-  const tickets = useQuery({ queryKey: ["ca", "tickets"], queryFn: () => apiFetch<any[]>("/support/tickets"), refetchInterval: 30000 });
+  const members = useQuery({ queryKey: ["ca", "members"], queryFn: () => apiFetch<any[]>("/team/members"), refetchInterval: poll(30000) });
+  const tickets = useQuery({ queryKey: ["ca", "tickets"], queryFn: () => apiFetch<any[]>("/support/tickets"), refetchInterval: poll(30000) });
   const alarms = useQuery({ queryKey: ["ca", "alarms"], queryFn: () => apiFetch<any>("/v1/alarms"), refetchInterval: 15000, retry: 1 });
   const inbox = useQuery({ queryKey: ["ca", "inbox"], queryFn: () => apiFetch<any>("/support/inbox/status"), refetchInterval: 30000, retry: 1 });
   const cloud = useQuery({ queryKey: ["ca", "cloud"], queryFn: () => apiFetch<any>("/cloud/overview"), refetchInterval: 30000, retry: 1 });
@@ -206,7 +207,7 @@ export function Integrations() {
     ["Alarm webhook (NMS)", d.integ.data ? (d.integ.data.webhookConfigured ? "Configured" : "Off: set NMS_WEBHOOK_SECRET (16+ characters)") : "…", d.integ.data?.webhookConfigured],
     ["Support inbox (IMAP/SMTP)", d.inbox.data ? (d.inbox.data.connected ? `${d.inbox.data.provider ?? "Mailbox"} connected` : "Not connected") : "…", d.inbox.data?.connected],
     ["Cloud Administrator email", d.integ.data ? `${d.integ.data.ownerEmail}${d.integ.data.ownerEmailFromSecret ? " (from SUPERADMIN_EMAIL)" : " (built-in default)"}` : "…", true],
-    ["NOC agents may edit the shared mailbox", d.integ.data ? (d.integ.data.agentsCanEditMailbox ? "Yes (NOC_AGENTS_CAN_EDIT_MAILBOX=true)" : "No (view only)") : "…", true],
+    ["NOC agents may edit the shared mailbox", d.integ.data ? "Yes (setup allowed; only admins can disconnect)" : "…", true],
     ["Recovery key (SUPERADMIN_BOOTSTRAP_KEY)", d.integ.data ? (d.integ.data.bootstrapKeyPresent ? "Present: remove it after recovery" : "Not set (good)") : "…", d.integ.data ? !d.integ.data.bootstrapKeyPresent : undefined],
   ];
   return (

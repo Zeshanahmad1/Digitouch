@@ -5,6 +5,7 @@
 export type Bucket = { minute: number; count: number; errors: number; samples: number[]; max: number };
 export type Point = { t: number; count: number; errors: number; p50: number; p95: number; max: number; errorRatePct: number };
 export type Summary = { requests: number; errors: number; errorRatePct: number; p50: number; p95: number; max: number };
+export type Snapshot = { v: 1; savedAt: number; buckets: Array<{ minute: number; count: number; errors: number; max: number; samples: number[] }>; db: Array<{ t: number; ms: number; ok: boolean }> };
 export type State = "healthy" | "degraded" | "down" | "unknown";
 
 export type Thresholds = { latencyDegradedMs: number; latencyDownMs: number; errorRateDegradedPct: number; errorRateDownPct: number; dbDegradedMs: number; minSamples: number };
@@ -70,6 +71,45 @@ export class TelemetryStore {
     }
     all.sort((x, y) => x - y);
     return { requests, errors, errorRatePct: requests ? Math.round((errors / requests) * 1000) / 10 : 0, p50: percentile(all, 50), p95: percentile(all, 95), max: Math.round(max) };
+  }
+
+  /** Compact copy for saving: at most `samplesPerBucket` latency samples per minute, spread over the sorted list so percentiles survive. */
+  snapshot(now = Date.now(), samplesPerBucket = 24): Snapshot {
+    const cutoff = Math.floor(now / MIN) - this.retentionMinutes;
+    const thin = (xs: number[]): number[] => {
+      const s = [...xs].sort((a, b) => a - b);
+      if (s.length <= samplesPerBucket) return s;
+      return Array.from({ length: samplesPerBucket }, (_, i) => s[Math.round((i * (s.length - 1)) / (samplesPerBucket - 1))]);
+    };
+    const buckets = [...this.buckets.values()]
+      .filter((b) => b.minute >= cutoff)
+      .sort((a, b) => a.minute - b.minute)
+      .map((b) => ({ minute: b.minute, count: b.count, errors: b.errors, max: b.max, samples: thin(b.samples) }));
+    return { v: 1, savedAt: now, buckets, db: this.db.slice(-this.retentionMinutes) };
+  }
+
+  /** Loads a saved snapshot. Minutes already measured in this process are kept; expired or malformed entries are skipped. Returns the number of minutes restored. */
+  restore(snap: unknown, now = Date.now()): number {
+    const s = snap as Partial<Snapshot> | null;
+    if (!s || s.v !== 1 || !Array.isArray(s.buckets)) return 0;
+    const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+    const current = Math.floor(now / MIN);
+    let restored = 0;
+    for (const b of s.buckets) {
+      if (!b || !num(b.minute) || !num(b.count) || !num(b.errors) || !num(b.max) || !Array.isArray(b.samples)) continue;
+      if (b.count < 0 || b.errors < 0 || b.minute < current - this.retentionMinutes || b.minute > current || this.buckets.has(b.minute)) continue;
+      this.buckets.set(b.minute, { minute: b.minute, count: b.count, errors: b.errors, max: b.max, samples: b.samples.filter(num).slice(0, SAMPLE_CAP) });
+      restored += 1;
+    }
+    if (Array.isArray(s.db)) {
+      const cutoff = now - this.retentionMinutes * MIN;
+      const have = new Set(this.db.map((d) => d.t));
+      for (const d of s.db) {
+        if (d && num(d.t) && num(d.ms) && typeof d.ok === "boolean" && d.t >= cutoff && d.t <= now && !have.has(d.t)) this.db.push({ t: d.t, ms: d.ms, ok: d.ok });
+      }
+      this.db.sort((a, b) => a.t - b.t);
+    }
+    return restored;
   }
 
   dbSeries(minutes: number, now = Date.now()) { return this.db.filter((d) => d.t >= now - minutes * MIN); }

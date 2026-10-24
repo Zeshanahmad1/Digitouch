@@ -6,6 +6,7 @@ import { Loader2, Check, Eye, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { SortTh, useSort } from "@/components/page-tools";
 import { TicketDrawer } from "@/components/executive-page";
+import { poll } from "@/lib/poll";
 
 const when = (v) => (v ? new Date(v).toLocaleString() : "—");
 const PRI = { urgent: "text-destructive font-bold", critical: "text-destructive font-bold", high: "text-amber-600 font-bold" };
@@ -38,7 +39,7 @@ function Thread({ share, onChanged }) {
 
 function SharedWithMe({ onOpen }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: poll(20000) });
   const [filter, setFilter] = useState("open");
   const refresh = () => void qc.invalidateQueries({ queryKey: ["ceo-shares"] });
   const status = useMutation({ mutationFn: ({ id, to }) => apiFetch(`/ceo-shares/${id}/status`, { method: "POST", body: JSON.stringify({ status: to }) }), onSuccess: refresh });
@@ -80,7 +81,7 @@ function Tickets({ onOpen }) {
   const [qs, setQs] = useState("");
   const [status, setStatus] = useState("open");
   const [priority, setPriority] = useState("");
-  const q = useQuery({ queryKey: ["exec-tickets", qs, status, priority], queryFn: () => apiFetch(`/executive/tickets?q=${encodeURIComponent(qs)}&status=${status}&priority=${priority}`), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["exec-tickets", qs, status, priority], queryFn: () => apiFetch(`/executive/tickets?q=${encodeURIComponent(qs)}&status=${status}&priority=${priority}`), refetchInterval: poll(30000) });
   const s = useSort(q.data ?? [], { ref: (t) => t.ref, subject: (t) => t.subject, company: (t) => t.company || t.requesterName, priority: (t) => ({ urgent: 4, high: 3, medium: 2, low: 1 }[t.priority] ?? 0), status: (t) => t.status, owner: (t) => t.assigneeName, created: (t) => Date.parse(t.createdAt) }, { key: "created", dir: "desc" });
   return (
     <div className="space-y-3">
@@ -114,7 +115,7 @@ function Tickets({ onOpen }) {
 
 function Escalations({ onOpen }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["exec-esc"], queryFn: () => apiFetch("/executive/escalations"), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["exec-esc"], queryFn: () => apiFetch("/executive/escalations"), refetchInterval: poll(30000) });
   const ack = useMutation({ mutationFn: (id) => apiFetch(`/executive/escalations/${id}/ack`, { method: "POST" }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["exec-esc"] }) });
   if (q.isLoading || q.isError) return <Loading q={q} />;
   if (!q.data.length) return <p className="tk-muted tk-card tk-pad">No escalations yet.</p>;
@@ -158,7 +159,7 @@ function Network() {
 }
 
 function Team() {
-  const q = useQuery({ queryKey: ["exec-team"], queryFn: () => apiFetch("/executive/team"), refetchInterval: 60000 });
+  const q = useQuery({ queryKey: ["exec-team"], queryFn: () => apiFetch("/executive/team"), refetchInterval: poll(60000) });
   const s = useSort(q.data ?? [], { name: (a) => a.name, role: (a) => a.roleLabel, level: (a) => a.levelKey, avail: (a) => a.availability, load: (a) => a.load }, { key: "load", dir: "desc" });
   if (q.isLoading || q.isError) return <Loading q={q} />;
   return (

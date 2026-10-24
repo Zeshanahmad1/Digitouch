@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { useIsAdmin } from "@/hooks/use-current-member";
 import { useConfirmDelete } from "@/components/confirm-delete";
 import { InlineSelect, InlineText } from "@/components/inline-cell";
+import { poll } from "@/lib/poll";
 
 type Kind = "DTI" | "DTO" | "FOLLOW_UP" | "FOLLOW_UP_REPLY";
 
@@ -236,7 +237,7 @@ export function DtRegister({
       apiFetch<Payload>(
         `/support/dt-register?${new URLSearchParams({ ...(kind && { kind }), ...(type && { type }), ...(q && { q }) })}`,
       ),
-    refetchInterval: 30000,
+    refetchInterval: poll(30000),
     placeholderData: (prev) => prev,
   });
 

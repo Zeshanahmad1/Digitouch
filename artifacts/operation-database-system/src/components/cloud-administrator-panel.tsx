@@ -19,6 +19,7 @@ import { useConfirmDelete } from "@/components/confirm-delete";
 import { LayerBar, RoleControl, useLayerState } from "@/components/layer-bar";
 import { LevelControl } from "@/components/level-control";
 import { useCurrentMember } from "@/hooks/use-current-member";
+import { poll } from "@/lib/poll";
 
 type SystemLogEntry = {
   id: number;
@@ -54,7 +55,7 @@ function UsersAndLogs() {
   const log = useQuery({
     queryKey: ["admin-system-log"],
     queryFn: () => apiFetch<SystemLogEntry[]>("/admin/system-log"),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   const clearEntry = useMutation({
     mutationFn: (entryId: number) =>
@@ -257,7 +258,7 @@ function PageControls({ pages }: { pages: PanelPage[] }) {
   const overview = useQuery({
     queryKey: ["cloud-overview"],
     queryFn: () => apiFetch<Overview>("/cloud/overview"),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   const save = useMutation({
     mutationFn: (v: { pageId: string; enabled?: boolean; locked?: boolean; readOnly?: boolean }) =>
@@ -382,7 +383,7 @@ function MaintenanceControls() {
   const overview = useQuery({
     queryKey: ["cloud-overview"],
     queryFn: () => apiFetch<Overview>("/cloud/overview"),
-    refetchInterval: 15000,
+    refetchInterval: poll(15000),
   });
   const m = overview.data?.maintenance;
   const [note, setNote] = useState<string | null>(null);

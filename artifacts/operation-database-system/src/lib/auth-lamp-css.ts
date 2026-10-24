@@ -13,7 +13,8 @@ export const AUTH_LAMP_CSS = `
 .dt-auth, .dt-auth *, .dt-auth *::before, .dt-auth *::after { box-sizing: border-box; }
 .dt-auth { --lamp-h: min(80vh, 700px); --lamp-left: clamp(2%, 13vw, 20%); --lamp-bottom: 4.5rem;
   position: fixed; inset: 0; z-index: 0; isolation: isolate; overflow: hidden; color: #f4f4f5; font-family: "DM Sans", system-ui, sans-serif;
-  background: radial-gradient(ellipse at 80% 20%, rgba(255, 255, 255, .035), transparent 55%), #09090b; }
+  background-color: #06080c; background-image: var(--dt-brand-image, none); background-size: var(--dt-brand-size, auto);
+  background-position: var(--dt-brand-pos, 0 0); background-repeat: var(--dt-brand-repeat, repeat); }
 .dt-auth-ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 1; transition: opacity .7s ease;
   background: radial-gradient(ellipse 60% 70% at 24% 62%, rgba(250, 190, 60, .14), transparent 70%); }
 .dt-auth-lamp { position: absolute; left: var(--lamp-left); bottom: var(--lamp-bottom); height: var(--lamp-h); aspect-ratio: 400 / 600; z-index: 0; pointer-events: none; }

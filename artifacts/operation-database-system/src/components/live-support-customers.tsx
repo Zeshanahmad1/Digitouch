@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Search, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { TYPE_LABEL, fmtDate } from "@/components/ticket-shared";
+import { poll } from "@/lib/poll";
 
 /**
  * Customers table shown under the Live support console (Cloud Administrator only —
@@ -28,7 +29,7 @@ export default function LiveSupportCustomers({ canDelete = false }: { canDelete?
   const list = useQuery({
     queryKey: ["customers", params.toString()],
     queryFn: () => apiFetch<any>(`/customers?${params}`),
-    refetchInterval: 20000,
+    refetchInterval: poll(20000),
   });
   const rows = list.data?.customers ?? [];
   const counts = list.data?.counts ?? {};

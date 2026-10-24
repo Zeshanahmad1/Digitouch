@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Loader2, RefreshCw } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 const RANGES = [7, 14, 30, 90];
 
@@ -28,7 +29,7 @@ function Stat({ label, value, children }) {
 export default function InsightsPage() {
   const [days, setDays] = useState(7);
   const [, setLocation] = useLocation();
-  const q = useQuery({ queryKey: ["insights", days], queryFn: () => apiFetch(`/insights?days=${days}`), refetchInterval: 120_000 });
+  const q = useQuery({ queryKey: ["insights", days], queryFn: () => apiFetch(`/insights?days=${days}`), refetchInterval: poll(120_000) });
   const d = q.data;
   const max = Math.max(1, ...(d?.daily ?? []).map((x) => x.count));
 

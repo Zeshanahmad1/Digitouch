@@ -7,6 +7,7 @@ import { AVAIL_LABEL, useNocMeta } from "@/components/noc-operations";
 import { LevelControl } from "@/components/level-control";
 import { showInfoToast, showUndoToast } from "@/components/undo-toast";
 import { useCurrentMember } from "@/hooks/use-current-member";
+import { poll } from "@/lib/poll";
 
 const ROLE_LABEL = { member: "Member / NOC Agent", admin: "Admin", super_admin: "Super Admin", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
 const ROLE_OPTION_LABEL = { member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
@@ -89,7 +90,7 @@ function Editor({ user, meta, cloud, onClose }) {
 export default function UserManagement() {
   const metaQ = useNocMeta();
   const me = useCurrentMember();
-  const users = useQuery({ queryKey: ["org-users"], queryFn: () => apiFetch<any[]>("/org/users"), refetchInterval: 20000, retry: false });
+  const users = useQuery({ queryKey: ["org-users"], queryFn: () => apiFetch<any[]>("/org/users"), refetchInterval: poll(20000), retry: false });
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);
   const cloud = metaQ.data?.me.cloud;

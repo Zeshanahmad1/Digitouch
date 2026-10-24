@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Inbox } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { DtTag } from "./ticket-table";
+import { poll } from "@/lib/poll";
 
 type Stats = {
   total: number;
@@ -33,7 +34,7 @@ export function OpenTicketSummary({
   const stats = useQuery({
     queryKey: ["support-ticket-stats", refreshKey],
     queryFn: () => apiFetch<Stats>("/support/ticket-stats"),
-    refetchInterval: 60_000,
+    refetchInterval: poll(60_000),
   });
   const data = stats.data;
   const topCompanies = Object.entries<number>(data?.byCompany ?? {})

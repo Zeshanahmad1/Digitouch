@@ -79,6 +79,7 @@
   "dependencies": {
     "@clerk/react": "^6.16.1",
     "@clerk/themes": "^2.4.57",
+    "pdfjs-dist": "6.2.108",
     "qr": "^0.7.2"
   }
 }

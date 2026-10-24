@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 /** Asana-style projects: tasks grouped by their first tag (no tag = "General"), with progress per project. */
 export default function ProjectsPage() {
   const [, setLocation] = useLocation();
   const [scope, setScope] = useState("mine");
   const [openKeys, setOpenKeys] = useState({});
-  const q = useQuery({ queryKey: ["projects", scope], queryFn: () => apiFetch(`/tasks?scope=${scope}`), refetchInterval: 60000 });
+  const q = useQuery({ queryKey: ["projects", scope], queryFn: () => apiFetch(`/tasks?scope=${scope}`), refetchInterval: poll(60000) });
   const projects = useMemo(() => {
     const map = new Map();
     for (const t of Array.isArray(q.data) ? q.data : []) {

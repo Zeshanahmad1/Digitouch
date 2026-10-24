@@ -30,7 +30,13 @@ import connectionsRouter from "./connections";
 import myToolsRouter from "./my-tools";
 import liveSourcesRouter from "./live-sources";
 import peopleRouter from "./people";
+import organizationsRouter from "./organizations";
+import networkGuardRouter, { publicNetworkRouter } from "./network-guard";
+import playbookRouter from "./playbook";
+import supportHubRouter, { publicSupportHubRouter } from "./support-hub";
+import opsInsightsRouter from "./ops-insights";
 import devicesRouter from "./devices";
+import trainingRouter from "./training";
 
 const router: IRouter = Router();
 
@@ -44,6 +50,10 @@ router.use(publicSupportChatRouter);
 router.use(publicLiveSupportRouter);
 // Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
 router.use(publicNmsRouter);
+// Token-protected network ingest (route samples, syslog, node heartbeats): also before sign-in.
+router.use(publicNetworkRouter);
+// Public status page and knowledge base (read only, rate-limited).
+router.use(publicSupportHubRouter);
 router.use(operationRouter);
 router.use(devicesRouter);
 router.use(ticketAutomationRouter);
@@ -75,5 +85,11 @@ router.use(myToolsRouter);
 router.use(liveSourcesRouter);
 // People, private chat, channels, calls, mobile verification: after the operation router, so sign-in is required.
 router.use(peopleRouter);
+router.use(organizationsRouter);
+router.use(networkGuardRouter);
+router.use(playbookRouter);
+router.use(supportHubRouter);
+router.use(opsInsightsRouter);
+router.use(trainingRouter);
 
 export default router;

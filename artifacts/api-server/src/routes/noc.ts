@@ -19,6 +19,12 @@ import {
 import { one as opOne, type Stored } from "./operation";
 import { roleRank } from "../lib/roles";
 import { OVERALL_LABEL, buildAlert, eligibleTargets, emptyTargetsReason, ladderAbove, pickNext, mayDeleteEscalation, ladderLabel, summarizeDelivery, validateEscalationInput, type Channel, type EmailChannel } from "../lib/escalation";
+import { installLadderPreset, previewAutoEscalation } from "../lib/noc-engine";
+import { backfillSlaDue } from "../lib/noc-engine";
+import { previewAutoChase } from "../lib/noc-engine";
+import { applyAiTriage, recentAiTriage, runRecentAiTriage } from "../lib/noc-engine";
+import { triageEnabled } from "../lib/ai-triage-llm";
+import { setMailboxFlag } from "../lib/mailbox-flag";
 
 const router: IRouter = Router();
 const ASSISTANT_MANAGER_KEY = "assistant_manager";
@@ -92,10 +98,12 @@ const CONFIG: Record<string, Cfg> = {
     const name = clean(b.name ?? c?.name);
     if (!name) return "Rule name is required.";
     const t = (b.trigger ?? c?.trigger ?? {}) as Payload, g = (b.target ?? c?.target ?? {}) as Payload;
-    const type = ["inactive", "sla-breach"].includes(clean(t.type)) ? clean(t.type) : "inactive";
+    const type = ["inactive", "sla-breach", "sla-percent"].includes(clean(t.type)) ? clean(t.type) : "inactive";
+    const percent = Math.max(0, Math.min(500, Number(t.percent) || 0));
+    if (type === "sla-percent" && percent < 1) return "Enter the percent of the SLA time that must be used (1 to 500).";
     const kind = ["next-level", "level", "team", "agent", "admin"].includes(clean(g.kind)) ? clean(g.kind) : "next-level";
     return { name: name.slice(0, 100), active: b.active === undefined ? c?.active !== false : b.active === true,
-      trigger: { type, minutes: Math.max(0, Math.min(100000, Number(t.minutes) || 0)), fromLevelKey: clean(t.fromLevelKey), priorities: list(t.priorities) },
+      trigger: { type, minutes: Math.max(0, Math.min(100000, Number(t.minutes) || 0)), fromLevelKey: clean(t.fromLevelKey), priorities: list(t.priorities), percent },
       target: { kind, levelKey: clean(g.levelKey), teamId: asId(g.teamId) || null, agentId: asId(g.agentId) || null } };
   } },
 };
@@ -115,6 +123,49 @@ router.get("/noc/meta", async (req, res) => {
     agents: agents.map((a) => ({ ...a })),
     availability: AVAILABILITY,
   });
+});
+
+router.get("/noc/escalation-rules/preview", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  res.set("Cache-Control", "no-store");
+  res.json({ items: await previewAutoEscalation() });
+});
+
+router.post("/noc/escalation-rules/install-ladder", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  const replaceLegacy = ((req.body ?? {}) as Payload).replaceLegacy !== false;
+  res.json(await installLadderPreset({ replaceLegacy }));
+});
+
+router.post("/noc/sla/backfill", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  res.json(await backfillSlaDue(Number(((req.body ?? {}) as Payload).days) || 3));
+});
+
+router.get("/noc/chase/preview", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  res.set("Cache-Control", "no-store");
+  res.json({ items: await previewAutoChase() });
+});
+
+router.get("/noc/ai-triage/recent", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  res.set("Cache-Control", "no-store");
+  res.json({ configured: triageEnabled(), items: await recentAiTriage(25) });
+});
+
+router.post("/noc/ai-triage/run-recent", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  if (!triageEnabled()) return void res.status(503).json({ error: "The AI key (ANTHROPIC_API_KEY) is not set on the server." });
+  res.json(await runRecentAiTriage(5));
+});
+
+router.post("/noc/ai-triage/:id/apply", async (req, res) => {
+  if (!requireMgmt(req, res)) return;
+  const id = asId(req.params.id);
+  const out = id ? await applyAiTriage(id, clean(memberOf(req)?.payload.name) || "Manager") : null;
+  if (!out) return void res.status(404).json({ error: "There is no AI suggestion for that ticket." });
+  res.json(out);
 });
 
 router.get("/noc/config/:name", async (req, res) => {
@@ -193,10 +244,18 @@ router.put("/noc/settings", async (req, res) => {
     maxLoad: Math.max(1, Math.min(200, Number(b.maxLoad ?? cur?.payload.maxLoad) || 15)),
     autoEscalation: b.autoEscalation === undefined ? cur?.payload.autoEscalation !== false : b.autoEscalation === true,
     autoLevelNewAgents: b.autoLevelNewAgents === undefined ? cur?.payload.autoLevelNewAgents !== false : b.autoLevelNewAgents === true,
+    agentsCanEditMailbox: b.agentsCanEditMailbox === undefined ? cur?.payload.agentsCanEditMailbox === true : b.agentsCanEditMailbox === true,
+    autoChase: b.autoChase === undefined ? cur?.payload.autoChase === true : b.autoChase === true,
+    aiTriage: b.aiTriage === undefined ? cur?.payload.aiTriage === true : b.aiTriage === true,
+    aiTriageAutoApply: b.aiTriageAutoApply === undefined ? cur?.payload.aiTriageAutoApply === true : b.aiTriageAutoApply === true,
+    chaseFirstHours: Math.max(1, Math.min(2160, Math.round(Number(b.chaseFirstHours ?? cur?.payload.chaseFirstHours) || 48))),
+    chaseSecondHours: Math.max(2, Math.min(2160, Math.round(Number(b.chaseSecondHours ?? cur?.payload.chaseSecondHours) || 96))),
+    chaseCloseHours: Math.max(3, Math.min(2160, Math.round(Number(b.chaseCloseHours ?? cur?.payload.chaseCloseHours) || 168))),
     complaintSoundRoles: Array.isArray(b.complaintSoundRoles)
       ? b.complaintSoundRoles.map(clean).filter((r) => ["member", "read_only_member", "admin", "super_admin", "ceo", "superadmin"].includes(r))
       : (Array.isArray(cur?.payload.complaintSoundRoles) ? cur.payload.complaintSoundRoles : []) };
   if (cur) await saveRow(E.settings, cur.id, next); else await insertRow(E.settings, next);
+  setMailboxFlag(next.agentsCanEditMailbox === true);
   res.json(next);
 });
 

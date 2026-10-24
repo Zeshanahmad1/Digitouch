@@ -76,6 +76,7 @@ import { BLOCKED_STATUSES, resolveAssignedNocLevel, bootstrapRoleFor, ownerEmail
 import { afterTicketCreated, getAgents, isAutoEscalationRunning, notifyMember } from "../lib/noc-engine";
 import { findMentions, mentionsOnCall } from "../lib/mentions";
 import { blockedFor, recordDevice } from "./devices";
+import { mailboxFlagOn } from "../lib/mailbox-flag";
 const router: IRouter = Router();
 const startedAt = Date.now();
 
@@ -648,7 +649,7 @@ function requireAdmin(
  * NOC_AGENTS_CAN_EDIT_MAILBOX=true. Deleting the mailbox always stays with admins.
  */
 function requireEmailAccess(req: Request, res: any, mode: "read" | "write"): boolean {
-  const access = emailAccess(memberRole(req), { agentsCanEditMailbox: process.env.NOC_AGENTS_CAN_EDIT_MAILBOX === "true" });
+  const access = emailAccess(memberRole(req), { agentsCanEditMailbox: mailboxFlagOn() });
   const allowed = mode === "read" ? access.sharedMailbox !== "none" : access.sharedMailboxEdit;
   if (!allowed) {
     res.status(403).json({ error: mode === "read" ? "Email settings are not available for this account." : "Only administrators can change the shared mailbox." });
@@ -2420,7 +2421,7 @@ router.post("/support/email-config/test", async (req, res): Promise<void> => {
 router.post(
   "/support/email-config/test-smtp",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
+    if (!requireEmailAccess(req, res, "write")) return;
     const config = toConfig(await getSupportEmailRecord());
     if (!config.email) {
       res.status(400).json({ error: "No support inbox is configured yet." });
@@ -2461,7 +2462,7 @@ router.patch("/support/email-config/mode", async (req, res): Promise<void> => {
 router.post(
   "/support/email-config/sync-now",
   async (req, res): Promise<void> => {
-    if (!requireAdmin(req, res)) return;
+    if (!requireEmailAccess(req, res, "write")) return;
     const result = await syncSupportInbox();
     res.status(result.ok ? 200 : 422).json(result);
   },

@@ -4,6 +4,10 @@ import { startInboxAutoSync } from "./lib/support-inbox";
 import { purgeLegacyLocks } from "./lib/access-control";
 import { ensureSeed, startAutoEscalation } from "./lib/noc-engine";
 import { startAppRequestReminders } from "./routes/app-requests";
+import { initIpGuard } from "./lib/ip-guard";
+import { startPlannedWorkSweep } from "./routes/nms";
+import { startNodeProber } from "./routes/network-guard";
+import { configWarnings } from "./lib/startup-checks";
 
 const port = Number(process.env.PORT ?? 8080);
 
@@ -26,6 +30,7 @@ process.on("uncaughtException", (err) => {
 
 const server = app.listen(port, "0.0.0.0", () => {
   logger.info({ port }, "API server listening");
+  for (const w of configWarnings(process.env)) logger.warn(w);
   try {
     // Polls the support inbox every minute and records follow-ups. Previously
     // this was defined but never started, so follow-ups only arrived when
@@ -36,6 +41,10 @@ const server = app.listen(port, "0.0.0.0", () => {
   }
   // NOC defaults (levels, designations, teams, rules) + the escalation sweep.
   void ensureSeed().then(() => { startAutoEscalation(); startAppRequestReminders(); });
+  // Saved IP blocks + their expiry sweep, and the gateway node health checks (set NODE_PROBE_INTERVAL_SEC=0 to switch those off).
+  void initIpGuard();
+  startNodeProber();
+  startPlannedWorkSweep();
   // One-time (idempotent) removal of the legacy per-user page-lock data.
   purgeLegacyLocks()
     .then((n) => n && logger.info({ cleaned: n }, "Removed legacy page-lock data"))

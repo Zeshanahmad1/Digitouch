@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { slaState } from "@/lib/sla";
 import { toolbarButtonClass } from "@/components/toolbar-bits";
 import { MyDevices } from "@/components/device-security";
+import { poll } from "@/lib/poll";
 
 const card = "rounded-xl border border-border bg-card";
 const Row = ({ to, title, sub, tone }: { to: string; title: string; sub?: string; tone?: string }) => (
@@ -20,7 +21,7 @@ const Section = ({ title, count, to, children, empty }: any) => (
 
 /** Everything that needs this person today, assembled from the live records they are allowed to see. */
 export default function MyWorkspace() {
-  const opts = { refetchInterval: 30000, retry: 1 };
+  const opts = { refetchInterval: poll(30000), retry: 1 };
   const meetings = useQuery({ queryKey: ["ws", "meetings"], queryFn: () => apiFetch<any[]>("/meetings"), ...opts });
   const notices = useQuery({ queryKey: ["ws", "notices"], queryFn: () => apiFetch<any[]>("/notices"), ...opts });
   const acks = useQuery({ queryKey: ["ws", "acks"], queryFn: () => apiFetch<any[]>("/notices/acknowledgements"), ...opts });

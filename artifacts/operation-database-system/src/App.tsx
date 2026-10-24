@@ -20,7 +20,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { LegalNotice, OWNER_NAME, TermsGate } from "@/components/legal";
+import { LegalNotice, TermsGate } from "@/components/legal";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -43,6 +43,7 @@ import {
   CalendarDays,
   ListChecks,
   Crown,
+  GraduationCap,
   Check,
   CheckCheck,
   Clock,
@@ -64,6 +65,7 @@ import {
   LifeBuoy,
   Wrench,
   Contact,
+  Building2,
   Eye,
   ChevronRight,
   Mail,
@@ -109,6 +111,7 @@ import { MaintenancePage } from "@/components/maintenance-page";
 import LiveSupportCustomers from "@/components/live-support-customers";
 import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, LiveSupportPortal, PortalTrack } from "@/components/portal";
+import { fillMacro, firstName } from "@/lib/macro-vars";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
 const NocSetup = lazy(() => import("@/components/noc-setup"));
 const EscalationCenter = lazy(() => import("@/components/escalation-center"));
@@ -121,6 +124,15 @@ const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ 
 const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
 const ComplaintsCenter = lazy(() => import("@/components/complaints-center"));
 const CustomersCenter = lazy(() => import("@/components/customers-center"));
+const OrganizationsCenter = lazy(() => import("@/components/organizations-center"));
+const NetworkGuard = lazy(() => import("@/components/network-guard"));
+const NocPlaybook = lazy(() => import("@/components/noc-playbook"));
+import { BrandLogo } from "@/components/brand-logo";
+const SupportHub = lazy(() => import("@/components/support-hub"));
+const OpsInsights = lazy(() => import("@/components/ops-insights"));
+const TrainingLibrary = lazy(() => import("@/components/training-library"));
+const StatusPage = lazy(() => import("@/components/public-pages").then((m) => ({ default: m.StatusPage })));
+const HelpCenter = lazy(() => import("@/components/public-pages").then((m) => ({ default: m.HelpCenter })));
 const CarrierBilling = lazy(() => import("@/components/carrier-billing"));
 // Loaded on demand so the control code is only downloaded by the Cloud Administrator.
 const PlatformOwnerPage = lazy(() => import("@/components/platform-owner-page"));
@@ -137,6 +149,7 @@ import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { LampGlow } from "@/components/lamp-glow";
 import { AuthLampScene } from "@/components/auth-lamp-scene";
+import { LandingScreen } from "@/components/landing-card";
 import AlarmsPanel from "@/components/alarms-panel";
 import TelemetryPanel from "@/components/telemetry-panel";
 import MeetingCalendar from "@/components/meeting-calendar";
@@ -244,6 +257,10 @@ import {
 } from "@workspace/api-client-react";
 import NotFound from "@/pages/not-found";
 import ResponsiveEmailReplyEditor from "./components/responsive-email-reply-editor";
+import { useLiveSync } from "@/hooks/use-live-sync";
+import { poll } from "@/lib/poll";
+import { SoundDock } from "@/components/sound-dock";
+import { SoundEvents } from "@/components/sound-events";
 
 declare global {
   interface Window {
@@ -361,6 +378,11 @@ const nav = [
   { href: "/teams", label: "Microsoft Teams", icon: Users },
   { href: "/team-connect", label: "Slack", icon: MessageSquare },
   { href: "/live-sources", label: "Live Monitoring", icon: Activity, nocOnly: true, minLevel: 2 },
+  { href: "/network-guard", label: "Network Guard", icon: Globe2, nocOnly: true },
+  { href: "/noc-playbook", label: "NOC Playbook", icon: ListChecks, nocOnly: true },
+  { href: "/support-hub", label: "Support Hub", icon: LifeBuoy, nocOnly: true },
+  { href: "/ops-insights", label: "Ops Insights", icon: BarChart3, nocOnly: true },
+  { href: "/training", label: "Training Library", icon: GraduationCap },
   { href: "/connections-admin", label: "Connections & Activity", icon: ShieldCheck, adminOnly: true },
   { href: "/advanced-tools", label: "Integrations", icon: Wrench, adminOnly: true },
   { href: "/noc-setup", label: "NOC Setup", icon: Settings, managementOnly: true },
@@ -368,6 +390,7 @@ const nav = [
   { href: "/databases", label: "Database manager", icon: DatabaseIcon, nocToolOnly: true },
   { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocToolOnly: true },
   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
+  { href: "/organizations", label: "Organizations", icon: Building2, cloudOnly: true },
   { href: "/billing-routing", label: "Billing & Routing", icon: Table2 },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
@@ -383,15 +406,16 @@ const nav = [
 function buildNavGroups(role: string) {
   // Role is supplied by the canonical signed-in member profile. Stored role values stay compatible with the auth model.
   // Every role gets the same six working tabs the team asked for; only the pages inside differ by role.
-  const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support"];
+  const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support", "/support-hub"];
   const communication = { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] };
   const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
-  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/my-calendar", "/my-connections", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
+  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/training", "/my-calendar", "/my-connections", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
   // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
   if (role === "ceo") {
     return [
       { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/ceo-desk", "/app-requests", "/insights"] },
-      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/support-hub"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       translation, communication, workspace,
@@ -403,8 +427,8 @@ function buildNavGroups(role: string) {
       { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive"] },
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
-      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", ...support] },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", "/organizations", ...support] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       translation, communication, workspace,
@@ -416,7 +440,7 @@ function buildNavGroups(role: string) {
       { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       translation, communication, workspace,
@@ -428,7 +452,7 @@ function buildNavGroups(role: string) {
       { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       translation, communication, workspace,
@@ -439,7 +463,7 @@ function buildNavGroups(role: string) {
   return [
     { id: "noc-desk", label: "NOC Desk", icon: Server, items: ["/noc-operations", "/operations-center"] },
     { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/live-sources"] },
+    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
     { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
     { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
     translation, communication, workspace,
@@ -639,11 +663,11 @@ function useLiveAlerts() {
   const summary = useGetDashboardSummary({
     query: {
       queryKey: getGetDashboardSummaryQueryKey(),
-      refetchInterval: 10000,
+      refetchInterval: poll(10000),
     },
   });
   const meetings = useListMeetings({
-    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: 10000 },
+    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: poll(10000) },
   });
   const previous = useRef<{
     messages?: number;
@@ -721,7 +745,7 @@ function useGlobalAutoRefresh(intervalMs = 30000) {
 /** Live front-line marquee: real published notices only, hidden when none. */
 function NoticeMarquee() {
   const list = useListNotices({
-    query: { queryKey: getListNoticesQueryKey(), refetchInterval: 30000 },
+    query: { queryKey: getListNoticesQueryKey(), refetchInterval: poll(30000) },
   });
   const items = (list.data ?? []).slice(0, 12);
   if (!items.length) return null;
@@ -761,6 +785,7 @@ function ticketRefs(t: any) {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
+  useLiveSync();
   const [location, setLocation] = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -854,7 +879,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const allowedItems = nav.filter(
     (item) =>
       navGroups.some((group) => group.items.includes(item.href)) &&
-      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member")) &&
+      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && me?.role === "ceo")) &&
       (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
       (!item.cloudOnly || isCloudAdmin) &&
       (!item.adminOnly || me?.isAdmin) &&
@@ -990,8 +1015,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         aria-label="Primary"
       >
         <div className="sb-brand">
-          <div className="sb-brand-mark">
-            <DatabaseIcon size={18} />
+          <div className="sb-brand-mark" style={{ background: "transparent", boxShadow: "none", padding: 0 }}>
+            <BrandLogo size={34} radius={8} />
           </div>
           <div className="sb-brand-copy">
             <strong>Digi-Touch Operations</strong>
@@ -1018,7 +1043,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             const items = nav.filter(
               (item) =>
                 group.items.includes(item.href) &&
-                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member")) &&
+                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && me?.role === "ceo")) &&
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
@@ -1259,6 +1284,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         {user && <OnboardingTour userId={user.id} />}
         <SupportChatAlerts />
         <ComplaintAlerts role={me?.role} />
+        <SoundEvents />
+        <SoundDock />
         <FeatureRequestAlerts role={me?.role} />
         {user && <PortalQuickLinks />}
         <main className="sb-main">
@@ -1566,11 +1593,11 @@ function Dashboard() {
   const q = useGetDashboardSummary({
     query: {
       queryKey: getGetDashboardSummaryQueryKey(),
-      refetchInterval: 15000,
+      refetchInterval: poll(15000),
     },
   });
   const activity = useGetActivity({
-    query: { queryKey: getGetActivityQueryKey(), refetchInterval: 15000 },
+    query: { queryKey: getGetActivityQueryKey(), refetchInterval: poll(15000) },
   });
   const [activityCategory, setActivityCategory] = useState("all");
   if (me && !me.isAdmin) return <Redirect to={me.role === "ceo" ? "/executive" : "/tickets"} />;
@@ -2020,7 +2047,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
   const list = useListTickets({
     query: {
       queryKey: getListTicketsQueryKey(),
-      refetchInterval: 15000,
+      refetchInterval: poll(15000),
     },
   });
 
@@ -2101,6 +2128,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
     },
   });
 
+  const { member: macroMe } = useCurrentMemberState();
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: getListTicketsQueryKey() });
     if (active) {
@@ -3214,7 +3242,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                         <button
                           key={template.id}
                           type="button"
-                          onClick={() => setReply(template.body)}
+                          onClick={() => setReply(fillMacro(template.body, { customer: firstName(active.sender), ref: active.dtReference, subject: active.subject, agent: macroMe?.name }))}
                           className="rounded-full border border-border px-3 py-1.5 text-[10px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           {template.name}
@@ -4005,7 +4033,7 @@ function Chat() {
   const me = useCurrentMember();
   const isAdmin = me?.isAdmin ?? false;
   const conversations = useListConversations({
-    query: { queryKey: getListConversationsQueryKey(), refetchInterval: 8000 },
+    query: { queryKey: getListConversationsQueryKey(), refetchInterval: poll(8000) },
   });
   const [selected, setSelected] = useState<number | null>(null);
   const [conversationSearch, setConversationSearch] = useState("");
@@ -4028,7 +4056,7 @@ function Chat() {
     query: {
       queryKey: getListMessagesQueryKey(active?.id ?? 0),
       enabled: !!active,
-      refetchInterval: 5000,
+      refetchInterval: poll(5000),
     },
   });
   const visibleMessages = (messages.data ?? []).filter((message: any) =>
@@ -4709,7 +4737,7 @@ function Notices() {
   // A Cloud Administrator broadcast can only be deleted by the Cloud Administrator.
   const canDeleteNotice = (notice: any) => isCloudAdminUser || notice.broadcast !== true;
   const list = useListNotices({
-    query: { queryKey: getListNoticesQueryKey(), refetchInterval: 15000 },
+    query: { queryKey: getListNoticesQueryKey(), refetchInterval: poll(15000) },
   });
   const create = useCreateNotice();
   const update = useUpdateNotice();
@@ -5551,7 +5579,7 @@ function CloudAdministrator() {
   // Stealth: everyone else gets an ordinary "not found" page.
   if (member?.role !== "superadmin") return <NotFound />;
   const pages = nav
-    .filter((item) => !["/cloud-administrator", "/platform-owner", "/customers", "/profile"].includes(item.href))
+    .filter((item) => !["/cloud-administrator", "/platform-owner", "/customers", "/organizations", "/profile"].includes(item.href))
     .map((item) => ({ href: item.href, label: item.label }));
   return (
     <>
@@ -5585,7 +5613,7 @@ function Meetings() {
   const isAdmin = useIsAdmin();
   const me = useCurrentMember();
   const list = useListMeetings({
-    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: 15000 },
+    query: { queryKey: getListMeetingsQueryKey(), refetchInterval: poll(15000) },
   });
   const create = useCreateMeeting();
   const remove = useMutation({
@@ -6017,66 +6045,7 @@ function AuthLoading() {
 
 function Landing() {
   return (
-    <div className="ods-auth-screen flex min-h-[100dvh] items-center justify-center bg-background px-5">
-      <div className="w-full max-w-4xl rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-10">
-        <div className="grid items-center gap-10 md:grid-cols-[1.1fr_.9fr]">
-          <div>
-            <img
-              src={`${basePath}/digi-touch-logo.jpg`}
-              alt="Digi-Touch"
-              className="mb-5 h-16 w-16 rounded-xl object-cover shadow-sm"
-            />
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[.2em] text-primary">
-              Digi-Touch operations
-            </p>
-            <h1 className="mt-2 text-3xl font-extrabold tracking-[-.04em] sm:text-5xl">
-              Digi-Touch Operations
-            </h1>
-            <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground">
-              A secure control room for operational data, duplicate analysis,
-              support, collaboration, notices, monitoring, and meetings.
-            </p>
-            <div className="mt-7 flex flex-wrap gap-2">
-              <Link
-                href="/sign-in"
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-xs font-extrabold text-primary-foreground hover:brightness-110"
-              >
-                Sign in
-              </Link>
-              <Link
-                href="/sign-up"
-                className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-4 py-2.5 text-xs font-extrabold hover:bg-muted"
-              >
-                Create account
-              </Link>
-            </div>
-          </div>
-          <div className="rounded-xl border border-border bg-muted/35 p-5">
-            <p className="text-xs font-extrabold">Secure workspace access</p>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Sign in to open the live dashboard and restored original database
-              modules. Your session is managed by Clerk.
-            </p>
-            <div className="mt-5 flex items-center gap-3 rounded-lg border border-border bg-card p-3">
-              <img
-                src={`${basePath}/digi-touch-logo.jpg`}
-                alt=""
-                className="h-10 w-10 rounded-lg object-cover"
-              />
-              <div>
-                <p className="text-xs font-bold">Welcome to Digi-Touch</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Developed by {OWNER_NAME}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p className="mt-10 border-t border-border pt-4 text-center text-[11px] text-muted-foreground">
-          <LegalNotice />
-        </p>
-      </div>
-    </div>
+    <LandingScreen />
   );
 }
 
@@ -6194,6 +6163,13 @@ function NocDeskOnly({ children }: { children: React.ReactNode }) {
   return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
 }
 
+/** Pages the CEO may look at (read only; the server enforces it) as well as the NOC desk. */
+function NocViewOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+}
+
 /** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
 function NocToolsOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
@@ -6206,6 +6182,13 @@ function CustomersGate() {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
   return member?.role === "superadmin" ? <CustomersCenter /> : <NotFound />;
+}
+
+/** Organizations are Cloud Administrator only, like Customers. */
+function OrganizationsGate() {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "superadmin" ? <Suspense fallback={<AuthLoading />}><OrganizationsCenter /></Suspense> : <NotFound />;
 }
 
 /**
@@ -6255,6 +6238,7 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
     return (
       <div className="mt-screen" role="alert">
         <div className="mt-card">
+          <BrandLogo size={56} radius={14} />
           <p className="mt-eyebrow">Digi-Touch Operations</p>
           <h1 className="mt-title">Access Blocked</h1>
           <div className="mt-banner">Your access to this workspace has been blocked by the Cloud Administrator. If you think this is a mistake, please contact them.</div>
@@ -6267,6 +6251,7 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
   return (
     <div className="mt-screen" role="alert">
       <div className="mt-card">
+        <BrandLogo size={56} radius={14} />
         <p className="mt-eyebrow">Digi-Touch Operations</p>
         <h1 className="mt-title">Account {member?.status}</h1>
         <div className="mt-banner">Your account is currently {member?.status}. Please contact the Cloud Administrator or your Super Admin to restore access.</div>
@@ -6455,6 +6440,36 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/network-guard"
+          component={() => (
+            <ProtectedPage><NocViewOnly><Suspense fallback={<AuthLoading />}><NetworkGuard /></Suspense></NocViewOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/noc-playbook"
+          component={() => (
+            <ProtectedPage><NocViewOnly><Suspense fallback={<AuthLoading />}><NocPlaybook /></Suspense></NocViewOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/ops-insights"
+          component={() => (
+            <ProtectedPage><NocViewOnly><Suspense fallback={<AuthLoading />}><OpsInsights /></Suspense></NocViewOnly></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/training"
+          component={() => (
+            <ProtectedPage><Suspense fallback={<AuthLoading />}><TrainingLibrary /></Suspense></ProtectedPage>
+          )}
+        />
+        <Route
+          path="/support-hub"
+          component={() => (
+            <ProtectedPage><NocViewOnly><Suspense fallback={<AuthLoading />}><SupportHub /></Suspense></NocViewOnly></ProtectedPage>
+          )}
+        />
+        <Route
           path="/connections-admin"
           component={() => (
             <ProtectedPage><StaffOnly><WorkToolsRoute view="admin" /></StaffOnly></ProtectedPage>
@@ -6603,6 +6618,14 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/organizations"
+          component={() => (
+            <ProtectedPage>
+              <OrganizationsGate />
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/billing-routing"
           component={() => (
             <ProtectedPage>
@@ -6624,6 +6647,8 @@ function AppRouter() {
         />
         <Route path="/portal" component={CustomerPortal} />
         <Route path="/live-support-portal" component={LiveSupportPortal} />
+        <Route path="/status" component={() => <Suspense fallback={<AuthLoading />}><StatusPage /></Suspense>} />
+        <Route path="/help" component={() => <Suspense fallback={<AuthLoading />}><HelpCenter /></Suspense>} />
         <Route
           path="/portal/track/:token"
           component={({ params }) => <PortalTrack token={params.token} />}

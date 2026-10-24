@@ -14,6 +14,7 @@
  * Data lives in the generic records table (no migration):
  *   complaint-ticket · complaint-message · complaint-activity · portal-customer
  */
+import { canRate, validateRating } from "../lib/csat";
 import { randomBytes } from "node:crypto";
 import { Router, type IRouter, type Request } from "express";
 import { maintenanceActive, loadSnapshot, MAINTENANCE_BANNER } from "../lib/access-control";
@@ -447,6 +448,8 @@ function publicTicket(t: Stored, thread: ReturnType<typeof messageView>[]) {
     requesterType: v.requesterType,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
+    canRate: canRate(v.status),
+    rating: t.payload.csat && typeof t.payload.csat === "object" ? { score: Number((t.payload.csat as Payload).score), comment: clean((t.payload.csat as Payload).comment) } : null,
     thread: thread.map((m) => ({
       id: m.id,
       from: m.authorType === "agent" ? "agent" : "you",
@@ -517,6 +520,33 @@ publicPortalRouter.post("/public/portal/tickets/:token/replies", async (req, res
     const notified = await notifyCurrentAssignee("complaint", t.id, reopen ? "Customer replied and reopened this complaint" : "Customer replied from the portal");
     if (!notified) await routeTicket("complaint", t.id, { by: "Router" });
   })().catch(() => undefined);
+  const fresh = await one(TICKET, t.id);
+  res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false)));
+});
+
+/** The customer rates a resolved or closed ticket (1 to 5). The rating can be changed later; it is kept on the ticket with the agent who handled it. */
+publicPortalRouter.post("/public/portal/tickets/:token/rating", async (req, res) => {
+  if (limited(`rate:${req.ip}`, 20, 10 * 60_000)) {
+    res.status(429).json({ error: "Too many requests." });
+    return;
+  }
+  const t = await ticketByToken(clean(req.params.token));
+  if (!t) {
+    res.status(404).json({ error: "This tracking link is invalid." });
+    return;
+  }
+  if (!canRate(t.payload.status)) {
+    res.status(409).json({ error: "You can rate a ticket once it has been resolved." });
+    return;
+  }
+  const v = validateRating((req.body ?? {}) as Payload, Date.now());
+  if (!v.ok) {
+    res.status(400).json({ error: v.error });
+    return;
+  }
+  const csat = { ...v.value, agentId: t.payload.assigneeId == null || t.payload.assigneeId === "" ? null : Number(t.payload.assigneeId), agentName: clean(t.payload.assigneeName), ref: clean(t.payload.ref), subject: clean(t.payload.subject).slice(0, 160) };
+  await update(TICKET, t.id, { ...t.payload, csat });
+  await log(t.id, "Customer rated the ticket", clean(t.payload.requesterName), `${v.value.score}/5`);
   const fresh = await one(TICKET, t.id);
   res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false)));
 });

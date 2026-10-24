@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 const card = "rounded-xl border border-border bg-card";
 const btn = "rounded-md border border-border px-2 py-1 text-[11px] font-bold hover:bg-muted disabled:opacity-50";
@@ -40,7 +41,7 @@ export function DeviceAdmin() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
-  const q = useQuery({ queryKey: ["admin-devices"], queryFn: () => apiFetch<any>("/admin/devices"), refetchInterval: 15000 });
+  const q = useQuery({ queryKey: ["admin-devices"], queryFn: () => apiFetch<any>("/admin/devices"), refetchInterval: poll(15000) });
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin-devices"] });
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),

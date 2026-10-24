@@ -25,10 +25,8 @@ test("catalog: provider tests are read-only, relative and carry a secret format"
 test("providers that answer 200 on bad credentials verify the body", () => {
   assert.match(testSpecFor("slack")!.verify!({ ok: false, error: "invalid_auth" })!, /invalid_auth/);
   assert.equal(testSpecFor("slack")!.verify!({ ok: true }), null);
-  assert.ok(testSpecFor("datadog")!.verify!({ valid: false }));
   assert.ok(testSpecFor("zabbix")!.verify!({ error: { code: -32602 } }));
   assert.equal(testSpecFor("zabbix")!.verify!({ result: [] }), null);
-  assert.ok(testSpecFor("linear")!.verify!({ errors: [{}] }));
   assert.ok(testSpecFor("prometheus")!.verify!({ status: "error" }));
 });
 test("state roll-up never invents Connected", () => {
@@ -53,11 +51,11 @@ test("visibility is decided by role on the server", () => {
 });
 test("provider auth overrides a saved record, generic categories are untouched", () => {
   assert.deepEqual(applyProviderAuth({ category: "slack", authMethod: "none", apiKeyHeader: "X-API-Key" }), { category: "slack", authMethod: "bearer", apiKeyHeader: "X-API-Key" });
-  assert.equal(applyProviderAuth({ category: "gitlab", authMethod: "bearer", apiKeyHeader: "X" }).apiKeyHeader, "PRIVATE-TOKEN");
+  assert.equal(applyProviderAuth({ category: "jira", authMethod: "bearer", apiKeyHeader: "X" }).authMethod, "basic");
   assert.equal(applyProviderAuth({ category: "rest", authMethod: "none", apiKeyHeader: "X" }).authMethod, "none");
 });
 test("joinUrl keeps a sub-path on the base address", () => {
-  assert.equal(joinUrl("https://h.example.com/gitlab/", "/api/v4/user").toString(), "https://h.example.com/gitlab/api/v4/user");
+  assert.equal(joinUrl("https://h.example.com/proxy/", "/api/v4/user").toString(), "https://h.example.com/proxy/api/v4/user");
   assert.equal(joinUrl("https://h.example.com", "/api/v1/workflows?limit=1").toString(), "https://h.example.com/api/v1/workflows?limit=1");
 });
 test("Slack channel input is validated and secrets still cannot be pasted", () => {

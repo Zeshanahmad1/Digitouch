@@ -2,12 +2,13 @@
 import { useMemo } from "react";
 import { getListTicketsQueryKey, useListTickets } from "@workspace/api-client-react";
 import { buildHeatmap } from "@/lib/ticket-heatmap";
+import { poll } from "@/lib/poll";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** When do tickets arrive? Weekday x hour, built from the real ticket list. */
 export default function TicketHeatmapPanel() {
-  const list = useListTickets({ query: { queryKey: getListTicketsQueryKey(), refetchInterval: 60000 } });
+  const list = useListTickets({ query: { queryKey: getListTicketsQueryKey(), refetchInterval: poll(60000) } });
   const heat = useMemo(() => buildHeatmap((list.data ?? []).map((t: any) => t.createdAt)), [list.data]);
   return (
     <section className="rounded-xl border border-border bg-card" aria-label="Ticket arrival heatmap">

@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Download, HelpCircle, Loader2, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { HideShow, PRIORITY_RANK, downloadCsv } from "@/components/page-tools";
+import { poll } from "@/lib/poll";
 
 const STATUS_LABEL = { pending: "Waiting for approval", needs_info: "Needs more details", approved: "Approved – with Cloud Administrator", in_progress: "Being built", done: "Done", rejected: "Rejected" };
 const PRIORITY_LABEL = { low: "Low", normal: "Normal", high: "High", critical: "Critical" };
@@ -42,7 +43,7 @@ function Comments({ r, onSend, busy }) {
 
 export default function AppRequestsPage() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["app-requests"], queryFn: () => apiFetch("/app-requests"), refetchInterval: 20000 });
+  const q = useQuery({ queryKey: ["app-requests"], queryFn: () => apiFetch("/app-requests"), refetchInterval: poll(20000) });
   const [tab, setTab] = useState("all");
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState({ key: "created", dir: "desc" });

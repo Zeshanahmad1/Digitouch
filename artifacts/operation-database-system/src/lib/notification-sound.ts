@@ -4,6 +4,8 @@
  * playback time, so there is nothing to download and nothing that can 404.
  */
 
+import { alertGain, announceAlert } from "./sound-prefs.ts";
+
 let sharedContext: AudioContext | null = null;
 let notificationSoundsEnabled = true;
 
@@ -27,7 +29,7 @@ function getContext(): AudioContext | null {
   return sharedContext;
 }
 
-type Tone = {
+export type Tone = {
   frequency: number;
   start: number;
   duration: number;
@@ -35,12 +37,13 @@ type Tone = {
   type?: OscillatorType;
 };
 
-function playTones(tones: Tone[]) {
+export function playTones(tones: Tone[]) {
   if (!notificationSoundsEnabled) return;
   const ctx = getContext();
   if (!ctx) return;
   const master = ctx.createGain();
-  master.gain.value = 0.22;
+  master.gain.value = 0.22 * alertGain();
+  announceAlert();
   master.connect(ctx.destination);
   const now = ctx.currentTime;
   for (const tone of tones) {
@@ -90,3 +93,9 @@ export function playNoticeAlert() {
 export function primeNotificationSounds() {
   getContext();
 }
+
+/** For the music player, which shares the same audio context. */
+export const getSharedAudioContext = (): AudioContext | null => getContext();
+
+/** False when "Notification sounds" is switched off in Settings. */
+export const notificationSoundsOn = (): boolean => notificationSoundsEnabled;

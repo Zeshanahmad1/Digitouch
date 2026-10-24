@@ -9,6 +9,7 @@ const handlers = new Map<string, Set<Handler>>();
 const bound = new Set<string>();
 let source: EventSource | null = null;
 let subscribers = 0;
+let connected = false;
 
 function bind(type: string): void {
   if (!source || bound.has(type)) return;
@@ -33,6 +34,9 @@ function bind(type: string): void {
 function open(): void {
   if (source || typeof EventSource === "undefined") return;
   source = new EventSource("/api/realtime/stream", { withCredentials: true });
+  const es = source;
+  es.addEventListener("open", () => { connected = true; });
+  es.addEventListener("error", () => { connected = es.readyState === 1; });
   bound.clear();
   for (const type of handlers.keys()) bind(type);
 }
@@ -55,7 +59,13 @@ export function onLive<T = any>(type: string, fn: (data: T) => void): () => void
       subscribers = 0;
       source?.close();
       source = null;
+      connected = false;
       bound.clear();
     }
   };
+}
+
+/** True while the shared live stream is connected (screens may then poll less often). */
+export function isLive(): boolean {
+  return connected;
 }

@@ -218,7 +218,7 @@ export function EmailSetupPanel() {
       <AgentEmailPrefs />
       {readOnly && (
         <p role="note" className="rounded-md border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-          The shared support mailbox is view-only for your account. Administrators manage its connection and passwords.
+          The shared support mailbox is view-only for your account{access.data?.role ? ` (role: ${access.data.role})` : ""}. Administrators manage its connection and passwords.
         </p>
       )}
     <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
@@ -339,7 +339,7 @@ export function EmailSetupPanel() {
                       "Stored support-inbox credentials will be permanently deleted.",
                   })) && disconnect.mutate()
                 }
-                disabled={disconnect.isPending || readOnly}
+                disabled={disconnect.isPending || readOnly || Boolean(access.data && !access.data.canDisconnect)}
                 className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 px-3 py-2 text-[11px] font-extrabold text-destructive hover:bg-destructive/10"
               >
                 <Trash2 size={13} /> Disconnect

@@ -1,5 +1,6 @@
 import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
+import { poll } from "@/lib/poll";
 
 export type MemberRole = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
 
@@ -65,7 +66,7 @@ export function useCurrentMemberState() {
   // already signed-in browser without a manual refresh. The API itself always
   // re-reads the canonical profile on every request.
   const current = useGetCurrentMember({
-    query: { enabled: Boolean(user), refetchInterval: 15000, refetchOnWindowFocus: true },
+    query: { enabled: Boolean(user), refetchInterval: poll(15000), refetchOnWindowFocus: true },
   });
   const fallback = fallbackMember(user);
   const record = current.data as

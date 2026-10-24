@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Send, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 const STATUS = { new: "Sent", seen: "Seen by the CEO", done: "Closed by the CEO" };
 
@@ -27,7 +28,7 @@ export default function ShareWithCeo() {
   const [kind] = useState(params.get("kind") || "");
   const [ticketId] = useState(Number(params.get("id")) || 0);
   const [msg, setMsg] = useState("");
-  const q = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: 30000 });
+  const q = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: poll(30000) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["ceo-shares"] });
   const send = useMutation({
     mutationFn: () => apiFetch("/ceo-shares", { method: "POST", body: JSON.stringify({ title, note, priority, kind: kind || undefined, ticketId: ticketId || undefined }) }),

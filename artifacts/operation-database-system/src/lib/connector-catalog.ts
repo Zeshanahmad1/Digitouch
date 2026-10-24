@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
+import { poll } from "@/lib/poll";
 
 export type ConnectorInstance = {
   id: number; name: string; environment: string; status: string; stage: string; enabled: boolean; lastSuccessAt: string | null; reason: string;
@@ -22,7 +23,7 @@ export type Catalog = {
 export const CATALOG_KEY = ["connector-catalog"] as const;
 
 export function useConnectorCatalog(enabled = true) {
-  return useQuery<Catalog>({ queryKey: CATALOG_KEY, queryFn: () => apiFetch<Catalog>("/connectors/catalog"), enabled, staleTime: 15_000, refetchInterval: 60_000 });
+  return useQuery<Catalog>({ queryKey: CATALOG_KEY, queryFn: () => apiFetch<Catalog>("/connectors/catalog"), enabled, staleTime: 15_000, refetchInterval: poll(60_000) });
 }
 
 /** Per-category provider rules the registration form follows (the server enforces the same rules). */

@@ -1,4 +1,5 @@
 import { Wrench } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
 const BANNER =
   "Web app is under maintenance. Please wait for some time. Thank you for your patience.";
@@ -14,6 +15,7 @@ export function MaintenancePage({
   return (
     <div className="mt-screen" role="status" aria-live="polite">
       <div className="mt-card">
+        <BrandLogo size={56} radius={14} />
         <span className="mt-icon" aria-hidden="true">
           <Wrench size={26} />
         </span>
