@@ -424,7 +424,7 @@ function asId(value: string | string[]): number {
   return Number(Array.isArray(value) ? value[0] : value);
 }
 
-type Role = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
+type Role = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member";
 
 /**
  * Secure superadmin bootstrap.
@@ -455,6 +455,7 @@ function storedRoleRank(role: unknown): number {
     read_only_member: 0,
     admin: 1,
     super_admin: 2,
+    director: 2.4,
     ceo: 2.5, // only decides which duplicate record to keep; gives no powers
     superadmin: 3,
   };
@@ -674,7 +675,7 @@ function requireNocToolsAccess(
   }
   if (["admin", "super_admin", "superadmin"].includes(role)) return true;
   // The CEO may view and manage these two tools only; this grants no other admin power.
-  if (role === "ceo") return true;
+  if (role === "ceo" || role === "director") return true;
   // Every regular member (NOC Agent / team member) may use these two tools.
   if (role === "member") return true;
   res.status(403).json({ error: "NOC-level or administrator access required." });
@@ -3088,7 +3089,7 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
 
 function noticeMetadata(body: Record<string, unknown>) {
   const roleValue = String(body.targetRole ?? "all").trim();
-  const allowedRoles = new Set(["all", "member", "admin", "super_admin", "ceo", "superadmin"]);
+  const allowedRoles = new Set(["all", "member", "admin", "super_admin", "director", "ceo", "superadmin"]);
   if (!allowedRoles.has(roleValue)) throw new Error("Choose a valid target role.");
   const teamIds = String(body.targetTeamIds ?? "").split(/[ ,]+/).map((v) => Number(v)).filter((id) => Number.isInteger(id) && id > 0).slice(0, 100);
   const priority = String(body.priority ?? "normal").toLowerCase();
@@ -3298,7 +3299,7 @@ router.patch(
       memberId: asId(req.params.memberId),
     });
     const requestedRole = typeof req.body?.role === "string" ? req.body.role : "";
-    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "ceo", "superadmin", "read_only_member"]);
+    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "director", "ceo", "superadmin", "read_only_member"]);
     if (!params.success || !allowedRoles.has(requestedRole as Role)) {
       res.status(400).json({ error: "Invalid role update" });
       return;
@@ -3599,7 +3600,7 @@ router.post("/meetings", async (req, res): Promise<void> => {
   }
 
   const targetRole = typeof body.targetRole === "string" ? body.targetRole : "all";
-  const allowedTargetRoles = new Set(["all", "member", "admin", "super_admin", "ceo", "superadmin"]);
+  const allowedTargetRoles = new Set(["all", "member", "admin", "super_admin", "director", "ceo", "superadmin"]);
   if (!allowedTargetRoles.has(targetRole)) {
     res.status(400).json({ error: "Invalid meeting audience role." });
     return;

@@ -215,7 +215,7 @@ function TicketPanel({ kind, id, meta, mgmt, onClose }) {
 }
 
 /* ----------------------------------- queue ----------------------------------- */
-function Queue({ meta, mgmt }) {
+function Queue({ meta, mgmt, only = "" }: any) {
   const [flt, setFlt] = useState({ state: "open", level: "", team: "", assignee: "", q: "" });
   const [open, setOpen] = useState(null);
   const params = new URLSearchParams(Object.entries(flt).filter(([, v]) => v));
@@ -228,7 +228,8 @@ function Queue({ meta, mgmt }) {
     onError: (e: any) => { setClaimErr(e.message || "Could not pick this up."); void qc.invalidateQueries({ queryKey: ["noc-tickets"] }); },
   });
   // Newest first by default (a new portal / live complaint lands at the top); click a header to change.
-  const sortApi = useSort(list.data ?? [], {
+  const shown = only ? (list.data ?? []).filter((t: any) => t.kind === only) : (list.data ?? []);
+  const sortApi = useSort(shown, {
     ref: (t) => t.ref, level: (t) => levelName(meta, t.level), assignee: (t) => t.assigneeName,
     priority: (t) => PRIORITY_RANK[t.priority] ?? 0, created: (t) => Date.parse(t.createdAt),
   }, { key: "created", dir: "desc" });
@@ -248,7 +249,7 @@ function Queue({ meta, mgmt }) {
           <thead><tr><SortTh api={sortApi} k="ref">Ticket</SortTh><SortTh api={sortApi} k="level">Level / team</SortTh><SortTh api={sortApi} k="assignee">Assignee</SortTh><SortTh api={sortApi} k="priority">Priority</SortTh><SortTh api={sortApi} k="created">Created</SortTh></tr></thead>
           <tbody>
             {list.isLoading && <tr><td colSpan={5} className="tk-center"><Loader2 className="animate-spin" size={16} /></td></tr>}
-            {!list.isLoading && !list.data?.length && <tr><td colSpan={5} className="tk-muted tk-pad">No tickets match.</td></tr>}
+            {!list.isLoading && !shown.length && <tr><td colSpan={5} className="tk-muted tk-pad">No tickets match.</td></tr>}
             {claimErr && <tr><td colSpan={5} className="tk-error tk-pad" role="alert">{claimErr}</td></tr>}
             {sortApi.sorted.map((t) => (
               <tr key={`${t.kind}-${t.id}`} className={open && open.kind === t.kind && open.id === t.id ? "is-active" : ""} onClick={() => setOpen({ kind: t.kind, id: t.id })}>
@@ -258,7 +259,7 @@ function Queue({ meta, mgmt }) {
                 <td><PriorityPill priority={t.priority} /></td><td>{fmtDate(t.createdAt, false)}</td></tr>))}
           </tbody></table></div></div>
         <div className="tk-col tk-col-wide">
-          {open ? <TicketPanel key={`${open.kind}-${open.id}`} kind={open.kind} id={open.id} meta={meta} mgmt={mgmt} onClose={() => setOpen(null)} /> : <div className="tk-card tk-empty"><p>Select a ticket to route, escalate or work on it.</p></div>}
+          {open ? <TicketPanel key={`${open.kind}-${open.id}`} kind={open.kind} id={open.id} meta={meta} mgmt={mgmt} onClose={() => setOpen(null)} /> : <div className="tk-card tk-empty"><p>{only === "complaint" ? "Select a complaint to work on it." : "Select a ticket to route, escalate or work on it."}</p></div>}
         </div>
       </div>
     </div>
@@ -362,6 +363,19 @@ function People({ meta }) {
       <div className="tk-col tk-col-wide">
         {edit ? <AgentEditor key={edit.id} agent={meta.agents.find((a) => a.id === edit.id) ?? edit} meta={meta} onClose={() => setEdit(null)} /> : <div className="tk-card tk-empty"><p>Select a person to edit designation, level, teams, skills, availability and shift.</p></div>}
       </div>
+    </div>
+  );
+}
+
+/** Customer Complaints page for NOC staff: only complaints, in their own page (no longer a redirect to NOC Operations). */
+export function NocComplaints() {
+  const meta = useNocMeta();
+  if (meta.isLoading) return <p className="tk-center"><Loader2 className="animate-spin" size={18} /></p>;
+  if (!meta.data) return <div className="tk-card tk-empty"><p>Customer Complaints is not available for your account.</p></div>;
+  return (
+    <div className="tk-page">
+      <div className="tk-toolbar"><div><h1>Customer Complaints</h1><p className="tk-muted">Only customer complaints assigned to you or your team. Tickets and the rest of the NOC desk are in NOC Operations.</p></div></div>
+      <Queue meta={meta.data} mgmt={meta.data.me.mgmt} only="complaint" />
     </div>
   );
 }

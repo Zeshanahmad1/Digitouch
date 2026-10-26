@@ -19,6 +19,7 @@ import {
   type Attachment,
 } from "@/components/ticket-shared";
 import { poll } from "@/lib/poll";
+import { NocComplaints } from "@/components/noc-operations";
 
 const CATEGORIES = ["General", "Billing", "Technical issue", "Service quality", "Account access", "Feature request", "Other"];
 
@@ -398,6 +399,6 @@ export default function ComplaintsCenter() {
   const me = useCurrentMember();
   const useDesk = me?.role === "superadmin";
   const isInternalNoc = Boolean(me?.nocLevel) || me?.role === "admin" || me?.role === "super_admin";
-  if (isInternalNoc && !useDesk) return <Redirect to="/noc-operations" />;
+  if (isInternalNoc && !useDesk) return <NocComplaints />;
   return <div className="tk-page">{useDesk ? <Desk /> : <MyComplaints />}</div>;
 }

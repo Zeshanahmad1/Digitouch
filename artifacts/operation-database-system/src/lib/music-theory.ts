@@ -6,10 +6,13 @@
  *   relax    64 BPM   slow pads, a sparse bell melody, no beat
  *   balance  84 BPM   I-V-vi-IV, gentle plucked arpeggio, a soft shaker
  *   energy  104 BPM   I-vi-IV-V, brighter melody, a soft pulse on every beat
+ *   focus    72 BPM   steady, quiet plucks and a sparse melody, for deep work
+ *   night    60 BPM   very slow, soft, warm seventh chords, for quiet night shifts
+ *   sunrise  96 BPM   bright and hopeful, a light shaker, for the start of a shift
  * (Tempo is the part of music most linked to how calm or lively it feels; 60-80 BPM is usually called relaxing,
  *  90-110 BPM lively. This is a mood helper, not a medical device.)
  */
-export type Mood = "relax" | "balance" | "energy";
+export type Mood = "relax" | "balance" | "energy" | "focus" | "night" | "sunrise";
 export type Voice = "pad" | "bass" | "pluck" | "lead" | "kick" | "hat";
 export type NoteEvent = { beat: number; dur: number; midi: number; vel: number; voice: Voice };
 
@@ -49,7 +52,28 @@ export const MOODS: Record<Mood, Spec> = {
     leadRange: [72, 84], leadPatterns: [[0, 0.5, 1, 1.5, 2, 3], [0, 1, 1.5, 2, 2.5, 3.5], [0, 0.5, 1.5, 2, 3, 3.5]], leadDur: 0.6,
     pluck: "sixteenth", hat: [0.5, 1.5, 2.5, 3.5], kick: true,
   },
+  focus: {
+    label: "Focus", hint: "steady and quiet, for deep work", bpm: 72,
+    chords: [[48, 55, 60, 64], [52, 59, 64, 67], [45, 52, 57, 64], [41, 48, 53, 60]],
+    leadRange: [64, 76], leadPatterns: [[0, 2], [1, 3], [0.5, 2.5]], leadDur: 1.5,
+    pluck: "eighth", hat: [], kick: false,
+  },
+  night: {
+    label: "Night", hint: "very slow and soft, for quiet shifts", bpm: 60,
+    chords: [[48, 55, 59, 64], [41, 48, 52, 57], [45, 52, 55, 60], [43, 50, 55, 59]],
+    leadRange: [60, 72], leadPatterns: [[1, 3], [0.5, 2.5], [0, 2]], leadDur: 2.6,
+    pluck: "none", hat: [], kick: false,
+  },
+  sunrise: {
+    label: "Sunrise", hint: "bright and hopeful, for the start of a shift", bpm: 96,
+    chords: [[48, 55, 60, 64], [43, 50, 55, 62], [45, 52, 57, 60], [41, 48, 53, 57]],
+    leadRange: [69, 81], leadPatterns: [[0, 1, 2, 3], [0, 1.5, 2, 3.5], [0.5, 1, 2.5, 3]], leadDur: 0.8,
+    pluck: "eighth", hat: [1, 3], kick: false,
+  },
 };
+
+/** Moods with no beat and a soft, wide sound: pads are a little louder, there is one bass note per bar, and the melody leaves gaps. */
+const isCalm = (m: Mood): boolean => m === "relax" || m === "night";
 
 export const midiToHz = (m: number): number => 440 * 2 ** ((m - 69) / 12);
 export const barSeconds = (mood: Mood): number => (60 / MOODS[mood].bpm) * BEATS_PER_BAR;
@@ -94,9 +118,9 @@ export function createComposer(mood: Mood, seed: number): { mood: Mood; next: ()
     next(): NoteEvent[] {
       const chord = spec.chords[bar % spec.chords.length];
       const ev: NoteEvent[] = [];
-      for (const m of chord) ev.push({ beat: 0, dur: BEATS_PER_BAR, midi: m, vel: mood === "relax" ? 0.55 : 0.45, voice: "pad" });
+      for (const m of chord) ev.push({ beat: 0, dur: BEATS_PER_BAR, midi: m, vel: isCalm(mood) ? 0.55 : 0.45, voice: "pad" });
       ev.push({ beat: 0, dur: 1.5, midi: chord[0], vel: 0.6, voice: "bass" });
-      if (mood !== "relax") ev.push({ beat: 2, dur: 1, midi: chord[0], vel: 0.5, voice: "bass" });
+      if (!isCalm(mood)) ev.push({ beat: 2, dur: 1, midi: chord[0], vel: 0.5, voice: "bass" });
 
       if (spec.pluck !== "none") {
         const n = spec.pluck === "eighth" ? 8 : 16, len = BEATS_PER_BAR / n;
@@ -110,7 +134,7 @@ export function createComposer(mood: Mood, seed: number): { mood: Mood; next: ()
       const pattern = spec.leadPatterns[Math.floor(rand() * spec.leadPatterns.length)];
       const lead: NoteEvent[] = [];
       for (const beat of pattern) {
-        if (mood === "relax" && rand() < 0.15) continue;
+        if (isCalm(mood) && rand() < 0.15) continue;
         lead.push({ beat, dur: spec.leadDur, midi: stepLead(), vel: 0.5 + rand() * 0.15, voice: "lead" });
       }
       if (bar % 4 === 3 && lead.length) {

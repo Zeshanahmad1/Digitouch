@@ -66,8 +66,8 @@ export function LayerBar({ layer }: { layer: ReturnType<typeof useLayerState> })
   );
 }
 
-const LADDER = ["read_only_member", "member", "admin", "super_admin", "ceo", "superadmin"];
-const LABEL: Record<string, string> = { read_only_member: "Read-only member", member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", ceo: "CEO", superadmin: "Cloud Administrator" };
+const LADDER = ["read_only_member", "member", "admin", "super_admin", "director", "ceo", "superadmin"];
+const LABEL: Record<string, string> = { read_only_member: "Read-only member", member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator" };
 
 /** Role dropdown with one-step Promote / Demote for a person in the roster. */
 export function RoleControl({ member, isSelf, unlocked, canManageCloud = true }: { member: any; isSelf: boolean; unlocked: boolean; canManageCloud?: boolean }) {

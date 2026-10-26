@@ -2,7 +2,7 @@
  * Saved sound settings (volumes, mood, which sounds are muted). Kept in this browser only.
  * Plain data and a tiny store, so the screen can follow changes and the audio code can read them.
  */
-import type { Mood } from "./music-theory.ts";
+import { MOODS, type Mood } from "./music-theory.ts";
 
 export type SoundPrefs = {
   alertVolume: number; // 0..1  all alert sounds
@@ -33,7 +33,7 @@ export function normalizePrefs(raw: unknown): SoundPrefs {
     alertVolume: unit(o.alertVolume, DEFAULT_PREFS.alertVolume),
     musicVolume: unit(o.musicVolume, DEFAULT_PREFS.musicVolume),
     musicOn: o.musicOn === true,
-    mood: o.mood === "relax" || o.mood === "energy" || o.mood === "balance" ? o.mood : DEFAULT_PREFS.mood,
+    mood: typeof o.mood === "string" && Object.prototype.hasOwnProperty.call(MOODS, o.mood) ? (o.mood as Mood) : DEFAULT_PREFS.mood,
     source: o.source === "mine" ? "mine" : "built-in",
     trackId: Number.isInteger(id) && id > 0 ? id : null,
     muted,

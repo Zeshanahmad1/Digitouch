@@ -2,7 +2,7 @@ import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
 import { poll } from "@/lib/poll";
 
-export type MemberRole = "member" | "admin" | "super_admin" | "ceo" | "superadmin" | "read_only_member";
+export type MemberRole = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member";
 
 export type CurrentMember = {
   id: number;
@@ -30,6 +30,7 @@ function initialsFor(name: string, email: string) {
 export function roleLabel(role: MemberRole): string {
   if (role === "superadmin") return "Cloud Administrator";
   if (role === "super_admin") return "Super Admin";
+  if (role === "director") return "Director Operations";
   if (role === "ceo") return "CEO";
   if (role === "admin") return "Admin";
   if (role === "read_only_member") return "Read-only Member";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findMember, trimHistory, draftReplyFallback, rankSimilar, similarity, formatTickets, isOverdue, makeLimiter, parseIntent, resolvePage, sortTickets } from "./assistant.ts";
+import { GO_SHORTCUTS, HELP_TEXT, NEWBIE_TEXT, SHORTCUTS_TEXT, SUGGESTIONS, appMap, shortcutFor, findMember, trimHistory, draftReplyFallback, rankSimilar, similarity, formatTickets, isOverdue, makeLimiter, parseIntent, resolvePage, sortTickets } from "./assistant.ts";
 
 test("ticket lookups and lists", () => {
   assert.deepEqual(parseIntent("what is dtt-123456 about?"), { kind: "ticket", ref: "DTT-123456" });
@@ -113,4 +113,40 @@ test("App Requests and the new-complaint queue are understood", () => {
 test("CEO pages can be opened by name", () => {
   assert.equal((parseIntent("open ceo desk") as any).page?.path, "/ceo-desk");
   assert.equal((parseIntent("open share with ceo") as any).page?.path, "/share-with-ceo");
+});
+
+test("keyboard shortcuts, quick start and training questions", () => {
+  assert.deepEqual(parseIntent("keyboard shortcuts"), { kind: "shortcuts" });
+  assert.deepEqual(parseIntent("shortcuts"), { kind: "shortcuts" });
+  assert.deepEqual(parseIntent("kaise jump karu"), { kind: "shortcuts" });
+  assert.deepEqual(parseIntent("I am new here"), { kind: "newbie" });
+  assert.deepEqual(parseIntent("main naya hu kahan se shuru karu"), { kind: "newbie" });
+  assert.deepEqual(parseIntent("training"), { kind: "navigate", page: { path: "/training", label: "Training Library" } });
+  assert.deepEqual(parseIntent("open training videos"), { kind: "navigate", page: { path: "/training", label: "Training Library" } });
+  assert.deepEqual(parseIntent("where is billing"), { kind: "navigate", page: { path: "/billing-routing", label: "Billing & Routing" } });
+  assert.deepEqual(parseIntent("network guard kahan hai"), { kind: "navigate", page: { path: "/network-guard", label: "Network Guard" } });
+  assert.deepEqual(parseIntent("go to playbook"), { kind: "navigate", page: { path: "/noc-playbook", label: "NOC Playbook" } });
+  // older commands still work
+  assert.deepEqual(parseIntent("my tickets"), { kind: "tickets", filter: "mine" });
+  assert.deepEqual(parseIntent("go to monitoring"), { kind: "navigate", page: { path: "/monitoring", label: "Monitoring" } });
+});
+
+test("shortcut table: unique letters, every page resolvable, texts mention them", () => {
+  assert.equal(new Set(GO_SHORTCUTS.map((g) => g.key)).size, GO_SHORTCUTS.length);
+  assert.equal(shortcutFor("/training"), "L");
+  assert.equal(shortcutFor("/nowhere"), "");
+  for (const g of GO_SHORTCUTS) assert.ok(SHORTCUTS_TEXT.includes(`${g.key} ${g.label}`), g.label);
+  assert.ok(appMap().includes("Training Library (/training, G then L)"));
+  assert.ok(HELP_TEXT.includes("keyboard shortcuts") && HELP_TEXT.includes("training"));
+  assert.ok(NEWBIE_TEXT.includes("Training Library"));
+  assert.ok(SUGGESTIONS.includes("Keyboard shortcuts") && SUGGESTIONS.length <= 14);
+});
+
+test("the assistant's shortcut list matches the web app's list", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const file = new URL("../../../operation-database-system/src/lib/go-shortcuts.ts", import.meta.url);
+  if (!existsSync(file)) return; // the web app is not next to the server (for example a server-only checkout)
+  const src = readFileSync(file, "utf8");
+  for (const g of GO_SHORTCUTS) assert.ok(src.includes(`key: "${g.key.toLowerCase()}", href: "${g.path}", label: "${g.label}"`), `${g.key} ${g.path}`);
+  assert.equal((src.match(/\{ key: "/g) ?? []).length, GO_SHORTCUTS.length);
 });

@@ -178,8 +178,12 @@ function voice(gr: Graph, e: NoteEvent, t: number, spb: number): void {
   }
 }
 
+const offlineNow = (): boolean => typeof navigator !== "undefined" && navigator.onLine === false;
+const OFFLINE_MSG = "No internet connection, so the music was stopped. Press Play when you are back online.";
+
 function pump(): void {
   if (!graph || !composer) return;
+  if (offlineNow()) { stopForOffline(); return; } // a missed "offline" event can never leave the music running
   const spb = 60 / MOODS[composer.mood].bpm;
   while (nextBarAt < graph.ctx.currentTime + 1.2) {
     for (const e of composer.next()) voice(graph, e, nextBarAt + e.beat * spb, spb);
@@ -227,6 +231,7 @@ async function startMine(gr: Graph): Promise<boolean> {
 
 export async function musicStart(): Promise<void> {
   if (starting) return;
+  if (offlineNow()) { emit({ playing: false, error: OFFLINE_MSG }); return; }
   starting = true;
   try {
     const ctx = getSharedAudioContext();
@@ -262,6 +267,21 @@ export function musicStop(): void {
   teardown();
   setPrefs({ musicOn: false });
   emit({ playing: false, nowPlaying: "" });
+}
+
+/** Offline: silence at once and stay stopped (it does not restart by itself when the connection returns). */
+function stopForOffline(): void {
+  if (!graph && !state.playing) return;
+  teardown(0.05);
+  setPrefs({ musicOn: false });
+  emit({ playing: false, nowPlaying: "", error: OFFLINE_MSG });
+}
+
+/** The page is closing (tab or app closed, or it is leaving the screen for good): silence at once and do not auto-start next time. */
+function stopForClose(): void {
+  if (graph || state.playing) teardown(0);
+  if (getPrefs().musicOn) setPrefs({ musicOn: false });
+  state = { ...state, playing: false, nowPlaying: "" };
 }
 
 export function musicToggle(): void { if (state.playing) musicStop(); else void musicStart(); }
@@ -311,6 +331,9 @@ export function wireMusic(): void {
     if (graph) graph.volume.gain.setTargetAtTime(musicGainFor(getPrefs().musicVolume), graph.ctx.currentTime, 0.05);
   });
   void loadTracks();
+  window.addEventListener("offline", stopForOffline);
+  window.addEventListener("pagehide", stopForClose);
+  if (offlineNow()) setPrefs({ musicOn: false });
   if (getPrefs().musicOn) {
     const resume = () => { window.removeEventListener("pointerdown", resume); window.removeEventListener("keydown", resume); if (!state.playing) void musicStart(); };
     window.addEventListener("pointerdown", resume);

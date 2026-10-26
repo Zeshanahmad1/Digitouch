@@ -13,7 +13,7 @@ import { TASK_ENTITY, buildTask, taskState, type TaskData } from "../lib/tasks";
 import { publish } from "../lib/realtime";
 import { searchAll } from "./search";
 import { buildInsights } from "../lib/insights";
-import { findMember, trimHistory, draftReplyFallback, rankSimilar, HELP_TEXT, SUGGESTIONS, formatTickets, isOverdue, makeLimiter, parseIntent, sortTickets, type TicketLine } from "../lib/assistant";
+import { findMember, trimHistory, draftReplyFallback, rankSimilar, HELP_TEXT, NEWBIE_TEXT, SHORTCUTS_TEXT, SUGGESTIONS, appMap, shortcutFor, formatTickets, isOverdue, makeLimiter, parseIntent, sortTickets, type TicketLine } from "../lib/assistant";
 
 const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
@@ -142,7 +142,9 @@ router.post("/assistant/ask", async (req, res) => {
     switch (intent.kind) {
       case "help": return reply(HELP_TEXT);
       case "greet": return reply(`Hello ${clean(m.payload.name).split(" ")[0] || ""}! Ask me about your tickets, tasks or escalations, or type “help”.`);
-      case "navigate": return reply(`Opening ${intent.page.label}…`, { action: { type: "navigate", path: intent.page.path } });
+      case "shortcuts": return reply(SHORTCUTS_TEXT);
+      case "newbie": return reply(NEWBIE_TEXT);
+      case "navigate": return reply(`Opening ${intent.page.label}…${shortcutFor(intent.page.path) ? ` (shortcut: G, then ${shortcutFor(intent.page.path)})` : ""}`, { action: { type: "navigate", path: intent.page.path } });
       case "assign_ticket":
       case "set_priority":
       case "set_status":
@@ -233,7 +235,7 @@ router.post("/assistant/ask", async (req, res) => {
         return reply(list.length ? `${intent.filter === "overdue" ? "Overdue tasks" : "Your open tasks"}: ${list.length}\n${lines.join("\n")}` : "No tasks here. 🎉", { action: { type: "navigate", path: "/tasks", label: "Open Tasks" } });
       }
       case "app_requests": {
-        const all = ["super_admin", "ceo", "superadmin"].includes(role);
+        const all = ["super_admin", "director", "ceo", "superadmin"].includes(role);
         const list = (await records("app-request")).filter((s) => all || Number(s.payload.requestedById) === m.id);
         const by = (st: string) => list.filter((s) => clean(s.payload.status) === st).length;
         if (!list.length) return reply(all ? "There are no App Requests yet." : "You have not raised any App Request yet.", { action: { type: "navigate", path: "/app-requests", label: "Open App Requests" } });
@@ -266,7 +268,7 @@ router.post("/assistant/ask", async (req, res) => {
         if (!allowedLlm(m.id)) return reply("AI answers are rate limited, try again in a minute.");
         const all = await myTickets(m.id, mgmt);
         const hist = trimHistory((req.body as { history?: unknown })?.history).map((h) => `${h.from === "me" ? "User" : "Assistant"}: ${h.text}`).join("\n");
-        const ctx = `${hist ? `Recent conversation:\n${hist}\n` : ""}User: ${clean(m.payload.name)} (${role}). Open tickets: ${all.length}. ` + sortTickets(all).slice(0, 10).map((t) => `${t.ref} ${t.subject.slice(0, 50)} [${t.priority}]`).join("; ");
+        const ctx = `App pages: ${appMap()}. Keyboard: Ctrl/⌘+K opens page search; press G then a letter to jump to a sidebar page; ? lists shortcuts. ${hist ? `Recent conversation:\n${hist}\n` : ""}User: ${clean(m.payload.name)} (${role}). Open tickets: ${all.length}. ` + sortTickets(all).slice(0, 10).map((t) => `${t.ref} ${t.subject.slice(0, 50)} [${t.priority}]`).join("; ");
         const ai = await askAssistantLLM(message, ctx);
         return reply(ai ?? "The AI service did not answer. " + HELP_TEXT);
       }

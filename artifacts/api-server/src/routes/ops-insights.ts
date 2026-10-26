@@ -9,10 +9,11 @@
  */
 import { Router, type IRouter, type Request } from "express";
 import { ENTITY, E, adapt, getAgents, insertRow, rows, type Payload } from "../lib/noc-engine";
-import { roleRank } from "../lib/roles";
+import { isExecutiveViewer, roleRank } from "../lib/roles";
 import { requireView } from "./playbook";
 import { activity, type Stored } from "./operation";
 import { CHANGE, WINDOW } from "../lib/playbook-store";
+import { TRAFFIC_ENTITIES } from "../lib/traffic-store";
 import { CORE_ENTITIES, backupHealth, filterAudit, routeScores, scrub, toCsv, weeklyReport, workload, type AlarmLite, type AuditItem, type EntityStat, type TicketLite } from "../lib/ops-reports";
 
 const router: IRouter = Router();
@@ -23,7 +24,7 @@ const isStaff = (req: Request) => roleRank(roleOf(req)) >= 1;
 const isCloud = (req: Request) => roleOf(req) === "superadmin";
 const notFound = (res: import("express").Response) => { res.status(404).json({ error: "Not found" }); };
 const BACKUP_LOG = "backup-log";
-const EXPORT_ENTITIES = [...CORE_ENTITIES, "planned-work", "network-change", "kb-article", "status-notice", E.team, E.level, E.designation, E.skill, E.rule, E.esc, E.settings, "noc-shift", "ip-block"];
+const EXPORT_ENTITIES = [...CORE_ENTITIES, "planned-work", "network-change", "kb-article", "status-notice", E.team, E.level, E.designation, E.skill, E.rule, E.esc, E.settings, "noc-shift", "ip-block", ...TRAFFIC_ENTITIES];
 
 async function ticketsLite(): Promise<Array<TicketLite & { csat: number | null }>> {
   const [a, b] = await Promise.all([rows(ENTITY.ticket), rows(ENTITY.complaint)]);
@@ -42,7 +43,7 @@ async function alarmsLite(): Promise<AlarmLite[]> {
 router.get("/ops/workload", async (req, res): Promise<void> => {
   if (!(await requireView(req, res))) return;
   const me = memberOf(req);
-  const all = roleOf(req) === "ceo" || isStaff(req);
+  const all = isExecutiveViewer(roleOf(req)) || isStaff(req);
   const [tickets, agents] = await Promise.all([ticketsLite(), getAgents()]);
   let list = workload(tickets, agents.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, availability: a.availability, onDuty: a.onDuty })), Date.now());
   if (!all) list = list.filter((r) => r.agentId === me?.id || r.agentId === null);
@@ -52,7 +53,7 @@ router.get("/ops/workload", async (req, res): Promise<void> => {
 
 router.get("/ops/weekly-report", async (req, res): Promise<void> => {
   if (!(await requireView(req, res))) return;
-  if (!(roleOf(req) === "ceo" || isStaff(req))) { notFound(res); return; }
+  if (!(isExecutiveViewer(roleOf(req)) || isStaff(req))) { notFound(res); return; }
   const now = Date.now();
   const [tickets, alarms, windows, changes, blocks] = await Promise.all([ticketsLite(), alarmsLite(), rows(WINDOW), rows(CHANGE), rows("ip-block")]);
   const since = now - 7 * 86_400_000;
@@ -76,8 +77,8 @@ router.get("/ops/weekly-report", async (req, res): Promise<void> => {
 
 router.get("/ops/audit", async (req, res): Promise<void> => {
   if (!(await requireView(req, res))) return;
-  if (!(roleOf(req) === "ceo" || isStaff(req))) { notFound(res); return; }
-  const ceo = roleOf(req) === "ceo";
+  if (!(isExecutiveViewer(roleOf(req)) || isStaff(req))) { notFound(res); return; }
+  const ceo = isExecutiveViewer(roleOf(req));
   const [acts, events, changes] = await Promise.all([rows("activity"), rows(E.event), rows(CHANGE)]);
   const items: AuditItem[] = [
     ...acts.filter((a) => !(ceo && /^(auth|security)$/i.test(clean(a.payload.category)))).slice(0, 3000).map((a) => ({ at: a.createdAt.toISOString(), source: clean(a.payload.category) || "activity", action: clean(a.payload.action), detail: clean(a.payload.detail), by: "" })),

@@ -137,7 +137,7 @@ function Backup() {
 export default function OpsInsights() {
   const { member } = useCurrentMemberState();
   const role = member?.role;
-  const staff = ["admin", "super_admin", "superadmin", "ceo"].includes(role);
+  const staff = ["admin", "super_admin", "superadmin", "ceo", "director"].includes(role);
   const tabs = [["workload", "Workload"], ["route", "Route quality"], ...(staff ? [["weekly", "Weekly report"], ["audit", "Audit trail"]] : []), ...(role === "superadmin" ? [["backup", "Backup check"]] : [])];
   const [tab, setTab] = useState("workload");
   return (

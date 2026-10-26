@@ -36,7 +36,7 @@ export interface BillingStore {
 export const WORKSPACE_ENTITY = "billing-workspace";
 export const SHEET_ENTITY = "billing-sheet";
 // "member" = NOC agents. When the Assistant Manager role is added later, put it here (view) or in MANAGE_ROLES (edit).
-export const VIEW_ROLES = new Set(["ceo", "member", "admin", "manager", "super_admin", "superadmin"]);
+export const VIEW_ROLES = new Set(["ceo", "director", "member", "admin", "manager", "super_admin", "superadmin"]);
 export const MANAGE_ROLES = new Set(["super_admin", "superadmin"]);
 
 const clean = (v: unknown): string => String(v ?? "").trim();

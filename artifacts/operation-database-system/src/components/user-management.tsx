@@ -9,16 +9,16 @@ import { showInfoToast, showUndoToast } from "@/components/undo-toast";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { poll } from "@/lib/poll";
 
-const ROLE_LABEL = { member: "Member / NOC Agent", admin: "Admin", super_admin: "Super Admin", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
-const ROLE_OPTION_LABEL = { member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
-const RANK = { member: 0, read_only_member: 0, ceo: 0, admin: 1, super_admin: 2, superadmin: 3 };
+const ROLE_LABEL = { member: "Member / NOC Agent", admin: "Admin", super_admin: "Super Admin", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+const ROLE_OPTION_LABEL = { member: "NOC Agent", admin: "Admin", super_admin: "Super Admin", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator", read_only_member: "Read-only Member" };
+const RANK = { member: 0, read_only_member: 0, ceo: 0, director: 0, admin: 1, super_admin: 2, superadmin: 3 };
 const STATUS_LABEL = { active: "Active", suspended: "Suspended", disabled: "Disabled", inactive: "Inactive" };
 export const displayRole = (role, level) => (role === "member" && level ? "NOC Agent" : ROLE_LABEL[role] ?? role);
 
 function Editor({ user, meta, cloud, onClose }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ role: user.role, nocLevel: user.levelKey ?? "", designationId: user.designationId ?? "", teamIds: user.teamIds, status: ["suspended", "disabled"].includes(user.status) ? user.status : "active", managerId: user.managerId ?? "", shiftStart: user.shiftStart, shiftEnd: user.shiftEnd, availability: user.availability, reason: "" });
-  const roles = ["member", "admin", "super_admin", "ceo", "superadmin", "read_only_member"];
+  const roles = ["member", "admin", "super_admin", "director", "ceo", "superadmin", "read_only_member"];
   const undoRef = useRef(null); // set by Promote / Demote so the success handler can offer Undo
   const save = useMutation({
     mutationFn: (override) => {

@@ -24,6 +24,8 @@ export type Intent =
   | { kind: "complete_task"; query: string }
   | { kind: "app_requests" }
   | { kind: "queue" }
+  | { kind: "shortcuts" }
+  | { kind: "newbie" }
   | { kind: "unknown" };
 
 export type Page = { path: string; label: string };
@@ -50,11 +52,67 @@ const PAGES: Array<Page & { words: string[] }> = [
   { path: "/platform-owner", label: "Platform Owner", words: ["platform owner", "promote", "demote"] },
   { path: "/app-requests", label: "App Requests", words: ["app requests", "app request", "feature requests", "feature request", "new feature"] },
   { path: "/executive", label: "Executive dashboard", words: ["executive dashboard", "executive", "ceo dashboard"] },
+  { path: "/executive-insights", label: "Executive Insights", words: ["executive insights", "daily brief", "customer health", "board report"] },
   { path: "/ceo-desk", label: "CEO Desk", words: ["ceo desk", "shared with me"] },
   { path: "/share-with-ceo", label: "Share with CEO", words: ["share with ceo", "tell the ceo", "ceo share"] },
   { path: "/settings", label: "Settings", words: ["settings", "setting"] },
   { path: "/profile", label: "My Profile", words: ["profile", "my profile"] },
+  { path: "/training", label: "Training Library", words: ["training", "training library", "tutorial", "tutorials", "videos", "video", "learning"] },
+  { path: "/support-hub", label: "Support Hub", words: ["support hub", "macros", "knowledge base", "csat"] },
+  { path: "/network-guard", label: "Network Guard", words: ["network guard", "route watch", "ip protection", "gateways"] },
+  { path: "/noc-playbook", label: "NOC Playbook", words: ["noc playbook", "playbook", "runbook", "runbooks", "planned work", "change log", "maintenance window"] },
+  { path: "/ops-insights", label: "Ops Insights", words: ["ops insights", "workload", "route quality", "weekly report", "audit trail", "backup check"] },
+  { path: "/live-sources", label: "Live Monitoring", words: ["live monitoring", "live sources", "alarm feed"] },
+  { path: "/billing-routing", label: "Billing & Routing", words: ["billing", "billing and routing", "routing", "carrier rates"] },
+  { path: "/my-calendar", label: "My Calendar", words: ["my calendar", "calendar"] },
+  { path: "/my-connections", label: "My Connections", words: ["my connections", "connections"] },
+  { path: "/noc-setup", label: "NOC Setup", words: ["noc setup"] },
+  { path: "/advanced-tools", label: "Integrations", words: ["integrations", "advanced tools"] },
+  { path: "/connections-admin", label: "Connections & Activity", words: ["connections and activity", "activity log"] },
+  { path: "/databases", label: "Database manager", words: ["database manager", "databases", "database"] },
+  { path: "/duplicates", label: "Duplicate Engine", words: ["duplicate engine", "duplicates", "duplicate"] },
+  { path: "/customer-mail", label: "Customer Mail", words: ["customer mail", "mailbox", "email setup"] },
 ];
+
+/** Keyboard "go to" shortcuts (press G, then the letter). Mirrors the list in the web app (src/lib/go-shortcuts.ts). */
+export const GO_SHORTCUTS: Array<{ key: string; path: string; label: string }> = [
+  { key: "D", path: "/", label: "Live dashboard" }, { key: "X", path: "/executive", label: "Executive dashboard" },
+  { key: "T", path: "/tickets", label: "Ticket Management" }, { key: "C", path: "/complaints", label: "Customer Complaints" },
+  { key: "E", path: "/escalations", label: "Escalations" }, { key: "S", path: "/support-hub", label: "Support Hub" },
+  { key: "O", path: "/noc-operations", label: "NOC Operations" }, { key: "V", path: "/live-sources", label: "Live Monitoring" },
+  { key: "Z", path: "/network-guard", label: "Network Guard" }, { key: "P", path: "/noc-playbook", label: "NOC Playbook" },
+  { key: "I", path: "/ops-insights", label: "Ops Insights" }, { key: "B", path: "/billing-routing", label: "Billing & Routing" },
+  { key: "U", path: "/customers", label: "Customers" }, { key: "H", path: "/chat", label: "Team chat" },
+  { key: "N", path: "/notices", label: "Notice board" }, { key: "M", path: "/meetings", label: "Meetings" },
+  { key: "R", path: "/translator", label: "Translator" }, { key: "W", path: "/workspace", label: "My Workspace" },
+  { key: "K", path: "/tasks", label: "Tasks" }, { key: "L", path: "/training", label: "Training Library" },
+  { key: "A", path: "/app-requests", label: "App Requests" }, { key: "F", path: "/profile", label: "My Profile" },
+  { key: "Y", path: "/settings", label: "Settings" },
+];
+export const shortcutFor = (path: string): string => GO_SHORTCUTS.find((g) => g.path === path)?.key ?? "";
+
+export const SHORTCUTS_TEXT = [
+  "Keyboard shortcuts:",
+  "• Ctrl/⌘ + K: jump to any page by name",
+  "• G, then a letter: jump to a sidebar page (after G a panel shows the letters you can use)",
+  "• ?: show the full shortcut list · Esc: close a window",
+  GO_SHORTCUTS.map((g) => `${g.key} ${g.label}`).join(" · "),
+  "Only pages your role can open will work.",
+].join("\n");
+
+export const NEWBIE_TEXT = [
+  "Welcome! A quick start:",
+  "1. Open My Workspace (G, then W) for your day, tasks and calendar.",
+  "2. Open Tickets (G, then T) to see what is assigned to you; Escalations (G, then E) if something is waiting.",
+  "3. Press G to see the jump letters, or Ctrl/⌘ + K to search any page. ? shows all shortcuts.",
+  "4. Watch the Training Library (G, then L): videos on one tab, PDFs, notes and news on the other.",
+  "5. Ask me any time: “my tickets”, “find acme”, “where is billing”, “handover note”, or “help”.",
+].join("\n");
+
+/** A one-paragraph map of the app for the AI, so it can answer “where is …?” questions with the right page and shortcut. */
+export function appMap(): string {
+  return PAGES.map((p) => `${p.label} (${p.path}${shortcutFor(p.path) ? `, G then ${shortcutFor(p.path)}` : ""})`).join("; ");
+}
 
 const norm = (s: string) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}#\-:\s]/gu, " ").replace(/\s+/g, " ").trim();
 const has = (t: string, ...w: string[]) => w.some((x) => new RegExp(`(^|\\s)${x}(\\s|$)`).test(t));
@@ -112,12 +170,20 @@ export function parseIntent(message: string): Intent {
 
   if (ref) return { kind: "ticket", ref: (ref[1] ?? ref[2]).toUpperCase().replace(/^DTT(\d)/, "DTT-$1") };
 
+  const where = t.match(/^(?:where is|where s|where can i find|where do i find|kahan hai|kidhar hai)\s+(.+)$/) ?? t.match(/^(.+?)\s+(?:kahan hai|kidhar hai|kahan milega)$/);
+  if (where) {
+    const page = resolvePage(where[1]);
+    if (page) return { kind: "navigate", page };
+  }
+
   const go = t.match(/^(?:open|go to|goto|show me|take me to|jao|kholo|khol do|dikhao)\s+(.+)$/) ?? t.match(/^(.+?)\s+(?:kholo|khol do|page)$/);
   if (go) {
     const page = resolvePage(go[1]);
     if (page) return { kind: "navigate", page };
   }
 
+  if (has(t, "shortcut", "shortcuts", "hotkey", "hotkeys") || /\bkeyboard\b|\bjump (?:keys?|fast)\b|\bkaise jump\b/.test(t)) return { kind: "shortcuts" };
+  if (/\b(?:i am new|i m new|im new|new here|new agent|new user|naya hu|nayi hu|naya agent|getting started|get started|start here|where (?:do|should) i start|kahan se shuru|shuru kahan)\b/.test(t)) return { kind: "newbie" };
   if (has(t, "escalation", "escalations", "escalated")) return { kind: "escalations" };
   if (has(t, "help", "madad", "commands") || /what can you|kya kar sakte|kya kar sakti/.test(t)) return { kind: "help" };
   if (has(t, "summary", "overview", "status", "report", "today", "aaj", "update")) return { kind: "summary" };
@@ -130,6 +196,7 @@ export function parseIntent(message: string): Intent {
     return { kind: "tickets", filter: "open" };
   }
   if (/^(hi|hello|hey|salam|assalam|aoa|good (morning|evening))\b/.test(t)) return { kind: "greet" };
+  if (has(t, "training", "tutorial", "tutorials", "videos", "video")) return { kind: "navigate", page: { path: "/training", label: "Training Library" } };
   return { kind: "unknown" };
 }
 
@@ -144,11 +211,13 @@ export const HELP_TEXT = [
   "• Changes (I ask Yes/No first): “assign DTT-123456 to Sara”, “set DTT-123456 priority urgent”, “resolve DTT-123456”, “reopen DTT-123456”, “done: call the vendor”",
   "• “app requests” shows new-feature requests and their approval status; “new complaints” shows what is waiting in the queue",
   "• “handover note” builds a shift handover, “who is on duty” lists the people on shift",
-  "• “open tickets page”, “go to monitoring” to jump to a page",
+  "• “open tickets page”, “go to monitoring”, “where is billing” to jump to a page (I also tell you its keyboard shortcut)",
+  "• “keyboard shortcuts” lists the G-then-letter jump keys; “I am new here” gives a quick start",
+  "• “training” opens the Training Library (videos, PDFs, notes and news)",
   "Roman Urdu works too (for example “mere tickets”, “task banao: vendor ko call”).",
 ].join("\n");
 
-export const SUGGESTIONS = ["New complaints", "App requests", "Who is on duty", "Handover note", "Today summary", "My tickets", "Overdue tickets", "My tasks", "Escalations waiting", "Help"];
+export const SUGGESTIONS = ["I am new here", "Keyboard shortcuts", "Open training", "New complaints", "App requests", "Who is on duty", "Handover note", "Today summary", "My tickets", "Overdue tickets", "My tasks", "Escalations waiting", "Help"];
 
 export type TicketLine = { ref: string; subject: string; priority: string; status: string; dueAt?: string | null; assigneeName?: string | null };
 

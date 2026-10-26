@@ -252,7 +252,7 @@ router.put("/noc/settings", async (req, res) => {
     chaseSecondHours: Math.max(2, Math.min(2160, Math.round(Number(b.chaseSecondHours ?? cur?.payload.chaseSecondHours) || 96))),
     chaseCloseHours: Math.max(3, Math.min(2160, Math.round(Number(b.chaseCloseHours ?? cur?.payload.chaseCloseHours) || 168))),
     complaintSoundRoles: Array.isArray(b.complaintSoundRoles)
-      ? b.complaintSoundRoles.map(clean).filter((r) => ["member", "read_only_member", "admin", "super_admin", "ceo", "superadmin"].includes(r))
+      ? b.complaintSoundRoles.map(clean).filter((r) => ["member", "read_only_member", "admin", "super_admin", "director", "ceo", "superadmin"].includes(r))
       : (Array.isArray(cur?.payload.complaintSoundRoles) ? cur.payload.complaintSoundRoles : []) };
   if (cur) await saveRow(E.settings, cur.id, next); else await insertRow(E.settings, next);
   setMailboxFlag(next.agentsCanEditMailbox === true);

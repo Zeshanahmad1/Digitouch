@@ -14,7 +14,7 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { deleteRow, getRow, insertRow, rows, saveRow, type Payload, type Row } from "../lib/noc-engine";
-import { roleRank } from "../lib/roles";
+import { isExecutiveViewer, roleRank } from "../lib/roles";
 import { byAgent, summarize, type Rated } from "../lib/csat";
 import { searchArticles, validateArticle, type Article } from "../lib/kb";
 import { overallStatus, publicStatusOf, validateNotice, type PublicNode } from "../lib/status-page";
@@ -87,7 +87,7 @@ publicSupportHubRouter.get("/public/kb/:id", async (req, res): Promise<void> => 
 router.get("/support-hub/overview", async (req, res): Promise<void> => {
   if (!(await requireView(req, res))) return;
   const me = memberOf(req);
-  const all = roleOf(req) === "ceo" || isStaff(req);
+  const all = isExecutiveViewer(roleOf(req)) || isStaff(req);
   const rated: Array<Rated & { comment: string; ref: string; subject: string }> = [];
   for (const t of await rows(TICKET)) {
     const c = t.payload.csat as Payload | undefined;
@@ -98,14 +98,14 @@ router.get("/support-hub/overview", async (req, res): Promise<void> => {
   }
   rated.sort((a, b) => b.at.localeCompare(a.at));
   const articles = (await rows(ARTICLE))
-    .filter((r) => roleOf(req) === "ceo" || isStaff(req) || r.payload.published === true || Number(r.payload.createdById) === me?.id)
+    .filter((r) => isExecutiveViewer(roleOf(req)) || isStaff(req) || r.payload.published === true || Number(r.payload.createdById) === me?.id)
     .map((r) => ({ ...asArticle(r), createdBy: clean(r.payload.createdBy), mine: Number(r.payload.createdById) === me?.id }));
   const notice = await latestNotice();
   res.set("Cache-Control", "no-store");
   res.json({
     scope: all ? "all" : "own",
     canManage: isStaff(req),
-    canWrite: roleOf(req) !== "ceo" && roleOf(req) !== "read_only_member",
+    canWrite: !isExecutiveViewer(roleOf(req)) && roleOf(req) !== "read_only_member",
     csat: { summary: summarize(rated), perAgent: all ? byAgent(rated) : [], recent: rated.slice(0, 20).map((r) => ({ score: r.score, comment: r.comment, ref: r.ref, subject: r.subject, agentName: r.agentName, at: r.at })) },
     articles,
     notice: notice ? { message: clean(notice.payload.message), level: clean(notice.payload.level), at: clean(notice.payload.at), by: clean(notice.payload.by) } : null,

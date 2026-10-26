@@ -52,7 +52,7 @@ export type EmailAccess = { personalPrefs: boolean; sharedMailbox: "none" | "mas
 export function emailAccess(role: string, opts: { agentsCanEditMailbox?: boolean } = {}): EmailAccess {
   const staff = ["admin", "super_admin", "superadmin"].includes(role);
   if (staff) return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: true };
-  if (role === "member" || role === "ceo") return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: false };
+  if (role === "member" || role === "ceo" || role === "director") return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: false };
   if (role === "read_only_member") return { personalPrefs: false, sharedMailbox: "masked", sharedMailboxEdit: false, canDisconnect: false };
   return { personalPrefs: false, sharedMailbox: "none", sharedMailboxEdit: false, canDisconnect: false };
 }

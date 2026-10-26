@@ -52,3 +52,20 @@ test("CEO is an approver with no admin powers", async () => {
   assert.equal(canApproveAppRequest("superadmin"), false);
   assert.equal(canApproveAppRequest("member"), false);
 });
+
+test("Director Operations is on the CEO layer: rank 0, view-only, no CEO decisions", async () => {
+  const { ROLES, ROLE_LABEL, isExecutiveViewer, isStaffRole, canApproveAppRequest, roleRank } = await import("./roles.ts");
+  const { mayReadShare, mayDecideShare } = await import("./ceo-share.ts");
+  assert.ok(ROLES.includes("director"));
+  assert.equal(ROLE_LABEL.director, "Director Operations");
+  assert.equal(roleRank("director"), 0);
+  assert.equal(isStaffRole("director"), false);
+  assert.equal(isExecutiveViewer("director"), true);
+  assert.equal(isExecutiveViewer("ceo"), true);
+  assert.equal(isExecutiveViewer("admin"), false);
+  assert.equal(canApproveAppRequest("director"), false);
+  assert.equal(mayReadShare({ sharedById: 99 }, { id: 5, role: "director" }), true);
+  assert.equal(mayReadShare({ sharedById: 99 }, { id: 5, role: "member" }), false);
+  assert.equal(mayDecideShare("director"), false);
+  assert.equal(mayDecideShare("ceo"), true);
+});

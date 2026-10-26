@@ -80,7 +80,7 @@ async function mailCloudAdmins(title: string, requester: string, approver: strin
 
 router.get("/app-requests", async (req, res) => {
   const me = actor(req, res); if (!me) return;
-  const all = ["super_admin", "ceo", "superadmin"].includes(me.role);
+  const all = ["super_admin", "director", "ceo", "superadmin"].includes(me.role);
   const list = (await records(ENTITY))
     .filter((s) => all || Number(s.payload.requestedById) === me.id)
     .map((s) => view(s, me))
@@ -169,7 +169,7 @@ router.post("/app-requests/:id/comments", async (req, res) => {
   if (!cur) return void res.status(404).json({ error: "Request not found." });
   const p = cur.payload as Record<string, any>;
   const own = Number(p.requestedById) === me.id;
-  if (!own && !["super_admin", "ceo", "superadmin"].includes(me.role)) return void res.status(404).json({ error: "Request not found." });
+  if (!own && !["super_admin", "director", "ceo", "superadmin"].includes(me.role)) return void res.status(404).json({ error: "Request not found." });
   const text = clean((req.body as Record<string, unknown> | undefined)?.text);
   if (text.length < 1 || text.length > 1000) return void res.status(400).json({ error: "Write a comment (up to 1000 characters)." });
   const comments = [...(Array.isArray(p.comments) ? p.comments : []), { at: new Date().toISOString(), by: me.name, role: me.role, text }].slice(-200);
@@ -220,7 +220,7 @@ router.delete("/app-requests/:id", async (req, res) => {
 });
 
 // The executive dashboard summary: the CEO and the Cloud Administrator only.
-const EXEC_ROLES = ["ceo", "superadmin"];
+const EXEC_ROLES = ["ceo", "director", "superadmin"];
 const toExec = (t: ReturnType<typeof adapt>, resolvedAt: unknown): ExecTicket => ({
   ref: t.ref, open: t.open, priority: t.priority, createdAt: t.createdAt, dueAt: t.dueAt, resolvedAt: clean(resolvedAt) || null,
   company: t.company, requesterName: t.requesterName, assigneeName: t.assigneeName, teamName: t.teamName, source: t.source, escalationCount: t.escalationCount,

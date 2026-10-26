@@ -21,8 +21,8 @@ export type LadderAgent = {
   notifyEmail?: boolean;
 };
 
-const MGMT_TIER: Record<string, number> = { admin: 100, super_admin: 200, ceo: 250, superadmin: 300 };
-const MGMT_LABEL: Record<string, string> = { admin: "Operations Manager", super_admin: "Senior Operations Manager", ceo: "CEO", superadmin: "Cloud Administrator" };
+const MGMT_TIER: Record<string, number> = { admin: 100, super_admin: 200, director: 225, ceo: 250, superadmin: 300 };
+const MGMT_LABEL: Record<string, string> = { admin: "Operations Manager", super_admin: "Senior Operations Manager", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator" };
 
 /** Position on the ladder. 0 = no NOC level, -1 = may never take part (read-only). */
 export function tierOf(a: Pick<LadderAgent, "role" | "levelRank">): number {

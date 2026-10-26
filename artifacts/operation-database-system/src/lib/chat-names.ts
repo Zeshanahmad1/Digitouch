@@ -12,6 +12,7 @@ export function roleTag(role: unknown): string {
   switch (String(role ?? "")) {
     case "superadmin": return "Cloud";
     case "super_admin": return "Super";
+    case "director": return "Director";
     case "ceo": return "CEO";
     case "admin": return "Admin";
     default: return "";

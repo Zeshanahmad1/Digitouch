@@ -17,7 +17,7 @@ type Env = Record<string, string | undefined>;
 export const DEFAULT_BIG_PREFIXES = [
   "/chat", "/complaints", "/public", "/profile", "/billing", "/support", "/management", "/noc",
   "/tickets", "/ticket", "/team", "/org", "/organizations", "/cloud", "/inline", "/my", "/followups",
-  "/dt-register", "/app-requests", "/meetings", "/notices", "/settings", "/brand", "/email", "/customers", "/carrier",
+  "/traffic", "/dt-register", "/app-requests", "/meetings", "/notices", "/settings", "/brand", "/email", "/customers", "/carrier",
 ];
 
 const SIZE = /^\d+(\.\d+)?(kb|mb)$/i;

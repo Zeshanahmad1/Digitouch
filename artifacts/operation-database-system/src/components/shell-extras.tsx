@@ -1,8 +1,9 @@
 // @ts-nocheck -- small self-contained shell helpers
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { GO_KEYS, GO_WINDOW_MS, availableGoKeys, createGoNav } from "@/lib/go-shortcuts";
 
 const overlay = "fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4";
-const card = "w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-2xl";
+const card = "w-full max-w-lg rounded-xl border border-border bg-card p-5 shadow-2xl";
 const btn = "rounded-md border border-border px-3 py-2 text-xs font-extrabold hover:bg-muted";
 const btnPrimary = "rounded-md bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground hover:opacity-90";
 
@@ -22,6 +23,7 @@ export function ShortcutsHelp() {
   if (!open) return null;
   const rows = [
     ["Ctrl / ⌘ + K", "Jump to any page"],
+    ["G, then a letter", "Jump straight to a sidebar page (press G to see the letters)"],
     ["?", "Show this list"],
     ["Esc", "Close dialogs and menus"],
     ["Ctrl / ⌘ + Enter", "Translate (in Translator)"],
@@ -34,6 +36,11 @@ export function ShortcutsHelp() {
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
           {rows.map(([keys, what]) => (<><dt key={keys} className="font-mono font-bold">{keys}</dt><dd key={what}>{what}</dd></>))}
         </dl>
+        <h3 className="mb-2 mt-4 text-xs font-extrabold">Press G, then…</h3>
+        <ul className="grid max-h-56 grid-cols-2 gap-x-4 gap-y-1 overflow-auto text-xs">
+          {GO_KEYS.map((g) => (<li key={g.key}><kbd className="mr-1.5 rounded border border-border bg-muted px-1.5 font-mono font-bold">{g.key.toUpperCase()}</kbd>{g.label}</li>))}
+        </ul>
+        <p className="mt-2 text-[11px] text-muted-foreground">Only the pages your role can open will work.</p>
         <div className="mt-4 text-right"><button type="button" className={btn} onClick={() => setOpen(false)}>Close</button></div>
       </div>
     </div>
@@ -42,7 +49,7 @@ export function ShortcutsHelp() {
 
 const STEPS = [
   ["Welcome", "This is your operations workspace. A quick 4-step tour; you can skip it any time."],
-  ["Find things fast", "Press Ctrl/⌘ + K to jump to any page, or tap the + button in the top bar. Press ? for all shortcuts."],
+  ["Find things fast", "Press Ctrl/⌘ + K to jump to any page, or press G and then a letter (G, T = Tickets). Tap the + button in the top bar for quick actions. Press ? for all shortcuts."],
   ["Work with your team", "Team chat for messages and groups, the Notice board for announcements (acknowledge them), and Meetings for scheduling."],
   ["Your profile", "Open your profile from the top bar to update your photo and details. That is all. Welcome aboard."],
 ];
@@ -92,5 +99,42 @@ export function PageSkeleton() {
 export function PageTransitionStyles() {
   return (
     <style>{`@keyframes ops-page-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}.ops-page-enter{animation:ops-page-enter .18s ease-out}@media (prefers-reduced-motion:reduce){.ops-page-enter{animation:none}}`}</style>
+  );
+}
+
+/**
+ * "G, then a letter" jumps to a sidebar page. After G, a small panel lists the letters this person can use, so a new agent never has to remember them.
+ * `allowed` is the list of pages the person may open (the same list the sidebar uses); `go` opens a page.
+ */
+export function GoShortcuts({ allowed, go }: { allowed: string[]; go: (href: string) => void }) {
+  const nav = useMemo(() => createGoNav(), []);
+  const [armed, setArmed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ allowed, go });
+  latest.current = { allowed, go };
+  useEffect(() => {
+    const stop = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
+    const onKey = (event: KeyboardEvent) => {
+      const t = event.target as HTMLElement | null;
+      const typing = Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable));
+      const r = nav.press({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, typing }, latest.current.allowed);
+      if (r.handled) event.preventDefault();
+      stop();
+      setArmed(r.armed);
+      if (r.armed) timer.current = setTimeout(() => { nav.disarm(); setArmed(false); }, GO_WINDOW_MS);
+      if (r.go) latest.current.go(r.go);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); stop(); };
+  }, [nav]);
+  if (!armed) return null;
+  const keys = availableGoKeys(allowed);
+  return (
+    <div role="status" aria-live="polite" className="fixed bottom-4 left-1/2 z-[120] w-[min(640px,calc(100%-24px))] -translate-x-1/2 rounded-xl border border-border bg-card p-3 shadow-2xl">
+      <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">Go to… press a letter</p>
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
+        {keys.map((g) => (<li key={g.key} className="truncate"><kbd className="mr-1.5 rounded border border-border bg-muted px-1.5 font-mono font-bold">{g.key.toUpperCase()}</kbd>{g.label}</li>))}
+      </ul>
+    </div>
   );
 }

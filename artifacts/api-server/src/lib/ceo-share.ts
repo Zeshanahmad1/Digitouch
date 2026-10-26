@@ -24,9 +24,9 @@ export function validateComment(v: unknown): { ok: true; text: string } | { ok: 
   return { ok: true, text };
 }
 
-/** Who may read a share: the person who shared it, the CEO and the Cloud Administrator. Nobody else. */
+/** Who may read a share: the person who shared it, the CEO, Director Operations (read-only) and the Cloud Administrator. Nobody else. */
 export function mayReadShare(p: { sharedById?: unknown }, me: { id: number; role: string }): boolean {
-  return me.role === "ceo" || me.role === "superadmin" || Number(p.sharedById) === me.id;
+  return me.role === "ceo" || me.role === "director" || me.role === "superadmin" || Number(p.sharedById) === me.id;
 }
 /** Only the CEO (or the Cloud Administrator, who owns the platform) sets the status. */
 export const mayDecideShare = (role: string) => role === "ceo" || role === "superadmin";

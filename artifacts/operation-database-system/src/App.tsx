@@ -130,10 +130,12 @@ const NocPlaybook = lazy(() => import("@/components/noc-playbook"));
 import { BrandLogo } from "@/components/brand-logo";
 const SupportHub = lazy(() => import("@/components/support-hub"));
 const OpsInsights = lazy(() => import("@/components/ops-insights"));
+const ExecutiveInsights = lazy(() => import("@/components/executive-insights"));
 const TrainingLibrary = lazy(() => import("@/components/training-library"));
 const StatusPage = lazy(() => import("@/components/public-pages").then((m) => ({ default: m.StatusPage })));
 const HelpCenter = lazy(() => import("@/components/public-pages").then((m) => ({ default: m.HelpCenter })));
 const CarrierBilling = lazy(() => import("@/components/carrier-billing"));
+const TrafficMoney = lazy(() => import("@/components/traffic-ops"));
 // Loaded on demand so the control code is only downloaded by the Cloud Administrator.
 const PlatformOwnerPage = lazy(() => import("@/components/platform-owner-page"));
 const AppRequestsPage = lazy(() => import("@/components/app-requests-page"));
@@ -157,7 +159,11 @@ import MyWorkspace from "@/components/my-workspace";
 import { SLA_HOURS, slaState } from "@/lib/sla";
 import { formatHours, matchView, ticketStats, viewCounts as smartViewCounts, type SmartView } from "@/lib/ticket-insights";
 import { toCsv } from "@/lib/admin-insights";
-import { OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
+import { GoShortcuts, OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
+import { goTitle } from "@/lib/go-shortcuts";
+
+/** CEO and Director Operations share the executive layer: same sidebar, same read-only view of everything. */
+const isExecViewer = (role: unknown) => role === "ceo" || role === "director";
 import { pushRecent } from "@/lib/recent-pages";
 import { findSimilarOpenTickets } from "@/lib/similar-ticket";
 import { meetingIcs } from "@/lib/ics";
@@ -392,10 +398,12 @@ const nav = [
   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
   { href: "/organizations", label: "Organizations", icon: Building2, cloudOnly: true },
   { href: "/billing-routing", label: "Billing & Routing", icon: Table2 },
+  { href: "/traffic-money", label: "Traffic & Money", icon: BarChart3 },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
   { href: "/app-requests", label: "App Requests", icon: Zap },
   { href: "/executive", label: "Executive dashboard", icon: BarChart3, executiveOnly: true },
+  { href: "/executive-insights", label: "Executive Insights", icon: Sparkles, executiveOnly: true },
   { href: "/ceo-desk", label: "CEO Desk", icon: Crown, executiveOnly: true },
   { href: "/share-with-ceo", label: "Share with CEO", icon: Crown, notForRoles: ["ceo", "read_only_member"] },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -411,26 +419,28 @@ function buildNavGroups(role: string) {
   const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
   const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/training", "/my-calendar", "/my-connections", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
   // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
-  if (role === "ceo") {
+  if (role === "ceo" || role === "director") {
     return [
-      { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/ceo-desk", "/app-requests", "/insights"] },
+      { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/executive-insights", "/ceo-desk", "/app-requests", "/insights"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/support-hub"] },
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
 
   if (role === "superadmin") {
     return [
-      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive"] },
+      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights"] },
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", "/organizations", ...support] },
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -443,6 +453,7 @@ function buildNavGroups(role: string) {
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -455,6 +466,7 @@ function buildNavGroups(role: string) {
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -466,6 +478,7 @@ function buildNavGroups(role: string) {
     { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
     { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
     { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
     translation, communication, workspace,
   ];
 }
@@ -879,14 +892,14 @@ function Shell({ children }: { children: React.ReactNode }) {
   const allowedItems = nav.filter(
     (item) =>
       navGroups.some((group) => group.items.includes(item.href)) &&
-      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && me?.role === "ceo")) &&
+      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && isExecViewer(me?.role))) &&
       (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
       (!item.cloudOnly || isCloudAdmin) &&
       (!item.adminOnly || me?.isAdmin) &&
-      (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || me?.role === "ceo") &&
+      (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || isExecViewer(me?.role)) &&
       (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
       !(item.notForRoles ?? []).includes(String(me?.role)) &&
-      (!item.executiveOnly || me?.role === "ceo" || me?.role === "superadmin") &&
+      (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
       (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
       (isCloudAdmin || !access.isDisabled(item.href)),
   );
@@ -1020,7 +1033,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="sb-brand-copy">
             <strong>Digi-Touch Operations</strong>
-            <span>{me?.platformOwner ? "Platform Owner Console" : me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
+            <span>{me?.platformOwner ? "Platform Owner Console" : me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "director" ? "Director Operations Workspace" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
           </div>
         </div>
         <Link
@@ -1043,14 +1056,14 @@ function Shell({ children }: { children: React.ReactNode }) {
             const items = nav.filter(
               (item) =>
                 group.items.includes(item.href) &&
-                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && me?.role === "ceo")) &&
+                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && isExecViewer(me?.role))) &&
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
-                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || me?.role === "ceo") &&
+                (!item.nocToolOnly || isCloudAdmin || me?.isAdmin || me?.role === "member" || isExecViewer(me?.role)) &&
                 (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
                 !(item.notForRoles ?? []).includes(String(me?.role)) &&
-                (!item.executiveOnly || me?.role === "ceo" || me?.role === "superadmin") &&
+                (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
                 (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
@@ -1080,7 +1093,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                         data-testid={`link-nav-${label.toLowerCase().replaceAll(" ", "-")}`}
                         className={location === href ? "active" : ""}
                         aria-current={location === href ? "page" : undefined}
-                        title={label}
+                        title={goTitle(href, label)}
                         onClick={() => setMobileOpen(false)}
                       >
                         <Icon size={15} aria-hidden="true" />
@@ -1280,6 +1293,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <ShortcutsHelp />
+        {me && <GoShortcuts allowed={allowedItems.map((item) => item.href)} go={setLocation} />}
         {user && <Suspense fallback={null}><AssistantWidget /></Suspense>}
         {user && <OnboardingTour userId={user.id} />}
         <SupportChatAlerts />
@@ -1600,7 +1614,7 @@ function Dashboard() {
     query: { queryKey: getGetActivityQueryKey(), refetchInterval: poll(15000) },
   });
   const [activityCategory, setActivityCategory] = useState("all");
-  if (me && !me.isAdmin) return <Redirect to={me.role === "ceo" ? "/executive" : "/tickets"} />;
+  if (me && !me.isAdmin) return <Redirect to={isExecViewer(me.role) ? "/executive" : "/tickets"} />;
   const data = q.data;
   const activityCategories = Array.from(
     new Set((activity.data ?? []).map((event) => String(event.category ?? "")).filter(Boolean)),
@@ -5126,7 +5140,7 @@ function Notices() {
               />
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-[11px] font-bold">Priority<select value={noticePriority} onChange={(event) => setNoticePriority(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-                <label className="space-y-1 text-[11px] font-bold">Audience role<select value={noticeTargetRole} onChange={(event) => setNoticeTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="ceo">CEO</option><option value="superadmin">Cloud Administrator</option></select></label>
+                <label className="space-y-1 text-[11px] font-bold">Audience role<select value={noticeTargetRole} onChange={(event) => setNoticeTargetRole(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2"><option value="all">All eligible users</option><option value="member">Members / NOC staff</option><option value="admin">Admins</option><option value="super_admin">Super Admins</option><option value="director">Director Operations</option><option value="ceo">CEO</option><option value="superadmin">Cloud Administrator</option></select></label>
                 <label className="space-y-1 text-[11px] font-bold">Target team IDs (optional)<input value={noticeTargetTeamIds} onChange={(event) => setNoticeTargetTeamIds(event.target.value)} placeholder="e.g. 2, 4" className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
                 <label className="space-y-1 text-[11px] font-bold">Expiry (optional)<input type="datetime-local" value={noticeExpiresAt} onChange={(event) => setNoticeExpiresAt(event.target.value)} className="w-full rounded-md border border-input bg-background px-3 py-2" /></label>
               </div>
@@ -6122,14 +6136,14 @@ function CloudOnly({ children }: { children: React.ReactNode }) {
 function BillingAccess({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || member?.role === "ceo" || member?.role === "member" ? <>{children}</> : <NotFound />;
+  return member?.isAdmin || isExecViewer(member?.role) || member?.role === "member" ? <>{children}</> : <NotFound />;
 }
 
-/** Executive dashboard and CEO Desk: the CEO and the Cloud Administrator only. */
+/** Executive dashboard and CEO Desk: the CEO, Director Operations (view only) and the Cloud Administrator only. */
 function ExecutiveOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
+  return isExecViewer(member?.role) || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
 }
 
 function ManagementOnly({ children }: { children: React.ReactNode }) {
@@ -6167,14 +6181,14 @@ function NocDeskOnly({ children }: { children: React.ReactNode }) {
 function NocViewOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
+  return isExecViewer(member?.role) || member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
 }
 
 /** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
 function NocToolsOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || member?.role === "member" || member?.role === "ceo" ? <>{children}</> : <NotFound />;
+  return member?.isAdmin || member?.role === "member" || isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
 }
 
 /** Customers records are Cloud Administrator only; everyone else sees a plain 404. */
@@ -6520,6 +6534,18 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/executive-insights"
+          component={() => (
+            <ProtectedPage>
+              <ExecutiveOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <ExecutiveInsights />
+                </Suspense>
+              </ExecutiveOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/executive"
           component={() => (
             <ProtectedPage>
@@ -6632,6 +6658,18 @@ function AppRouter() {
               <BillingAccess>
                 <Suspense fallback={<AuthLoading />}>
                   <CarrierBilling />
+                </Suspense>
+              </BillingAccess>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/traffic-money"
+          component={() => (
+            <ProtectedPage>
+              <BillingAccess>
+                <Suspense fallback={<AuthLoading />}>
+                  <TrafficMoney />
                 </Suspense>
               </BillingAccess>
             </ProtectedPage>

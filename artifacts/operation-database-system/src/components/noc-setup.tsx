@@ -90,7 +90,7 @@ function Settings({ meta }) {
         <fieldset className="nc-form">
           <legend className="tk-sub">Who hears the new-complaint sound</legend>
           <p className="tk-muted">Everyone always sees the banner. Tick roles to give only them the sound. Leave all unticked for the defaults: NOC Agents and the Cloud Administrator hear every complaint, Admin / Operations Manager hear High and Urgent, Super Admin and CEO hear Urgent only.</p>
-          {[["member", "NOC Agent / Member"], ["read_only_member", "Read-only member"], ["admin", "Admin / Operations Manager"], ["super_admin", "Super Admin"], ["ceo", "CEO"], ["superadmin", "Cloud Administrator"]].map(([key, label]) => (
+          {[["member", "NOC Agent / Member"], ["read_only_member", "Read-only member"], ["admin", "Admin / Operations Manager"], ["super_admin", "Super Admin"], ["director", "Director Operations"], ["ceo", "CEO"], ["superadmin", "Cloud Administrator"]].map(([key, label]) => (
             <label key={key} className="nc-check"><input type="checkbox" checked={f.complaintSoundRoles.includes(key)} onChange={(e) => setF({ ...f, complaintSoundRoles: e.target.checked ? [...f.complaintSoundRoles, key] : f.complaintSoundRoles.filter((r) => r !== key) })} /> {label}</label>
           ))}
         </fieldset>

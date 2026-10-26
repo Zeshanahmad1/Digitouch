@@ -32,6 +32,7 @@ import liveSourcesRouter from "./live-sources";
 import peopleRouter from "./people";
 import organizationsRouter from "./organizations";
 import networkGuardRouter, { publicNetworkRouter } from "./network-guard";
+import trafficRouter, { publicTrafficRouter } from "./traffic";
 import playbookRouter from "./playbook";
 import supportHubRouter, { publicSupportHubRouter } from "./support-hub";
 import opsInsightsRouter from "./ops-insights";
@@ -52,6 +53,8 @@ router.use(publicLiveSupportRouter);
 router.use(publicNmsRouter);
 // Token-protected network ingest (route samples, syslog, node heartbeats): also before sign-in.
 router.use(publicNetworkRouter);
+// Token-protected gateway feed (CDR/DLR batches, heartbeats, block list): also before sign-in.
+router.use(publicTrafficRouter);
 // Public status page and knowledge base (read only, rate-limited).
 router.use(publicSupportHubRouter);
 router.use(operationRouter);
@@ -91,5 +94,6 @@ router.use(playbookRouter);
 router.use(supportHubRouter);
 router.use(opsInsightsRouter);
 router.use(trainingRouter);
+router.use(trafficRouter);
 
 export default router;

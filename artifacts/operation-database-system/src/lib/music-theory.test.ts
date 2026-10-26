@@ -63,3 +63,11 @@ test("note frequencies are right", () => {
   assert.equal(midiToHz(69), 440);
   assert.ok(Math.abs(midiToHz(60) - 261.6256) < 0.001);
 });
+
+test("the new melodies exist, are calm to bright in order of tempo, and the beat-free ones have no kick or hat", () => {
+  for (const m of ["focus", "night", "sunrise"] as Mood[]) assert.ok(MOODS[m], m);
+  assert.ok(MOODS.night.bpm <= MOODS.relax.bpm && MOODS.focus.bpm < MOODS.balance.bpm && MOODS.sunrise.bpm > MOODS.balance.bpm && MOODS.sunrise.bpm < MOODS.energy.bpm);
+  const count = (mood: Mood, v: string) => bars(mood, 2, 4)[0].filter((e) => e.voice === v).length;
+  assert.equal(count("night", "kick") + count("night", "hat") + count("focus", "kick") + count("focus", "hat") + count("sunrise", "kick"), 0);
+  assert.ok(count("sunrise", "hat") > 0);
+});

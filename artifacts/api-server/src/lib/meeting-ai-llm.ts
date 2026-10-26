@@ -111,8 +111,8 @@ export async function polishSummary(transcript: string): Promise<{
 export function askAssistantLLM(question: string, context: string): Promise<string | null> {
   return complete({
     system:
-      "You are the built-in assistant of a NOC / ticketing web app. Answer briefly (max 6 lines) in the user's language (English or Roman Urdu). Use only the provided context for facts about the user's data; if unknown, say so. Never invent ticket numbers.",
-    prompt: `Context:\n${context.slice(0, 2500)}\n\nQuestion: ${question.slice(0, 500)}`,
+      "You are the built-in assistant of a NOC / ticketing web app. Answer briefly (max 6 lines) in the user's language (English or Roman Urdu). Use only the provided context for facts about the user's data; if unknown, say so. Never invent ticket numbers. For \"where is …\" or \"how do I jump to …\" questions, answer from the app page list and keyboard shortcuts in the context.",
+    prompt: `Context:\n${context.slice(0, 4500)}\n\nQuestion: ${question.slice(0, 500)}`,
     maxTokens: 400,
     timeoutMs: 10000,
   });

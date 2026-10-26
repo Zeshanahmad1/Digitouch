@@ -9,6 +9,7 @@ import { useCurrentMember } from "@/hooks/use-current-member";
 const ROLES: Array<[string, string]> = [
   ["superadmin", "Cloud Administrator"],
   ["ceo", "CEO"],
+  ["director", "Director Operations"],
   ["super_admin", "Super Admin"],
   ["admin", "Admin"],
   ["member", "NOC Agent"],

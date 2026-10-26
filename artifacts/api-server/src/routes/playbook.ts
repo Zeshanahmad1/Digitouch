@@ -29,9 +29,9 @@ const notFound = (res: Response) => { res.status(404).json({ error: "Not found" 
 const isStaff = (req: Request) => roleRank(roleOf(req)) >= 1;
 const requireStaff = (req: Request, res: Response) => (isStaff(req) ? true : notFound(res));
 
-/** NOC desk users, and the CEO who may look but not change anything. */
+/** NOC desk users, and the CEO and Director Operations who may look but not change anything. */
 export async function requireView(req: Request, res: Response): Promise<boolean> {
-  if (roleOf(req) === "ceo") return true;
+  if (roleOf(req) === "ceo" || roleOf(req) === "director") return true;
   return requireDesk(req, res);
 }
 
@@ -45,7 +45,7 @@ router.get("/playbook/overview", async (req, res): Promise<void> => {
   res.set("Cache-Control", "no-store");
   res.json({
     canEdit: isStaff(req),
-    canLog: roleOf(req) !== "ceo" && roleOf(req) !== "read_only_member",
+    canLog: roleOf(req) !== "ceo" && roleOf(req) !== "director" && roleOf(req) !== "read_only_member",
     windows: w
       .map((x) => ({ id: x.id, ...(x.payload as unknown as PlannedWindow), createdBy: clean(x.payload.createdBy), state: windowState(x.payload as unknown as PlannedWindow, now) }))
       .filter((x) => Date.parse(x.endsAt) >= cutoff)
