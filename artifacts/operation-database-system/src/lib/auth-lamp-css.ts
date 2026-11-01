@@ -38,7 +38,7 @@ export const AUTH_LAMP_CSS = `
 .dt-auth-credit { margin: 1rem 0 0; text-align: center; font-size: 11px; color: #71717a; }
 .dt-auth-switch-wrap { position: absolute; z-index: 3; left: calc(var(--lamp-left) + var(--lamp-h) / 3); bottom: 1.1rem; transform: translateX(-50%); }
 .dt-auth-switch { position: relative; display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .85rem .45rem .5rem; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
-  color: #e4e4e7; background: rgba(24, 24, 27, .85); border: 1px solid rgba(255, 255, 255, .12); border-radius: 999px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  color: #e4e4e7; background: rgba(24, 24, 27, .85); border: 2px solid rgba(255, 255, 255, .12); border-radius: 999px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .dt-auth-switch:hover { border-color: rgba(250, 204, 21, .5); }
 .dt-auth-switch:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
 .dt-auth-switch-track { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #52525b; transition: background .3s ease, box-shadow .3s ease; }
@@ -47,7 +47,7 @@ export const AUTH_LAMP_CSS = `
 .dt-auth-switch[aria-checked="true"] .dt-auth-switch-knob { transform: translateX(18px); background: #1a1405; }
 .dt-auth-card .cl-rootBox { width: 100%; display: flex; justify-content: center; }
 .dt-auth-card .cl-logoBox { display: none !important; }
-.dt-auth-card .cl-cardBox { width: 100% !important; max-width: 100% !important; background: rgba(24, 24, 27, .82) !important; color: #f4f4f5 !important; border: 1px solid rgba(255, 255, 255, .09) !important;
+.dt-auth-card .cl-cardBox { width: 100% !important; max-width: 100% !important; background: rgba(24, 24, 27, .82) !important; color: #f4f4f5 !important; border: 2px solid rgba(255, 255, 255, .09) !important;
   border-radius: 18px !important; box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .75), 0 0 0 1px rgba(250, 204, 21, .05) !important; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 ${CLEAR} { background: transparent !important; box-shadow: none !important; border: 0 !important; color: inherit; }
 .dt-auth-card .cl-footer { margin-top: 1rem !important; }
@@ -58,14 +58,14 @@ ${CLEAR} { background: transparent !important; box-shadow: none !important; bord
 .dt-auth-card .cl-headerTitle { color: #fafafa !important; font-weight: 700; letter-spacing: -.01em; }
 .dt-auth-card .cl-headerSubtitle, .dt-auth-card .cl-footerActionText, .dt-auth-card .cl-dividerText, .dt-auth-card .cl-formFieldHintText { color: #a1a1aa !important; }
 .dt-auth-card .cl-formFieldLabel, .dt-auth-card .cl-socialButtonsBlockButtonText { color: #e4e4e7 !important; }
-.dt-auth-card .cl-formFieldInput, .dt-auth-card .cl-otpCodeFieldInput { background-color: rgba(39, 39, 42, .9) !important; color: #f4f4f5 !important; caret-color: #facc15; border: 1px solid rgba(255, 255, 255, .09) !important; border-radius: 10px !important; }
+.dt-auth-card .cl-formFieldInput, .dt-auth-card .cl-otpCodeFieldInput { background-color: rgba(39, 39, 42, .9) !important; color: #f4f4f5 !important; caret-color: #facc15; border: 2px solid rgba(255, 255, 255, .09) !important; border-radius: 10px !important; }
 .dt-auth-card .cl-formFieldInput::placeholder { color: #71717a !important; opacity: 1; }
 .dt-auth-card .cl-formFieldInput:focus, .dt-auth-card .cl-otpCodeFieldInput:focus { border-color: #facc15 !important; box-shadow: 0 0 0 3px rgba(250, 204, 21, .22) !important; outline: none !important; }
 .dt-auth-card .cl-formFieldInput:-webkit-autofill, .dt-auth-card .cl-formFieldInput:-webkit-autofill:hover, .dt-auth-card .cl-formFieldInput:-webkit-autofill:focus {
   -webkit-text-fill-color: #f4f4f5 !important; caret-color: #facc15; -webkit-box-shadow: 0 0 0 1000px #27272a inset !important; box-shadow: 0 0 0 1000px #27272a inset !important; transition: background-color 9999s ease-out 0s; }
 .dt-auth-card .cl-formButtonPrimary { background: #facc15 !important; color: #1a1405 !important; font-weight: 700; border-radius: 10px !important; box-shadow: 0 6px 18px -6px rgba(250, 204, 21, .55) !important; }
 .dt-auth-card .cl-formButtonPrimary:hover { background: #fde047 !important; }
-.dt-auth-card .cl-socialButtonsBlockButton { background: rgba(39, 39, 42, .9) !important; border: 1px solid rgba(255, 255, 255, .09) !important; border-radius: 10px !important; }
+.dt-auth-card .cl-socialButtonsBlockButton { background: rgba(39, 39, 42, .9) !important; border: 2px solid rgba(255, 255, 255, .09) !important; border-radius: 10px !important; }
 .dt-auth-card .cl-socialButtonsBlockButton:hover { background: rgba(63, 63, 70, .95) !important; }
 .dt-auth-card .cl-providerIcon__github, .dt-auth-card .cl-providerIcon__apple { filter: invert(1); }
 .dt-auth-card .cl-socialButtons { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; }
@@ -82,7 +82,7 @@ ${CLEAR} { background: transparent !important; box-shadow: none !important; bord
 .dt-auth-card .cl-dividerLine { background: rgba(255, 255, 255, .1) !important; }
 .dt-auth-card .cl-footerActionLink, .dt-auth-card .cl-formFieldAction, .dt-auth-card .cl-identityPreviewEditButton, .dt-auth-card .cl-formResendCodeLink { color: #facc15 !important; }
 .dt-auth-card .cl-formFieldInputShowPasswordButton, .dt-auth-card .cl-identityPreviewText, .dt-auth-card .cl-formFieldInputShowPasswordIcon { color: #d4d4d8 !important; }
-.dt-auth-card .cl-alert { background: rgba(248, 113, 113, .12) !important; border: 1px solid rgba(248, 113, 113, .35) !important; }
+.dt-auth-card .cl-alert { background: rgba(248, 113, 113, .12) !important; border: 2px solid rgba(248, 113, 113, .35) !important; }
 .dt-auth-card .cl-alertText, .dt-auth-card .cl-formFieldErrorText { color: #fca5a5 !important; }
 @media (max-width: 860px) {
   .dt-auth { --lamp-h: 70vh; --lamp-left: 50%; --lamp-bottom: 1rem; }

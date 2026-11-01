@@ -52,10 +52,12 @@ export interface Deps {
 
 /* ------------------------------ roles ------------------------------ */
 const set = (...r: string[]) => new Set(r);
-export const FIN_VIEW = set("ceo", "director", "admin", "manager", "super_admin", "superadmin");
-export const FIN_MANAGE = set("super_admin", "superadmin");
+export const FIN_VIEW = set("ceo", "director", "admin", "manager", "super_admin", "superadmin", "finance_manager");
+export const FIN_MANAGE = set("ceo", "director", "super_admin", "superadmin", "finance_manager");
+/** Staging route changes stay with the executive and operations roles; the Finance Manager does not get them. */
+export const ROUTE_MANAGE = set("ceo", "director", "super_admin", "superadmin");
 export const NOC_VIEW = set("ceo", "director", "admin", "manager", "super_admin", "superadmin", "member");
-export const NOC_MANAGE = set("admin", "manager", "super_admin", "superadmin");
+export const NOC_MANAGE = set("ceo", "director", "admin", "manager", "super_admin", "superadmin");
 
 export interface Res { status: number; body?: unknown; file?: { name: string; type: string; data: Buffer } }
 export const ok = (body: unknown, status = 200): Res => ({ status, body });

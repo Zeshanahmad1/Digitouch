@@ -11,12 +11,14 @@ import { MOODS, barSeconds, createComposer, midiToHz, type Mood, type NoteEvent 
 import { getPrefs, musicGainFor, setAlertListener, setPrefs, subscribePrefs } from "./sound-prefs.ts";
 
 export type TrackInfo = { id: number; name: string; size: number };
-export type MusicState = { playing: boolean; tracks: TrackInfo[]; error: string; nowPlaying: string };
+export type LibraryTrack = { title: string; src: string };
+export type LibraryFolder = { id: string; label: string; hint: string; tracks: LibraryTrack[] };
+export type MusicState = { playing: boolean; tracks: TrackInfo[]; error: string; nowPlaying: string; library: LibraryFolder[] };
 
 const MAX_TRACKS = 12;
 const MAX_BYTES = 30 * 1024 * 1024;
 
-let state: MusicState = { playing: false, tracks: [], error: "", nowPlaying: "" };
+let state: MusicState = { playing: false, tracks: [], error: "", nowPlaying: "", library: [] };
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<MusicState>): void => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 export const getMusicState = (): MusicState => state;
@@ -72,6 +74,74 @@ export async function removeTrack(id: number): Promise<void> {
   try { await run("readwrite", (s) => s.delete(id)); } catch { /* list refresh below shows the truth */ }
   if (getPrefs().trackId === id) { setPrefs({ trackId: null }); if (state.playing && getPrefs().source === "mine") restart(); }
   await loadTracks();
+}
+
+
+/* ------------------------------ music library (bundled into the app: src/assets/music/<folder>/*.mp3) ------------------------------ */
+/** The mp3 files are part of the build itself, so they can never be "not found" on the server. */
+const FILES = import.meta.glob("../assets/music/**/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const FOLDER_INFO: Record<string, { label: string; hint: string; order: number }> = {
+  "vita-mahjong": { label: "Vita Style", hint: "Soft acoustic guitar, calm puzzle-game feel", order: 0 },
+  dopamine: { label: "Dopamine", hint: "Bright and upbeat, 118-126 BPM", order: 1 },
+  serotonin: { label: "Serotonin", hint: "Warm and calm, 56-64 BPM", order: 2 },
+};
+const titleOf = (file: string): string => file.replace(/\.mp3$/i, "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+function buildLibrary(): LibraryFolder[] {
+  const byFolder = new Map<string, LibraryTrack[]>();
+  for (const [path, src] of Object.entries(FILES)) {
+    const m = path.match(/music\/([^/]+)\/([^/]+)$/);
+    if (!m) continue;
+    byFolder.set(m[1], [...(byFolder.get(m[1]) ?? []), { title: titleOf(m[2]), src }]);
+  }
+  return [...byFolder.entries()]
+    .map(([id, tracks]) => ({ id, label: FOLDER_INFO[id]?.label ?? titleOf(id), hint: FOLDER_INFO[id]?.hint ?? "", tracks: tracks.sort((x, y) => x.title.localeCompare(y.title)) }))
+    .sort((x, y) => (FOLDER_INFO[x.id]?.order ?? 9) - (FOLDER_INFO[y.id]?.order ?? 9));
+}
+
+// FILES is defined above, so the list can be built safely here (not in the `state` initialiser, which runs earlier).
+state = { ...state, library: buildLibrary() };
+
+const libraryQueue = (): LibraryTrack[] => {
+  const p = getPrefs();
+  return (state.library.find((f) => f.id === p.libraryFolder) ?? state.library[0])?.tracks ?? [];
+};
+
+let libFails = 0;
+/** Warm the browser cache with the next track so the skip is instant. */
+function prefetchNext(current: string): void {
+  const q = libraryQueue();
+  const i = q.findIndex((t) => t.src === current);
+  const nx = q[(i + 1) % q.length];
+  if (nx && nx.src !== current) void fetch(nx.src).catch(() => undefined);
+}
+
+async function startLibrary(gr: Graph): Promise<boolean> {
+  const queue = libraryQueue();
+  if (!queue.length) { emit({ error: "No library music is built into this app. Rebuild the app so the music files are included." }); return false; }
+  const prefs = getPrefs();
+  const track = queue.find((t) => t.src === prefs.libraryTrack) ?? queue[0];
+  const el = new Audio();
+  el.preload = "auto";
+  el.src = track.src;
+  audioEl = el;
+  el.onended = () => { libFails = 0; void nextTrack(); };
+  el.onerror = () => {
+    libFails += 1;
+    emit({ error: `"${track.title}" could not be loaded.` });
+    if (libFails < queue.length) void nextTrack(); else { libFails = 0; musicStop(); }
+  };
+  gr.ctx.createMediaElementSource(el).connect(gr.dry);
+  setPrefs({ libraryFolder: (state.library.find((f) => f.tracks.includes(track)) ?? state.library[0]).id, libraryTrack: track.src });
+  emit({ nowPlaying: track.title });
+  await el.play();
+  prefetchNext(track.src);
+  return true;
+}
+
+export function pickLibraryTrack(folderId: string, src: string): void {
+  setPrefs({ source: "library", libraryFolder: folderId, libraryTrack: src });
+  void musicStart();
 }
 
 /* ------------------------------ audio graph ------------------------------ */
@@ -229,8 +299,9 @@ async function startMine(gr: Graph): Promise<boolean> {
   return true;
 }
 
+let startAgain = false;
 export async function musicStart(): Promise<void> {
-  if (starting) return;
+  if (starting) { startAgain = true; return; }
   if (offlineNow()) { emit({ playing: false, error: OFFLINE_MSG }); return; }
   starting = true;
   try {
@@ -243,6 +314,7 @@ export async function musicStart(): Promise<void> {
     const prefs = getPrefs();
     let ok = true;
     if (prefs.source === "mine") ok = await startMine(gr);
+    else if (prefs.source === "library") ok = await startLibrary(gr);
     else {
       composer = createComposer(prefs.mood, Date.now() % 100000);
       nextBarAt = ctx.currentTime + 0.15;
@@ -252,7 +324,7 @@ export async function musicStart(): Promise<void> {
     }
     if (!ok) { teardown(0.05); setPrefs({ musicOn: false }); emit({ playing: false }); return; }
     gr.session.gain.setValueAtTime(0, ctx.currentTime);
-    gr.session.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.5);
+    gr.session.gain.linearRampToValueAtTime(1, ctx.currentTime + (prefs.source === "built-in" ? 1.5 : 0.35));
     setPrefs({ musicOn: true });
     emit({ playing: true, error: "" });
   } catch (err) {
@@ -260,6 +332,7 @@ export async function musicStart(): Promise<void> {
     emit({ playing: false, error: err instanceof Error && err.name === "NotAllowedError" ? "The browser blocked the sound. Press Play again." : "The music could not start." });
   } finally {
     starting = false;
+    if (startAgain) { startAgain = false; void musicStart(); }
   }
 }
 
@@ -289,6 +362,14 @@ export function musicToggle(): void { if (state.playing) musicStop(); else void 
 function restart(): void { if (state.playing) void musicStart(); }
 
 export async function nextTrack(): Promise<void> {
+  if (getPrefs().source === "library") {
+    const q = libraryQueue();
+    if (!q.length) return;
+    const i = q.findIndex((t) => t.src === getPrefs().libraryTrack);
+    setPrefs({ libraryTrack: q[(i + 1) % q.length].src });
+    if (state.playing) await musicStart();
+    return;
+  }
   const tracks = state.tracks;
   if (!tracks.length) return;
   const i = tracks.findIndex((t) => t.id === getPrefs().trackId);
@@ -304,7 +385,7 @@ export function setMood(mood: Mood): void {
   }
 }
 
-export function setSource(source: "built-in" | "mine"): void {
+export function setSource(source: "built-in" | "mine" | "library"): void {
   setPrefs({ source });
   restart();
 }

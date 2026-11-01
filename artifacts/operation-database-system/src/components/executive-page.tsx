@@ -1,6 +1,6 @@
 // @ts-nocheck -- loosely typed API payloads (see the note at the top of src/App.tsx)
 // Read-only executive dashboard for the CEO (also Senior Operations Manager and Cloud Administrator).
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Loader2, Copy, Printer, X, Eye, Send } from "lucide-react";
@@ -8,6 +8,13 @@ import { apiFetch } from "@/lib/api-fetch";
 import { HideShow, SortTh, useSort } from "@/components/page-tools";
 import { printExecutiveReport } from "@/components/executive-report";
 import { poll } from "@/lib/poll";
+import { useCurrentMemberState } from "@/hooks/use-current-member";
+
+/** Confidential bonus section: mounted for the CEO only (the API answers 404 to everyone else). */
+const CeoBonus = lazy(() => import("@/components/ceo-bonus"));
+
+/** Audit & Compliance: mounted for the CEO and Director Operations only (the API answers 404 to everyone else). */
+const ComplianceSection = lazy(() => import("@/components/compliance-section"));
 
 const TOTALS = [
   ["open", "Open tickets"], ["slaBreached", "SLA breached"], ["slaRisk", "SLA at risk (<1h)"], ["escalated", "Escalated"],
@@ -127,6 +134,7 @@ export default function ExecutivePage() {
   const [days, setDays] = useState(7);
   const [open, setOpen] = useState(null);
   const [copied, setCopied] = useState(false);
+  const { member } = useCurrentMemberState();
   const q = useQuery({ queryKey: ["executive-summary", days], queryFn: () => apiFetch(`/executive/summary?days=${days}`), refetchInterval: poll(30000) });
   const shares = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: poll(30000) });
   const cust = useSort(q.data?.customers ?? [], { name: (c) => c.name, open: (c) => c.open, breached: (c) => c.breached, raised: (c) => c.raised }, { key: "breached", dir: "desc" });
@@ -230,6 +238,10 @@ export default function ExecutivePage() {
         </div>
         <p className="px-4 pb-3 text-[10px] text-muted-foreground">Approvers get a reminder after 4 hours and then every 8 hours (up to 3) while a request is still waiting.</p>
       </HideShow>
+
+      {member?.role === "ceo" && <Suspense fallback={null}><CeoBonus /></Suspense>}
+
+      {(member?.role === "ceo" || member?.role === "director") && <Suspense fallback={null}><ComplianceSection /></Suspense>}
 
       {open && <TicketDrawer kind={open.kind} id={open.id} onClose={() => setOpen(null)} />}
     </div>

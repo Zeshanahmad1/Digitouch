@@ -9,12 +9,14 @@ export type SoundPrefs = {
   musicVolume: number; // 0..1  background music
   musicOn: boolean;
   mood: Mood;
-  source: "built-in" | "mine";
+  source: "built-in" | "mine" | "library";
   trackId: number | null;
+  libraryFolder: string; // folder id from public/music/manifest.json (vita-mahjong, dopamine, serotonin)
+  libraryTrack: string; // track src inside that folder
   muted: Record<string, boolean>; // alert sound id -> true when switched off
 };
 
-export const DEFAULT_PREFS: SoundPrefs = { alertVolume: 0.8, musicVolume: 0.5, musicOn: false, mood: "balance", source: "built-in", trackId: null, muted: {} };
+export const DEFAULT_PREFS: SoundPrefs = { alertVolume: 0.8, musicVolume: 0.5, musicOn: false, mood: "balance", source: "built-in", trackId: null, libraryFolder: "vita-mahjong", libraryTrack: "", muted: {} };
 const KEY = "ops-sound-v1";
 
 const unit = (v: unknown, fallback: number): number => {
@@ -34,8 +36,10 @@ export function normalizePrefs(raw: unknown): SoundPrefs {
     musicVolume: unit(o.musicVolume, DEFAULT_PREFS.musicVolume),
     musicOn: o.musicOn === true,
     mood: typeof o.mood === "string" && Object.prototype.hasOwnProperty.call(MOODS, o.mood) ? (o.mood as Mood) : DEFAULT_PREFS.mood,
-    source: o.source === "mine" ? "mine" : "built-in",
+    source: o.source === "mine" ? "mine" : o.source === "library" ? "library" : "built-in",
     trackId: Number.isInteger(id) && id > 0 ? id : null,
+    libraryFolder: typeof o.libraryFolder === "string" ? o.libraryFolder.slice(0, 60) : DEFAULT_PREFS.libraryFolder,
+    libraryTrack: typeof o.libraryTrack === "string" ? o.libraryTrack.slice(0, 200) : "",
     muted,
   };
 }

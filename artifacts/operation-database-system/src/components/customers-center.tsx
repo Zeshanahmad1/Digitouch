@@ -199,7 +199,7 @@ export default function CustomersCenter() {
           ) : (
             <>
               <span>Delete {selected.length} record{selected.length === 1 ? "" : "s"}? Their tickets are kept.</span>
-              <input aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type DELETE" style={{ width: 110, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
+              <input aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type DELETE" style={{ width: 110, padding: "4px 8px", border: "2px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
               <button type="button" className="tk-btn tk-btn-danger" disabled={busy || typed.trim() !== "DELETE"} onClick={() => void deleteSelected()}>Yes, delete</button>
               <button type="button" className="tk-btn tk-btn-ghost" disabled={busy} onClick={() => { setConfirming(false); setTyped(""); }}>Cancel</button>
             </>

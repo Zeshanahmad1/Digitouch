@@ -15,6 +15,7 @@ import { notifyMember } from "../lib/noc-engine";
 import { publish } from "../lib/realtime";
 import { roleRank } from "../lib/roles";
 import { TASK_ENTITY, STATUSES, addComment, buildTask, canEditTask, compareTasks, matchesQuery, nextDue, summarize, taskState, visibleTo, type TaskData } from "../lib/tasks";
+import { completionAlert } from "../lib/task-alerts";
 
 const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
@@ -94,6 +95,13 @@ router.patch("/tasks/:id", async (req, res) => {
   if (!saved) return void res.status(404).json({ error: "Task not found." });
   if (built.value.ownerId && built.value.ownerId !== before.ownerId && built.value.ownerId !== me.id) {
     void notifyMember(built.value.ownerId, `Task assigned to you by ${me.name}`, built.value.title, "/tasks");
+  }
+  // Completion alert with a real colour: green = finished on time (or no due time), yellow = finished after the due time.
+  // It goes to the owner, to whoever created the task, and to the person who finished it.
+  if (built.value.status === "done" && before.status !== "done") {
+    const a = completionAlert({ title: built.value.title, dueAt: built.value.dueAt }, now);
+    const to = new Set<number>([built.value.ownerId, built.value.createdById, me.id].filter((x): x is number => typeof x === "number" && x > 0));
+    for (const id of to) void notifyMember(id, a.title, id === me.id ? a.body : `${me.name}: ${a.body}`, "/tasks", a.level);
   }
   // Finishing a repeating task schedules the next one (once: only on the open -> done change).
   if (built.value.status === "done" && before.status !== "done" && built.value.repeat !== "none") {

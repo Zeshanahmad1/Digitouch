@@ -424,7 +424,7 @@ function asId(value: string | string[]): number {
   return Number(Array.isArray(value) ? value[0] : value);
 }
 
-type Role = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member";
+type Role = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member" | "finance_manager" | "hr_manager";
 
 /**
  * Secure superadmin bootstrap.
@@ -631,6 +631,41 @@ async function currentMember(userId: string): Promise<Stored> {
 function memberRole(req: Request): Role {
   const member = (req as Request & { member?: Stored }).member;
   return (member?.payload.role as Role | undefined) ?? "member";
+}
+
+/** Everyone who can work in the app (NOC Agent up to CEO / Cloud Administrator) except Read-only Members. */
+function requireCollab(req: Request, res: any): boolean {
+  const member = (req as Request & { member?: Stored }).member;
+  if (!member || memberRole(req) === "read_only_member") {
+    res.status(403).json({ error: "Your account is read-only and cannot create this." });
+    return false;
+  }
+  return true;
+}
+const isAdminRole = (req: Request) => ["admin", "super_admin", "director", "ceo", "superadmin"].includes(memberRole(req));
+/** Admin / Super Admin / Cloud Administrator, or the person who created the record. */
+function ownsOrAdmin(req: Request, p: Record<string, unknown>): boolean {
+  if (isAdminRole(req)) return true;
+  const m = (req as Request & { member?: Stored }).member;
+  if (!m) return false;
+  if (p.createdById != null && Number(p.createdById) === m.id) return true;
+  const mail = String(m.payload.email ?? "").trim().toLowerCase();
+  return Boolean(mail) && String(p.authorEmail ?? "").trim().toLowerCase() === mail;
+}
+
+/**
+ * Leaders (Admin up to the CEO, plus the Cloud Administrator) may moderate meetings, team-chat groups and notices created by other people.
+ * Creating them is open to everyone who can collaborate (see requireCollab); only moderating other people's items needs this check.
+ */
+function requireLeader(
+  req: Request,
+  res: any,
+): boolean {
+  if (!["admin", "super_admin", "director", "ceo", "superadmin"].includes(memberRole(req))) {
+    res.status(403).json({ error: "Leader access required" });
+    return false;
+  }
+  return true;
 }
 
 function requireAdmin(
@@ -2525,7 +2560,7 @@ router.get("/chat/conversations", async (req, res): Promise<void> => {
 });
 
 router.post("/chat/conversations", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   const parsed = CreateConversationBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -2555,6 +2590,7 @@ router.post("/chat/conversations", async (req, res): Promise<void> => {
         ? rawDescription.trim()
         : null,
     avatarUrl: typeof rawAvatarUrl === "string" ? rawAvatarUrl : null,
+    createdById: ((req as Request & { member?: Stored }).member)?.id ?? null,
   });
   await activity("Conversation created", "chat", parsed.data.name);
   res.status(201).json(withDates(item));
@@ -2582,8 +2618,9 @@ router.delete(
 
     // Deletion: a private 1-to-1 chat can be deleted by either of its two people; a group only by an admin (as before).
     const ownDirect = kind === "direct" && !!me && validMemberIds(conversation.payload.memberIds).includes(me.id);
-    if (!ownDirect && !requireAdmin(req, res)) return;
-    if (kind !== "group" && !ownDirect) {
+    const ownGroup = kind === "group" && !!me && Number(conversation.payload.createdById) === me.id;
+    if (!ownDirect && !ownGroup && !requireLeader(req, res)) return;
+    if (kind !== "group" && !ownDirect) { // (ownGroup implies kind === "group")
       res.status(400).json({
         error: "Only group and private 1-to-1 conversations can be deleted.",
       });
@@ -2747,7 +2784,7 @@ router.post(
 );
 
 router.post("/chat/messages/:messageId/pin", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireLeader(req, res)) return;
   const messageId = asId(req.params.messageId);
   const message = Number.isInteger(messageId) ? await one("chat-message", messageId) : undefined;
   if (!message) { res.status(404).json({ error: "Message not found" }); return; }
@@ -2776,7 +2813,7 @@ router.post("/chat/messages/:messageId/reactions", async (req, res): Promise<voi
 });
 
 router.delete("/chat/messages/:messageId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireLeader(req, res)) return;
   const parsed = DeleteMessageParams.safeParse({
     messageId: asId(req.params.messageId),
   });
@@ -2942,6 +2979,7 @@ router.get("/notifications", async (req, res): Promise<void> => {
       title: String(n.payload.title ?? "NOC update"),
       body: String(n.payload.body ?? ""),
       link: String(n.payload.link ?? ""),
+      level: String(n.payload.level ?? "info"),
       createdAt: n.createdAt.toISOString(),
       read: isRead("noc", n.id),
     });
@@ -3120,7 +3158,7 @@ router.get("/notices", async (req, res): Promise<void> => {
 });
 
 router.get("/notices/history", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireLeader(req, res)) return;
   const items = await records("notice-history");
   res.json(items.slice(0, 100).map((item) => withDates(item)));
 });
@@ -3183,7 +3221,7 @@ router.post(
 );
 
 router.post("/notices", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   const parsed = CreateNoticeBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -3198,6 +3236,7 @@ router.post("/notices", async (req, res): Promise<void> => {
     authorName: String(member?.payload.name ?? "Operator"),
     authorEmail: member?.payload.email ?? null,
     authorRole: member?.payload.role ?? "member",
+    createdById: member?.id ?? null,
     // A Cloud Administrator broadcast is locked: only the Cloud Administrator can delete it.
     // The flag is honoured only when the sender really is the Cloud Administrator.
     broadcast: (req.body as Record<string, unknown> | undefined)?.broadcast === true && member?.payload.role === "superadmin",
@@ -3211,7 +3250,7 @@ router.post("/notices", async (req, res): Promise<void> => {
 });
 
 router.patch("/notices/:noticeId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   const params = UpdateNoticeParams.safeParse({
     noticeId: asId(req.params.noticeId),
   });
@@ -3225,6 +3264,7 @@ router.patch("/notices/:noticeId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Notice not found" });
     return;
   }
+  if (!ownsOrAdmin(req, current.payload)) { res.status(403).json({ error: "You can edit only your own notices." }); return; }
   const member = (req as Request & { member?: Stored }).member;
   let metadata: ReturnType<typeof noticeMetadata>;
   try { metadata = noticeMetadata({ ...current.payload, ...(req.body ?? {}) as Record<string, unknown> }); }
@@ -3236,7 +3276,7 @@ router.patch("/notices/:noticeId", async (req, res): Promise<void> => {
 });
 
 router.delete("/notices/:noticeId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   const parsed = DeleteNoticeParams.safeParse({
     noticeId: asId(req.params.noticeId),
   });
@@ -3246,6 +3286,7 @@ router.delete("/notices/:noticeId", async (req, res): Promise<void> => {
   }
   const current = await one("notice", parsed.data.noticeId);
   const member = (req as Request & { member?: Stored }).member;
+  if (current && !ownsOrAdmin(req, current.payload)) { res.status(403).json({ error: "You can delete only your own notices." }); return; }
   if (current?.payload.broadcast === true && member?.payload.role !== "superadmin") {
     res.status(403).json({ error: "This is a Cloud Administrator broadcast. Only the Cloud Administrator can delete it." });
     return;
@@ -3556,7 +3597,7 @@ const MEETING_PROVIDERS = ["internal", "zoom", "google-meet", "teams"] as const;
 const JITSI_DOMAIN = process.env.JITSI_DOMAIN?.trim() || "meet.jit.si";
 
 router.post("/meetings", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   // Validate only the fields the base contract is guaranteed to know about;
   // provider/joinUrl/anydeskId are read straight from the body below so a
   // provider value the original schema doesn't declare (zoom, google-meet,
@@ -3621,6 +3662,8 @@ router.post("/meetings", async (req, res): Promise<void> => {
     notes,
     targetRole,
     targetTeamIds,
+    createdById: ((req as Request & { member?: Stored }).member)?.id ?? null,
+    createdByName: String(((req as Request & { member?: Stored }).member)?.payload.name ?? ""),
   });
   await activity("Meeting created", "meetings", parsed.data.title);
 
@@ -3658,7 +3701,7 @@ router.post("/meetings", async (req, res): Promise<void> => {
 });
 
 router.delete("/meetings/:meetingId", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireCollab(req, res)) return;
   const meetingId = asId(req.params.meetingId);
   if (Number.isNaN(meetingId)) {
     res.status(400).json({ error: "Invalid meeting" });
@@ -3669,6 +3712,7 @@ router.delete("/meetings/:meetingId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Meeting not found" });
     return;
   }
+  if (!ownsOrAdmin(req, meeting.payload)) { res.status(403).json({ error: "You can delete only meetings you created." }); return; }
   await remove("meeting", meetingId);
   await activity("Meeting deleted", "meetings", `#${meetingId}`);
   res.status(204).end();

@@ -1,0 +1,337 @@
+--- a/artifacts/api-server/src/lib/recruitment.ts
++++ b/artifacts/api-server/src/lib/recruitment.ts
+@@ -76,7 +76,7 @@
+   title: string; slug: string; department: string; location: string; employmentType: (typeof JOB_TYPES)[number]; description: string; requirements: string;
+   salaryMin: number | null; salaryMax: number | null; currency: string; showSalary: boolean; headcount: number; closingDate: string | null;
+   status: JobStatus; requestedById: number; requestedByName: string; approvedById?: number | null; approvedByName?: string; approvalNote?: string; decidedAt?: string | null;
+-  publishedAt?: string | null; closedAt?: string | null;
++  publishedAt?: string | null; closedAt?: string | null; assessmentKey?: string;
+ };
+ const MATERIAL: (keyof JobData)[] = ["title", "department", "employmentType", "salaryMin", "salaryMax", "currency", "headcount"];
+ const num = (v: unknown): number | null => { if (v === "" || v == null) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 1e10 ? Math.round(n * 100) / 100 : NaN; };
+@@ -104,7 +104,7 @@
+   return { ok: true, value: {
+     title, department: clean(g("department", ""), 60), location: clean(g("location", ""), 80), employmentType: typeIn as JobData["employmentType"], description,
+     requirements: String(g("requirements", "")).replace(/\r/g, "").trim().slice(0, 4000), salaryMin: min, salaryMax: max, currency, showSalary: g<boolean>("showSalary", false) === true && min != null,
+-    headcount, closingDate: closing || null,
++    headcount, closingDate: closing || null, assessmentKey: clean(g("assessmentKey", ""), 40),
+   } };
+ }
+ /** Fields that need a new approval when changed on an approved / open vacancy. */
+--- a/artifacts/api-server/src/routes/recruitment.ts
++++ b/artifacts/api-server/src/routes/recruitment.ts
+@@ -229,7 +229,7 @@
+     .map((e) => ({ id: e.id, type: clean(e.payload.type), at: clean(e.payload.at), by: clean(e.payload.byName), from: clean(e.payload.from), to: clean(e.payload.to), reason: clean(e.payload.reason), text: clean(e.payload.text), action: clean(e.payload.action), applicationId: e.payload.applicationId ?? null, interviewers: Array.isArray(e.payload.interviewerNames) ? e.payload.interviewerNames : [], manual: e.payload.manual === true }));
+   res.json({
+     id, createdAt: c.createdAt.toISOString(), ...cd(c),
+-    applications: myApps.map((x) => ({ id: x.id, reference: refOf(x.id), jobId: ad(x).jobId, job: jobTitle.get(ad(x).jobId) ?? "", stage: ad(x).stage, stageLabel: stageLabel(ad(x).stage), appliedAt: ad(x).appliedAt, source: ad(x).source, coverNote: ad(x).coverNote, interviewerIds: ad(x).interviewerIds, interviewers: ad(x).interviewerIds.map((i) => nameOf.get(i) ?? `#${i}`), stageUpdatedAt: ad(x).stageUpdatedAt })),
++    applications: myApps.map((x) => ({ id: x.id, reference: refOf(x.id), jobId: ad(x).jobId, job: jobTitle.get(ad(x).jobId) ?? "", stage: ad(x).stage, stageLabel: stageLabel(ad(x).stage), appliedAt: ad(x).appliedAt, source: ad(x).source, coverNote: ad(x).coverNote, interviewerIds: ad(x).interviewerIds, interviewers: ad(x).interviewerIds.map((i) => nameOf.get(i) ?? `#${i}`), stageUpdatedAt: ad(x).stageUpdatedAt, background: (ad(x) as unknown as { background?: unknown }).background ?? null })),
+     cvs: cvs.filter((x) => Number(x.payload.candidateId) === id).sort((x, y) => y.id - x.id).map((x) => ({ id: x.id, fileName: clean(x.payload.fileName), kind: clean(x.payload.kind), size: Number(x.payload.size), uploadedAt: clean(x.payload.uploadedAt), uploadedBy: clean(x.payload.uploadedBy) })),
+     duplicates: findDuplicates(cd(c), dups, id), history,
+   });
+--- a/artifacts/api-server/src/routes/public-careers.ts
++++ b/artifacts/api-server/src/routes/public-careers.ts
+@@ -9,12 +9,13 @@
+  * the form cannot be used to find out who is on file). 
+  */
+ import { Router, type IRouter } from "express";
+-import { create, records } from "./operation";
++import { create, records, type Stored } from "./operation";
+ import { getAgents, notifyMember } from "../lib/noc-engine";
+ import { clientIp } from "../lib/security";
+ import { sendCandidateMail } from "./offers";
+ import { mailApplicationReceived } from "../lib/offers";
+ import { signForm, verifyForm } from "../lib/interviews";
++import { jobGroup, validateBackground, type JobGroup } from "../lib/assessments";
+ import { RC, FIRST_STAGE, STAGES, decodeCv, findDuplicates, isPublic, validateCandidate, type CandidateData, type JobData } from "../lib/recruitment";
+ 
+ export const publicCareersRouter: IRouter = Router();
+@@ -44,15 +45,31 @@
+   res.set("Cache-Control", "public, max-age=60");
+   res.json((await openJobs()).sort((a, b) => b.id - a.id).map((s) => view(s.id, s.payload as unknown as JobData, false)));
+ });
++/** Open, closed (last 90 days) and previous vacancies. Only vacancies that were really published; drafts and unapproved ones never show. Closed ones carry no salary and no apply form. */
++const shown = async (): Promise<Array<{ s: Stored; j: JobData; group: JobGroup }>> => {
++  const t = Date.now();
++  return (await records(RC.job)).flatMap((s) => { const j = s.payload as unknown as JobData; const g = jobGroup(j, t); return g ? [{ s, j, group: g }] : []; });
++};
++const closedOn = (j: JobData) => (j.status === "closed" ? (j.closedAt ?? "").slice(0, 10) : j.closingDate ?? "") || null;
++const brief = (j: JobData, group: JobGroup) => ({ slug: j.slug, title: j.title, department: j.department, location: j.location, employmentType: j.employmentType, postedAt: j.publishedAt ?? null, positions: j.headcount, group, closedOn: group === "open" ? null : closedOn(j), closingDate: group === "open" ? j.closingDate : null, salary: group === "open" && j.showSalary && j.salaryMin != null ? { min: j.salaryMin, max: j.salaryMax, currency: j.currency } : null, summary: j.description.slice(0, 220) });
++publicCareersRouter.get("/public/careers/overview", async (req, res): Promise<void> => {
++  if (limited(`co:${clientIp(req)}`, 120, 60_000)) { res.status(429).json({ error: "Too many requests. Please wait a moment." }); return; }
++  res.set("Cache-Control", "public, max-age=60");
++  const all = (await shown()).sort((a, b) => b.s.id - a.s.id);
++  const pick = (g: JobGroup) => all.filter((x) => x.group === g).map((x) => brief(x.j, g));
++  const open = pick("open"), closed = pick("closed"), previous = pick("previous");
++  res.json({ company: process.env.COMPANY_NAME?.trim() || "Digi-Touch", open, closed, previous, counts: { open: open.length, closed: closed.length, previous: previous.length }, departments: [...new Set(all.map((x) => x.j.department).filter(Boolean))].sort(), locations: [...new Set(all.map((x) => x.j.location).filter(Boolean))].sort() });
++});
+ publicCareersRouter.get("/public/careers/jobs/:slug", async (req, res): Promise<void> => {
+   if (limited(`cd:${clientIp(req)}`, 120, 60_000)) { res.status(429).json({ error: "Too many requests. Please wait a moment." }); return; }
+   const slug = clean(req.params.slug).toLowerCase();
+-  const job = (await openJobs()).find((s) => (s.payload as unknown as JobData).slug === slug);
+-  if (!job) { res.status(404).json({ error: "This vacancy is no longer open." }); return; }
+-  // The signed token is time-stamped, so this answer is not cached (the list is).
++  const hit = (await shown()).find((x) => x.j.slug === slug);
++  if (!hit) { res.status(404).json({ error: "This vacancy was not found." }); return; }
+   res.set("Cache-Control", "no-store");
++  if (hit.group !== "open") { res.json({ ...brief(hit.j, hit.group), description: hit.j.description, requirements: hit.j.requirements, applyOpen: false, formToken: null }); return; }
++  // The signed token is time-stamped, so this answer is not cached (the list is).
+   const key = formKey();
+-  res.json({ ...view(job.id, job.payload as unknown as JobData, true), formToken: key ? signForm(key, slug, Date.now()) : null });
++  res.json({ ...view(hit.s.id, hit.j, true), group: "open", applyOpen: true, formToken: key ? signForm(key, slug, Date.now()) : null });
+ });
+ 
+ publicCareersRouter.post("/public/careers/apply", async (req, res): Promise<void> => {
+@@ -73,7 +90,15 @@
+   const job = (await openJobs()).find((s) => (s.payload as unknown as JobData).slug === clean(b.jobSlug).toLowerCase());
+   if (!job) { res.status(404).json({ error: "This vacancy is no longer open." }); return; }
+   if (!email) { res.status(400).json({ error: "Write your email address." }); return; }
+-  const v = validateCandidate({ name: b.name, email, phone: b.phone, location: b.location, summary: clean(b.coverNote).slice(0, 2000), source: "careers_page", links: clean(b.linkedin) ? [{ platform: "linkedin", url: b.linkedin }] : [] });
++  const bg = validateBackground(b.background);
++  if (!bg.ok) { res.status(400).json({ error: bg.error }); return; }
++  const B = bg.value;
++  const lastJob = B.experience.find((e) => e.current) ?? B.experience[0];
++  const links = [B.links.linkedin ? { platform: "linkedin", url: B.links.linkedin } : null, B.links.github ? { platform: "github", url: B.links.github } : null, B.links.portfolio ? { platform: "website", url: B.links.portfolio } : null].filter(Boolean);
++  const v = validateCandidate({
++    name: b.name, email, phone: b.phone, location: `${B.address.city}, ${B.address.country}`, headline: lastJob ? lastJob.title : B.education[0]?.degree ?? "", currentCompany: B.experience.find((e) => e.current)?.employer ?? "",
++    experienceYears: B.calcYears ?? (B.fresher ? 0 : null), skills: B.skills, qualifications: B.education.map((e) => `${e.degree}, ${e.institute}${e.to ? ` (${e.to})` : ""}`).join("\n"), summary: clean(b.coverNote).slice(0, 2000), source: "careers_page", links,
++  });
+   if (!v.ok) { res.status(400).json({ error: v.error }); return; }
+   let cvFile: ReturnType<typeof decodeCv> | null = null;
+   if (b.cv && typeof b.cv === "object") {
+@@ -88,7 +113,7 @@
+   const same = apps.find((x) => Number(x.payload.candidateId) === candidateId && Number(x.payload.jobId) === job.id && !STAGES.find((s) => s.key === x.payload.stage)?.terminal);
+   if (same) { accepted(); res.json({ ok: true, reference: ref(same.id) }); return; }
+   const now = new Date().toISOString();
+-  const app = await create(RC.application, { candidateId, jobId: job.id, stage: FIRST_STAGE, appliedAt: now, source: "careers_page", coverNote: clean(b.coverNote).slice(0, 2000), interviewerIds: [], stageUpdatedAt: now, closedAt: null } as never);
++  const app = await create(RC.application, { candidateId, jobId: job.id, stage: FIRST_STAGE, appliedAt: now, source: "careers_page", coverNote: clean(b.coverNote).slice(0, 2000), interviewerIds: [], stageUpdatedAt: now, closedAt: null, background: B } as never);
+   if (cvFile && cvFile.ok) await create(RC.cv, { candidateId, applicationId: app.id, fileName: cvFile.value.fileName, kind: cvFile.value.kind, size: cvFile.value.buf.length, data: cvFile.value.buf.toString("base64"), uploadedAt: now, uploadedBy: "Applicant" });
+   await create(RC.event, { type: "stage", at: now, byId: 0, byName: "Careers page", applicationId: app.id, candidateId, from: "", to: FIRST_STAGE, reason: "Applied online" });
+   const title = (job.payload as unknown as JobData).title;
+--- a/artifacts/api-server/src/routes/index.ts
++++ b/artifacts/api-server/src/routes/index.ts
+@@ -32,6 +32,7 @@
+ import interviewsRouter from "./interviews";
+ import offersRouter, { publicOfferRouter } from "./offers";
+ import { publicCareersRouter } from "./public-careers";
++import assessmentsRouter, { publicAssessmentRouter } from "./assessments";
+ import myToolsRouter from "./my-tools";
+ import liveSourcesRouter from "./live-sources";
+ import peopleRouter from "./people";
+@@ -62,6 +63,7 @@
+ router.use(publicLiveSupportRouter);
+ // Public careers page: open vacancies and online applications (no sign-in).
+ router.use(publicCareersRouter);
++router.use(publicAssessmentRouter);
+ // Secure offer / agreement link for candidates (no sign-in; random personal token, rate limited).
+ router.use(publicOfferRouter);
+ // Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
+@@ -101,6 +103,7 @@
+ router.use(connectionsRouter);
+ router.use(myLinksRouter);
+ router.use(recruitmentRouter);
++router.use(assessmentsRouter);
+ router.use(interviewsRouter);
+ router.use(offersRouter);
+ router.use(myToolsRouter);
+--- a/artifacts/operation-database-system/src/App.tsx
++++ b/artifacts/operation-database-system/src/App.tsx
+@@ -148,6 +148,7 @@
+ const FinancePage = lazy(() => import("@/components/finance-page"));
+ const HrPage = lazy(() => import("@/components/hr-page"));
+ const CareersPage = lazy(() => import("@/components/careers-page"));
++const AssessmentPage = lazy(() => import("@/components/assessment-page"));
+ const MyInterviews = lazy(() => import("@/components/my-interviews"));
+ const OfferPage = lazy(() => import("@/components/offer-page"));
+ const LeavePage = lazy(() => import("@/components/leave-page"));
+@@ -6832,6 +6833,7 @@
+         <Route path="/offer/:token" component={() => <Suspense fallback={<AuthLoading />}><OfferPage /></Suspense>} />
+         <Route path="/careers/:slug" component={() => <Suspense fallback={<AuthLoading />}><CareersPage /></Suspense>} />
+         <Route path="/careers" component={() => <Suspense fallback={<AuthLoading />}><CareersPage /></Suspense>} />
++        <Route path="/assessment/:token" component={() => <Suspense fallback={<AuthLoading />}><AssessmentPage /></Suspense>} />
+         <Route path="/status" component={() => <Suspense fallback={<AuthLoading />}><StatusPage /></Suspense>} />
+         <Route path="/help" component={() => <Suspense fallback={<AuthLoading />}><HelpCenter /></Suspense>} />
+         <Route
+--- a/artifacts/operation-database-system/src/index.css
++++ b/artifacts/operation-database-system/src/index.css
+@@ -1758,3 +1758,77 @@
+ .hx-note { margin: 0; font-size: 11px; color: hsl(var(--muted-foreground)); }
+ @media (max-width: 640px) { .hx-hero { padding: 14px; } .hx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hx-grid { grid-template-columns: minmax(0, 1fr); } }
+ /* END DT-DESIGN-V2 */
++
++/* ---------------------------------------------------------------------- Careers page (public) and assessment page ---------------------------------------------------------------------- */
++.cr-page { min-height: 100vh; background: hsl(var(--background)); color: hsl(var(--foreground)); }
++.cr-hero { padding: 40px 16px 28px; border-bottom: var(--bw) solid hsl(var(--border)); background: linear-gradient(180deg, hsl(var(--primary) / .09), transparent); }
++.cr-wrap { width: min(1120px, 100%); margin: 0 auto; padding: 0 16px; }
++.cr-hero .cr-wrap { padding: 0; display: grid; gap: 14px; }
++.cr-brand { display: flex; align-items: center; gap: 10px; }
++.cr-brand strong { font-size: 15px; display: block; } .cr-brand span { font-size: 12px; color: hsl(var(--muted-foreground)); }
++.cr-hero h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); font-weight: 800; letter-spacing: -.03em; }
++.cr-hero p { margin: 0; max-width: 60ch; color: hsl(var(--muted-foreground)); }
++.cr-body { padding: 18px 0 48px; display: grid; gap: 16px; }
++.cr-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 4px; border: var(--bw) solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); width: fit-content; max-width: 100%; }
++.cr-tabs button { padding: 9px 16px; border: 0; border-radius: 8px; background: transparent; color: hsl(var(--muted-foreground)); font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
++.cr-tabs button.is-active { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
++.cr-tabs .cr-n { min-width: 22px; padding: 1px 7px; border-radius: 99px; font-size: 12px; background: hsl(var(--muted)); color: hsl(var(--foreground)); }
++.cr-tabs button.is-active .cr-n { background: hsl(var(--primary-foreground) / .22); color: inherit; }
++.cr-filters { display: grid; grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(130px, 1fr)); gap: 8px; }
++.cr-filters input, .cr-filters select, .cr-form input, .cr-form select, .cr-form textarea { width: 100%; padding: 10px 12px; border: var(--bw) solid hsl(var(--input)); border-radius: 10px; background: hsl(var(--background)); color: hsl(var(--foreground)); font: inherit; font-size: 14px; }
++.cr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
++.cr-job { display: grid; gap: 8px; align-content: start; padding: 16px; border: var(--bw) solid hsl(var(--border)); border-radius: 14px; background: hsl(var(--card)); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
++.cr-job:hover { border-color: hsl(var(--primary)); transform: translateY(-1px); }
++.cr-job h3 { margin: 0; font-size: 17px; font-weight: 800; }
++.cr-meta { display: flex; flex-wrap: wrap; gap: 6px; }
++.cr-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: hsl(var(--muted)); color: hsl(var(--foreground)); }
++.cr-chip.is-open { background: #16a34a22; color: #15803d; } .cr-chip.is-closed { background: #d9770622; color: #b45309; } .cr-chip.is-previous { background: #6b728022; color: hsl(var(--muted-foreground)); }
++.cr-muted { color: hsl(var(--muted-foreground)); font-size: 13px; margin: 0; }
++.cr-empty { padding: 36px 16px; text-align: center; border: 2px dashed hsl(var(--border)); border-radius: 14px; color: hsl(var(--muted-foreground)); }
++.cr-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: start; }
++.cr-panel { padding: 18px; border: var(--bw) solid hsl(var(--border)); border-radius: 14px; background: hsl(var(--card)); display: grid; gap: 10px; }
++.cr-steps { display: flex; gap: 4px; flex-wrap: wrap; }
++.cr-steps button { flex: 1; min-width: 90px; padding: 8px 6px; border: var(--bw) solid hsl(var(--border)); border-radius: 8px; background: transparent; font-size: 12px; font-weight: 700; color: hsl(var(--muted-foreground)); cursor: pointer; }
++.cr-steps button.is-active { border-color: hsl(var(--primary)); background: hsl(var(--primary) / .1); color: hsl(var(--primary)); }
++.cr-steps button.is-done { color: #15803d; }
++.cr-form { display: grid; gap: 12px; }
++.cr-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: hsl(var(--muted-foreground)); }
++.cr-g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .cr-g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
++.cr-row { display: grid; gap: 8px; padding: 12px; border: var(--bw) dashed hsl(var(--border)); border-radius: 10px; }
++.cr-check { display: flex !important; grid-template-columns: none; gap: 8px; align-items: flex-start; font-weight: 500 !important; color: hsl(var(--foreground)) !important; font-size: 13px !important; }
++.cr-check input { width: auto !important; margin-top: 3px; }
++.cr-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 10px; border: var(--bw) solid hsl(var(--border)); background: hsl(var(--card)); color: inherit; font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none; }
++.cr-btn.is-primary { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
++.cr-btn:disabled { opacity: .55; cursor: not-allowed; }
++.cr-err { margin: 0; font-size: 13px; font-weight: 700; color: hsl(var(--destructive)); }
++.cr-ok { padding: 22px; border-radius: 14px; border: var(--bw) solid #16a34a; background: #16a34a14; display: grid; gap: 6px; }
++.cr-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
++.as-top { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: hsl(var(--card)); border-bottom: var(--bw) solid hsl(var(--border)); }
++.as-timer { font: 800 22px/1 ui-monospace, monospace; padding: 6px 12px; border-radius: 10px; background: hsl(var(--muted)); }
++.as-timer.is-low { background: #dc262622; color: #dc2626; animation: as-pulse 1s infinite; }
++@keyframes as-pulse { 50% { opacity: .55; } }
++.as-q { display: grid; gap: 10px; padding: 16px; border: var(--bw) solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
++.as-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: var(--bw) solid hsl(var(--border)); border-radius: 10px; cursor: pointer; font-size: 14px; }
++.as-opt.is-on { border-color: hsl(var(--primary)); background: hsl(var(--primary) / .09); }
++.as-opt input { margin-top: 3px; }
++.as-nav { display: flex; flex-wrap: wrap; gap: 4px; }
++.as-nav button { width: 34px; height: 34px; border-radius: 8px; border: var(--bw) solid hsl(var(--border)); background: transparent; font-size: 12px; font-weight: 700; cursor: pointer; color: inherit; }
++.as-nav button.is-done { background: hsl(var(--primary) / .15); border-color: hsl(var(--primary)); }
++.as-nav button.is-here { outline: 2px solid hsl(var(--primary)); }
++/* HR: applicants list for large numbers */
++.ap-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border: var(--bw) solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
++.ap-bar.is-sticky { position: sticky; top: 0; z-index: 4; border-color: hsl(var(--primary)); background: hsl(var(--primary) / .08); backdrop-filter: blur(6px); }
++.ap-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
++.ap-filters input, .ap-filters select { width: 100%; }
++.ap-scroll { overflow: auto; max-height: 68vh; border: var(--bw) solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
++.ap-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 980px; }
++.ap-table th { position: sticky; top: 0; z-index: 2; text-align: left; padding: 9px 10px; background: hsl(var(--muted)); font-size: 12px; white-space: nowrap; }
++.ap-table td { padding: 8px 10px; border-top: var(--bw) solid hsl(var(--border)); vertical-align: top; }
++.ap-table tr.is-sel td { background: hsl(var(--primary) / .08); }
++.ap-table tr:hover td { background: hsl(var(--muted) / .5); }
++.ap-table input[type=checkbox] { width: 17px; height: 17px; }
++.ap-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 800; color: hsl(var(--primary)); cursor: pointer; text-align: left; }
++.ap-pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; background: hsl(var(--muted)); white-space: nowrap; }
++.ap-pill.is-good { background: #16a34a22; color: #15803d; } .ap-pill.is-bad { background: #dc262622; color: #b91c1c; } .ap-pill.is-wait { background: #d9770622; color: #b45309; }
++@media (max-width: 900px) { .cr-detail { grid-template-columns: 1fr; } .cr-filters { grid-template-columns: 1fr 1fr; } .cr-g3 { grid-template-columns: 1fr 1fr; } }
++@media (max-width: 560px) { .cr-g2, .cr-g3, .cr-filters { grid-template-columns: 1fr; } }
+--- a/artifacts/operation-database-system/src/components/recruitment-page.tsx
++++ b/artifacts/operation-database-system/src/components/recruitment-page.tsx
+@@ -8,6 +8,9 @@
+ import { ExternalLink, Loader2 } from "lucide-react";
+ import { apiFetch, apiUrl } from "@/lib/api-fetch";
+ import { TabCount, useTabCounts } from "@/components/nav-badge";
++import { lazy, Suspense } from "react";
++import Applicants, { AssessPill } from "@/components/recruitment-applicants";
++const AssessmentsTab = lazy(() => import("@/components/recruitment-assessments"));
+ 
+ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "—");
+ const JSTATUS = { draft: ["Draft", "#6b7280"], pending_approval: ["Waiting for approval", "#d97706"], approved: ["Approved", "#2563eb"], open: ["Open", "#16a34a"], closed: ["Closed", "#6b7280"], rejected: ["Rejected", "#dc2626"] };
+@@ -34,11 +37,12 @@
+   const TABCOUNT = useTabCounts("recruitment");
+   const [tab, setTab] = useState("overview");
+   const [open, setOpen] = useState<number | null>(null);
+-  const tabs = [["overview", "Overview"], ["jobs", "Vacancies"], ["pipeline", "Pipeline"], ["interviews", "Interviews"], ["selection", "Selection"], ["offers", "Offers"], ["candidates", "Candidates"], ["import", "Import"], ["settings", "Settings"]];
++  const [attempt, setAttempt] = useState<number | null>(null);
++  const tabs = [["overview", "Overview"], ["jobs", "Vacancies"], ["pipeline", "Pipeline"], ["interviews", "Interviews"], ["selection", "Selection"], ["offers", "Offers"], ["applicants", "Applicants"], ["assessments", "Assessments"], ["candidates", "Profiles"], ["import", "Import"], ["settings", "Settings"]];
+   return (
+     <div style={{ display: "grid", gap: 10 }}>
+-      <div className="ca-tabs" role="tablist" aria-label="Sections">{tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "is-active" : ""} onClick={() => { setTab(k); setOpen(null); }}>{l}<TabCount n={TABCOUNT[k]} /></button>)}</div>
+-      {open ? <CandidateDetail id={open} write={write} onClose={() => setOpen(null)} /> : (
++      <div className="ca-tabs" role="tablist" aria-label="Sections">{tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "is-active" : ""} onClick={() => { setTab(k); setOpen(null); setAttempt(null); }}>{l}<TabCount n={TABCOUNT[k]} /></button>)}</div>
++      {open ? <CandidateDetail id={open} write={write} onClose={() => setOpen(null)} onOpenAttempt={(id: number) => { setOpen(null); setAttempt(id); setTab("assessments"); }} /> : (
+         <>
+           {tab === "overview" && <Overview />}
+           {tab === "jobs" && <Jobs write={write} role={role} />}
+@@ -46,6 +50,8 @@
+           {tab === "interviews" && <Interviews write={write} />}
+           {tab === "selection" && <Selection write={write} role={role} />}
+           {tab === "offers" && <Offers write={write} />}
++          {tab === "applicants" && <Applicants write={write} onOpen={setOpen} onOpenAttempt={(id: number) => { setAttempt(id); setTab("assessments"); }} />}
++          {tab === "assessments" && <Suspense fallback={<Loader2 className="animate-spin" size={16} />}><AssessmentsTab key={attempt ?? "list"} write={write} openId={attempt} onOpenCandidate={setOpen} /></Suspense>}
+           {tab === "candidates" && <Candidates write={write} onOpen={setOpen} />}
+           {tab === "import" && <Import write={write} />}
+           {tab === "settings" && <Settings write={write} />}
+@@ -81,7 +87,7 @@
+   );
+ }
+ 
+-const blankJob = { id: null, title: "", department: "", location: "", employmentType: "full_time", headcount: 1, salaryMin: "", salaryMax: "", currency: "PKR", showSalary: false, closingDate: "", description: "", requirements: "" };
++const blankJob = { id: null, title: "", department: "", location: "", employmentType: "full_time", headcount: 1, salaryMin: "", salaryMax: "", currency: "PKR", showSalary: false, closingDate: "", description: "", requirements: "", assessmentKey: "" };
+ function Jobs({ write, role }: any) {
+   const q = useQuery({ queryKey: ["rc-jobs"], queryFn: () => apiFetch<any[]>("/recruitment/jobs") });
+   const refresh = useRefresh();
+@@ -89,6 +95,7 @@
+   const [msg, setMsg] = useState("");
+   const save = useMutation({ mutationFn: () => (f.id ? post(`/recruitment/jobs/${f.id}`, f, "PATCH") : post("/recruitment/jobs", f)), onSuccess: () => { setF(blankJob); setMsg(""); refresh(); } });
+   const act = useMutation({ mutationFn: ({ id, action, note }: any) => post(`/recruitment/jobs/${id}/${action}`, { note }), onSuccess: refresh });
++  const lib = useQuery({ queryKey: ["rc-assessments"], queryFn: () => apiFetch<any[]>("/recruitment/assessments") });
+   const approver = role === "ceo" || role === "director";
+   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+   const decide = (j: any, action: string) => { const note = window.prompt(action === "reject" ? "Reason for rejecting (required)" : "Note (optional)") ?? null; if (note === null) return; act.mutate({ id: j.id, action, note }); };
+@@ -131,6 +138,7 @@
+             <label>Currency <input value={f.currency} onChange={set("currency")} maxLength={3} style={{ width: 60 }} /></label>
+             <label><input type="checkbox" checked={f.showSalary} onChange={set("showSalary")} /> Show the range on the careers page</label>
+           </div>
++          <label>Assessment for this vacancy <select value={f.assessmentKey ?? ""} onChange={set("assessmentKey")}><option value="">Automatic (matched from the title and department)</option>{(lib.data ?? []).map((a: any) => <option key={a.key} value={a.key}>{a.title} · {a.durationMin} min</option>)}</select></label>
+           <label>Job description <textarea required rows={5} value={f.description} onChange={set("description")} maxLength={8000} style={{ width: "100%" }} /></label>
+           <label>Requirements <textarea rows={3} value={f.requirements} onChange={set("requirements")} maxLength={4000} style={{ width: "100%" }} /></label>
+           <div style={{ display: "flex", gap: 8 }}><button type="submit" className="tk-btn tk-btn-primary" disabled={save.isPending}>{f.id ? "Save changes" : "Create vacancy"}</button>{f.id && <button type="button" className="tk-btn" onClick={() => setF(blankJob)}>Cancel</button>}</div>
+@@ -246,8 +254,26 @@
+   );
+ }
+ 
+-function CandidateDetail({ id, write, onClose }: any) {
++/** The full background a candidate gave on the careers page, for one application. */
++function Background({ a }: any) {
++  const b = a.background;
++  const money = (v: any) => (v != null && v !== "" ? `${b.salaryCurrency} ${Number(v).toLocaleString()}` : "—");
++  return (
++    <div className="tk-card tk-detail" style={{ display: "grid", gap: 6 }}>
++      <strong>Background given for {a.job}</strong>
++      <div style={{ fontSize: 13 }}>{[b.address?.line, b.address?.city, b.address?.country].filter(Boolean).join(", ")}{b.nationality ? ` · ${b.nationality}` : ""}</div>
++      <div><strong>Education</strong>{b.education.map((e: any, i: number) => <div key={i} style={{ fontSize: 13 }}>{e.degree} · {e.institute} · {[e.from, e.to].filter(Boolean).join(" – ")}{e.grade ? ` · ${e.grade}` : ""}</div>)}</div>
++      <div><strong>Experience</strong>{b.fresher ? <div className="tk-muted" style={{ fontSize: 13 }}>Fresh graduate</div> : b.experience.map((e: any, i: number) => <div key={i} style={{ fontSize: 13 }}><b>{e.title}</b> at {e.employer} · {e.from} – {e.current ? "now" : e.to}{e.leaving ? ` · left: ${e.leaving}` : ""}{e.duties && <div className="tk-muted" style={{ whiteSpace: "pre-wrap" }}>{e.duties}</div>}</div>)}{b.calcYears != null && <div className="tk-muted" style={{ fontSize: 12 }}>About {b.calcYears} years from the dates entered (overlaps counted once)</div>}{b.gapNote && <div style={{ fontSize: 13 }}>Gap note: {b.gapNote}</div>}</div>
++      {(b.skills?.length > 0 || b.certifications?.length > 0 || b.languages?.length > 0) && <div style={{ fontSize: 13 }}>{b.skills?.length > 0 && <div><b>Skills:</b> {b.skills.join(", ")}</div>}{b.certifications?.length > 0 && <div><b>Certifications:</b> {b.certifications.join(", ")}</div>}{b.languages?.length > 0 && <div><b>Languages:</b> {b.languages.join(", ")}</div>}</div>}
++      <div style={{ fontSize: 13 }}>Current pay {money(b.currentSalary)} · expects {money(b.expectedSalary)} · notice {b.noticeDays ?? "—"} days · available {b.availableFrom || "—"} · {b.currentlyEmployed ? "employed now" : "not employed now"} · shifts {b.willingShifts ? "yes" : "no"} · relocate {b.willingRelocate ? "yes" : "no"}{b.heardFrom ? ` · heard via ${b.heardFrom}` : ""}{b.relativesNote ? ` · relatives: ${b.relativesNote}` : ""}</div>
++      {b.references?.length > 0 && <div><strong>References</strong>{b.references.map((r: any, i: number) => <div key={i} style={{ fontSize: 13 }}>{r.name}{r.relation ? ` (${r.relation})` : ""}{r.company ? `, ${r.company}` : ""} · {r.contact} · {r.mayContact ? "agreed to be contacted" : "not yet agreed to be contacted"}</div>)}</div>}
++    </div>
++  );
++}
++
++function CandidateDetail({ id, write, onClose, onOpenAttempt }: any) {
+   const q = useQuery({ queryKey: ["rc-candidate", id], queryFn: () => apiFetch<any>(`/recruitment/candidates/${id}`) });
++  const tests = useQuery({ queryKey: ["rc-attempts-of", id], queryFn: () => apiFetch<any[]>(`/recruitment/attempts?candidateId=${id}`) });
+   const cfg = useQuery({ queryKey: ["rc-config"], queryFn: () => apiFetch<any>("/recruitment/config") });
+   const jobs = useQuery({ queryKey: ["rc-jobs"], queryFn: () => apiFetch<any[]>("/recruitment/jobs") });
+   const people = useQuery({ queryKey: ["hr-employees"], queryFn: () => apiFetch<any[]>("/hr/employees"), enabled: write });
+@@ -278,6 +304,12 @@
+           <button type="button" className="tk-btn" onClick={() => run(() => post(`/recruitment/candidates/${id}`, { talentPool: !c.talentPool }, "PATCH"))}>{c.talentPool ? "Remove from talent pool" : "Add to talent pool"}</button></div>}
+       </div>
+       {c.duplicates.length > 0 && <div className="tk-card tk-detail" style={{ borderColor: "#d97706" }}><strong>Possible duplicates on file</strong>{c.duplicates.map((d: any) => <div key={d.id}>Candidate #{d.id}: {d.reason}{d.exact ? "" : " (possible)"}</div>)}</div>}
++      {(tests.data ?? []).length > 0 && (
++        <div className="tk-card tk-detail" style={{ display: "grid", gap: 6 }}><strong>Assessments</strong>
++          {tests.data.map((t: any) => <div key={t.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><button type="button" className="tk-btn" onClick={() => onOpenAttempt?.(t.id)}>{t.title}</button><AssessPill a={{ status: t.state === "submitted" || t.state === "timed_out" ? (t.waitingForMarking ? "pending_marking" : t.marks?.passed ? "passed" : "failed") : t.state, label: t.label, pct: t.marks?.pct ?? null, focusLost: t.focusLost }} /><span className="tk-muted" style={{ fontSize: 12 }}>invited {when(t.invitedAt)}</span></div>)}
++        </div>
++      )}
++      {c.applications.filter((a: any) => a.background).map((a: any) => <Background key={a.id} a={a} />)}
+       {err && <p className="tk-error" role="alert">{err}</p>}
+       <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}><strong>Applications</strong>
+         {c.applications.length === 0 && <span className="tk-muted">No applications yet.</span>}

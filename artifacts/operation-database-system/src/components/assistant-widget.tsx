@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, Copy, Loader2, Send, Trash2, X } from "lucide-react";
+import { ArrowRight, Bot, Check, Copy, Send, Sparkles, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 
 type Msg = { from: "me" | "bot"; text: string; action?: { type: string; path: string; label?: string }; confirm?: unknown; state?: "pending" | "done" | "cancelled"; chips?: string[] };
@@ -74,52 +74,69 @@ export default function AssistantWidget() {
   const lastBot = msgs.map((m, i) => (m.from === "bot" ? i : -1)).filter((i) => i >= 0).pop();
 
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-2 print:hidden">
+    <div className="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-3 print:hidden">
       {open && (
-        <div role="dialog" aria-label="Assistant" className="flex h-[30rem] max-h-[78vh] w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden clay bg-background">
-          <div className="flex items-center justify-between border-b bg-primary px-3 py-2 text-primary-foreground">
-            <span className="flex items-center gap-2 text-sm font-semibold"><Bot className="h-4 w-4" /> Assistant</span>
-            <span className="flex items-center gap-1">
-              <button type="button" aria-label="Clear chat" title="Clear chat" onClick={() => setMsgs([START])} className="rounded p-1 hover:bg-white/20"><Trash2 className="h-4 w-4" /></button>
-              <button type="button" aria-label="Close assistant" onClick={() => setOpen(false)} className="rounded p-1 hover:bg-white/20"><X className="h-4 w-4" /></button>
+        <div role="dialog" aria-label="Assistant" className="asst-panel">
+          <div className="asst-head">
+            <span className="asst-head-avatar"><Sparkles className="h-5 w-5" /></span>
+            <div className="asst-head-text">
+              <div className="asst-title">Assistant</div>
+              <div className="asst-sub"><span className="asst-live" /> Online · asks before changing anything</div>
+            </div>
+            <span className="asst-head-actions">
+              <button type="button" aria-label="Clear chat" title="Clear chat" onClick={() => setMsgs([START])} className="asst-icon-btn"><Trash2 className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close assistant" onClick={() => setOpen(false)} className="asst-icon-btn"><X className="h-4 w-4" /></button>
             </span>
           </div>
-          <div className="flex-1 space-y-2 overflow-y-auto p-3 text-sm">
+          <div className="asst-body">
             {msgs.map((m, i) => (
-              <div key={i} className={m.from === "me" ? "flex justify-end" : "flex justify-start"}>
-                <div className={`group relative max-w-[88%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 ${m.from === "me" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+              <div key={i} className={`asst-row ${m.from === "me" ? "is-me" : "is-bot"}`}>
+                {m.from === "bot" && <span className="asst-avatar"><Bot className="h-4 w-4" /></span>}
+                <div className="asst-bubble">
                   {m.text}
-                  {m.from === "bot" && i > 0 && <button type="button" aria-label="Copy" onClick={() => copy(i)} className="absolute -right-1 -top-1 hidden rounded-full border bg-background p-1 text-foreground shadow group-hover:block">{copied === i ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}</button>}
+                  {m.from === "bot" && i > 0 && <button type="button" aria-label="Copy" title="Copy" onClick={() => copy(i)} className="asst-copy">{copied === i ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}</button>}
                   {m.confirm && (
                     m.state === "pending" ? (
-                      <div className="mt-2 flex gap-2">
-                        <button type="button" disabled={busy} onClick={() => decide(i, true)} className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50">Yes, do it</button>
-                        <button type="button" disabled={busy} onClick={() => decide(i, false)} className="rounded border bg-background px-3 py-1 text-xs font-medium text-foreground">No</button>
+                      <div className="asst-confirm">
+                        <div className="asst-confirm-label">Please confirm</div>
+                        <div className="asst-confirm-btns">
+                          <button type="button" disabled={busy} onClick={() => decide(i, true)} className="asst-yes">Yes, do it</button>
+                          <button type="button" disabled={busy} onClick={() => decide(i, false)} className="asst-no">No</button>
+                        </div>
                       </div>
-                    ) : <div className="mt-1 text-[11px] opacity-70">{m.state === "done" ? "Confirmed" : "Cancelled"}</div>
+                    ) : <div className={`asst-state ${m.state === "done" ? "is-done" : ""}`}>{m.state === "done" ? <><Check className="h-3 w-3" /> Confirmed</> : <><X className="h-3 w-3" /> Cancelled</>}</div>
                   )}
                   {m.action?.label && (
-                    <button type="button" onClick={() => { setLocation(m.action.path); setOpen(false); }} className="mt-2 block rounded border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-accent">{m.action.label} →</button>
+                    <button type="button" onClick={() => { setLocation(m.action.path); setOpen(false); }} className="asst-action">{m.action.label} <ArrowRight className="h-3 w-3" /></button>
                   )}
                 </div>
               </div>
             ))}
-            {busy && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /> Thinking…</div>}
+            {busy && (
+              <div className="asst-row is-bot" role="status" aria-label="Thinking">
+                <span className="asst-avatar"><Bot className="h-4 w-4" /></span>
+                <div className="asst-typing"><i /><i /><i /></div>
+              </div>
+            )}
             {!busy && (msgs.length === 1 || (lastBot !== undefined && msgs[lastBot]?.chips?.length > 0 && lastBot === msgs.length - 1)) && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {(msgs.length === 1 ? FIRST_CHIPS : msgs[lastBot].chips).map((c) => <button key={c} type="button" onClick={() => send(c)} className="rounded-full border px-2.5 py-1 text-xs hover:bg-accent">{c}</button>)}
+              <div className="asst-chips">
+                {(msgs.length === 1 ? FIRST_CHIPS : msgs[lastBot].chips).map((c) => <button key={c} type="button" onClick={() => send(c)} className="asst-chip">{c}</button>)}
               </div>
             )}
             <div ref={end} />
           </div>
-          <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="flex gap-2 border-t p-2">
-            <input ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} placeholder="Ask or give a command…" aria-label="Message the assistant" className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/40" />
-            <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="rounded-md bg-primary px-3 text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
+          <form onSubmit={(e) => { e.preventDefault(); send(text); }} className="asst-composer">
+            <div className="asst-field">
+              <input ref={input} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} placeholder="Ask or give a command…" aria-label="Message the assistant" className="asst-input" />
+              <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="asst-send"><Send className="h-4 w-4" /></button>
+            </div>
+            <div className="asst-hint"><kbd>Alt</kbd> + <kbd>A</kbd> open / close · <kbd>Esc</kbd> close</div>
           </form>
         </div>
       )}
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={open ? "Close assistant" : "Open assistant (Alt+A)"} title="Assistant (Alt+A)" className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground clay-btn !rounded-full">
-        {open ? <X className="h-5 w-5" /> : <Bot className="h-5 w-5" />}
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={open ? "Close assistant" : "Open assistant (Alt+A)"} title="Assistant (Alt+A)" className={`asst-launcher ${open ? "" : "is-idle"}`}>
+        {open ? <X className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
+        {!open && <span className="asst-launcher-dot" />}
       </button>
     </div>
   );

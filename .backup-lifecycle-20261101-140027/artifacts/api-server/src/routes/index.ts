@@ -1,0 +1,127 @@
+import { Router, type IRouter } from "express";
+import healthRouter from "./health";
+import operationRouter from "./operation";
+import ticketAutomationRouter from "./ticket-automation";
+import managementRouter from "./management";
+import followUpsRouter from "./followups";
+import dtRegisterRouter from "./dt-register";
+import inlineEditRouter from "./inline-edit";
+import meetingAiRouter from "./meeting-ai";
+import realtimeRouter from "./realtime";
+import { publicSupportChatRouter, agentSupportChatRouter } from "./support-chat";
+import { publicLiveSupportRouter } from "./live-support-portal";
+import cloudRouter, { publicAccessRouter } from "./cloud";
+import complaintsRouter, { publicPortalRouter } from "./complaints";
+import nocRouter from "./noc";
+import appRequestsRouter from "./app-requests";
+import billingRouter from "./billing";
+import executiveRouter from "./executive";
+import orgRouter from "./org";
+import shiftsRouter from "./shifts";
+import nmsRouter, { publicNmsRouter } from "./nms";
+import searchRouter from "./search";
+import telemetryRouter, { telemetryMiddleware } from "./telemetry";
+import layerRouter from "./layer";
+import tasksRouter from "./tasks";
+import assistantRouter from "./assistant";
+import opsCenterRouter from "./ops-center";
+import connectorsRouter from "./connectors";
+import connectionsRouter from "./connections";
+import myLinksRouter from "./my-links";
+import recruitmentRouter from "./recruitment";
+import interviewsRouter from "./interviews";
+import offersRouter, { publicOfferRouter } from "./offers";
+import { publicCareersRouter } from "./public-careers";
+import assessmentsRouter, { publicAssessmentRouter } from "./assessments";
+import myToolsRouter from "./my-tools";
+import liveSourcesRouter from "./live-sources";
+import peopleRouter from "./people";
+import organizationsRouter from "./organizations";
+import networkGuardRouter, { publicNetworkRouter } from "./network-guard";
+import trafficRouter, { publicTrafficRouter } from "./traffic";
+import handoverRouter from "./handover";
+import playbookRouter from "./playbook";
+import supportHubRouter, { publicSupportHubRouter } from "./support-hub";
+import opsInsightsRouter from "./ops-insights";
+import devicesRouter from "./devices";
+import trainingRouter from "./training";
+import financeRouter from "./finance";
+import hrRouter from "./hr";
+import complianceRouter from "./compliance";
+import bonusRouter from "./bonus";
+import performanceRouter from "./performance";
+
+const router: IRouter = Router();
+
+// Measures every API request for the live Monitoring screen (count, 5xx errors, latency).
+router.use(telemetryMiddleware);
+router.use(healthRouter);
+// Token-authenticated guest chat: must be mounted before the authenticated routers.
+router.use(publicAccessRouter);
+router.use(publicPortalRouter);
+router.use(publicSupportChatRouter);
+router.use(publicLiveSupportRouter);
+// Public careers page: open vacancies and online applications (no sign-in).
+router.use(publicCareersRouter);
+router.use(publicAssessmentRouter);
+// Secure offer / agreement link for candidates (no sign-in; random personal token, rate limited).
+router.use(publicOfferRouter);
+// Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
+router.use(publicNmsRouter);
+// Token-protected network ingest (route samples, syslog, node heartbeats): also before sign-in.
+router.use(publicNetworkRouter);
+// Token-protected gateway feed (CDR/DLR batches, heartbeats, block list): also before sign-in.
+router.use(publicTrafficRouter);
+// Public status page and knowledge base (read only, rate-limited).
+router.use(publicSupportHubRouter);
+router.use(operationRouter);
+router.use(devicesRouter);
+router.use(ticketAutomationRouter);
+router.use(managementRouter);
+router.use(followUpsRouter);
+router.use(dtRegisterRouter);
+router.use(agentSupportChatRouter);
+router.use(inlineEditRouter);
+router.use(meetingAiRouter);
+router.use(realtimeRouter);
+router.use(cloudRouter);
+router.use(complaintsRouter);
+router.use(nocRouter);
+router.use(appRequestsRouter);
+router.use(billingRouter);
+router.use(executiveRouter);
+router.use(orgRouter);
+router.use(shiftsRouter);
+router.use(nmsRouter);
+router.use(searchRouter);
+router.use(telemetryRouter);
+router.use(layerRouter);
+router.use(tasksRouter);
+router.use(assistantRouter);
+router.use(opsCenterRouter);
+router.use(connectorsRouter);
+router.use(connectionsRouter);
+router.use(myLinksRouter);
+router.use(recruitmentRouter);
+router.use(assessmentsRouter);
+router.use(interviewsRouter);
+router.use(offersRouter);
+router.use(myToolsRouter);
+router.use(liveSourcesRouter);
+// People, private chat, channels, calls, mobile verification: after the operation router, so sign-in is required.
+router.use(peopleRouter);
+router.use(organizationsRouter);
+router.use(networkGuardRouter);
+router.use(playbookRouter);
+router.use(supportHubRouter);
+router.use(opsInsightsRouter);
+router.use(trainingRouter);
+router.use(financeRouter);
+router.use(hrRouter);
+router.use(complianceRouter);
+router.use(bonusRouter);
+router.use(performanceRouter);
+router.use(trafficRouter);
+router.use(handoverRouter);
+
+export default router;

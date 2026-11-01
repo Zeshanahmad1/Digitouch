@@ -511,7 +511,7 @@ export default function RateSheets({ ws, mutate, canManage, notify, flushWorkspa
             <span className="text-xs text-muted-foreground">{view.length} of {rows.length} rows{filter !== "all" ? ` · ${COMPARE_LABEL[filter]}` : ""}</span>
           </div>
 
-          <SelectionBar selection={selection} noun="row(s)" canDelete={canManage} onDelete={() => deleteRows([...selection.selected])} />
+          {canManage && <SelectionBar selection={selection} ids={viewIds} noun="row(s) in this view" canDelete={canManage} onDelete={(ids) => deleteRows(ids)} upload={uploadButton} />}
 
           <section className={`${cardCls} overflow-x-auto p-0`} aria-label="Rate sheet rows">
             <table className="min-w-[2100px] divide-y divide-border">

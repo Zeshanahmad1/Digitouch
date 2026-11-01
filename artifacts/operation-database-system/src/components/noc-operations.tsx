@@ -382,7 +382,11 @@ export function NocComplaints() {
 
 export default function NocOperations() {
   const meta = useNocMeta();
-  const [tab, setTab] = useState("dashboard");
+  const [tab, setTab] = useState(() => {
+    // /noc-operations?tab=queue opens the Ticket queue directly (used by the Customer Complaints menu item).
+    const want = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("tab") ?? "";
+    return ["dashboard", "queue", "shifts", "people", "users"].includes(want) ? want : "dashboard";
+  });
   if (meta.isLoading) return <p className="tk-center"><Loader2 className="animate-spin" size={18} /></p>;
   if (!meta.data) return <div className="tk-card tk-empty"><p>NOC Operations is not available for your account.</p></div>;
   const m = meta.data, mgmt = m.me.mgmt;

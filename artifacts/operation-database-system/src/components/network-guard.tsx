@@ -15,7 +15,7 @@ const STATUS = {
 const SEV = { P1: "#dc2626", P2: "#d97706", P3: "#2563eb", P4: "#64748b" };
 
 function Pill({ color, children }: { color: string; children: any }) {
-  return <span className="tk-pill" style={{ background: `${color}22`, color, border: `1px solid ${color}55`, fontWeight: 600 }}>{children}</span>;
+  return <span className="tk-pill" style={{ background: `${color}22`, color, border: `2px solid ${color}55`, fontWeight: 600 }}>{children}</span>;
 }
 const when = (iso?: string | null) => {
   if (!iso) return "—";

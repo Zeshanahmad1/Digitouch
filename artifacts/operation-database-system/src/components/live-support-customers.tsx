@@ -75,7 +75,7 @@ export default function LiveSupportCustomers({ canDelete = false }: { canDelete?
           ) : (
             <>
               <span>Delete {selected.length} customer record{selected.length === 1 ? "" : "s"}? Their tickets are kept.</span>
-              <input aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type DELETE" style={{ width: 110, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
+              <input aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type DELETE" style={{ width: 110, padding: "4px 8px", border: "2px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
               <button type="button" className="tk-btn tk-btn-danger" disabled={busy || typed.trim() !== "DELETE"} onClick={() => void deleteSelected()}>
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Yes, delete
               </button>

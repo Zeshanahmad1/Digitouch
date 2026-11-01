@@ -15,23 +15,23 @@ const LANDING_CSS = `
 .dt-land-legal { margin: 1rem 0 0; text-align: center; font-size: 11px; color: rgba(226, 232, 240, .72); }
 .dt-land-legal a { color: #f1f5f9; }
 .dt-land { width: 100%; padding: 1.9rem 1.75rem 1.5rem; text-align: center; background: rgba(24, 24, 27, .82); color: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, .09); border-radius: 18px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border: 2px solid rgba(255, 255, 255, .09); border-radius: 18px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .75), 0 0 0 1px rgba(250, 204, 21, .05); }
 .dt-land-kicker { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #facc15; }
 .dt-land-title { margin: .5rem 0 0; font-size: 1.75rem; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; color: #fafafa; }
 .dt-land-text { margin: .75rem auto 0; max-width: 34ch; font-size: 13.5px; line-height: 1.6; color: #a1a1aa; }
 .dt-land-points { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 1.25rem 0 0; padding: 0; list-style: none; text-align: left; }
 .dt-land-points li { display: flex; align-items: center; gap: .5rem; padding: .55rem .65rem; font-size: 12px; font-weight: 600; color: #e4e4e7;
-  background: rgba(39, 39, 42, .9); border: 1px solid rgba(255, 255, 255, .09); border-radius: 10px; }
+  background: rgba(39, 39, 42, .9); border: 2px solid rgba(255, 255, 255, .09); border-radius: 10px; }
 .dt-land-points svg { flex: none; color: #facc15; }
 .dt-land-actions { display: flex; flex-direction: column; gap: .6rem; margin-top: 1.4rem; }
 .dt-land-btn { display: block; padding: .72rem 1rem; font-size: 14px; font-weight: 700; text-align: center; text-decoration: none; border-radius: 10px; transition: background .2s ease, border-color .2s ease; }
 .dt-land-btn:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
 .dt-land-btn-primary { background: #facc15; color: #1a1405; box-shadow: 0 6px 18px -6px rgba(250, 204, 21, .55); }
 .dt-land-btn-primary:hover { background: #fde047; }
-.dt-land-btn-ghost { color: #f4f4f5; background: rgba(39, 39, 42, .9); border: 1px solid rgba(255, 255, 255, .09); }
+.dt-land-btn-ghost { color: #f4f4f5; background: rgba(39, 39, 42, .9); border: 2px solid rgba(255, 255, 255, .09); }
 .dt-land-btn-ghost:hover { background: rgba(63, 63, 70, .95); border-color: rgba(250, 204, 21, .45); }
-.dt-land-foot { margin: 1.25rem 0 0; padding-top: 1rem; font-size: 11px; color: #71717a; border-top: 1px solid rgba(255, 255, 255, .1); }
+.dt-land-foot { margin: 1.25rem 0 0; padding-top: 1rem; font-size: 11px; color: #71717a; border-top: 2px solid rgba(255, 255, 255, .1); }
 .dt-land-foot b { color: #d4d4d8; font-weight: 600; }
 @media (max-width: 420px) { .dt-land { padding: 1.5rem 1.15rem 1.25rem; } .dt-land-points { grid-template-columns: 1fr; } }
 `;

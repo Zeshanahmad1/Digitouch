@@ -352,15 +352,15 @@ export function LiveSupportConsole() {
     <div className="sc-console">
       <aside className="sc-list" aria-label="Guest conversations">
         <h2>Live support{awaitingCount > 0 && <span className="sc-dot" style={{ marginLeft: 8 }} aria-label={`${awaitingCount} awaiting reply`} />}</h2>
-        <div style={{ padding: "8px 12px", display: "grid", gap: 6, borderBottom: "1px solid hsl(var(--border))" }}>
-          <input value={convSearch} onChange={(e) => setConvSearch(e.target.value)} placeholder="Search conversations…" aria-label="Search conversations" style={{ width: "100%", padding: "6px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
+        <div style={{ padding: "8px 12px", display: "grid", gap: 6, borderBottom: "2px solid hsl(var(--border))" }}>
+          <input value={convSearch} onChange={(e) => setConvSearch(e.target.value)} placeholder="Search conversations…" aria-label="Search conversations" style={{ width: "100%", padding: "6px 8px", border: "2px solid hsl(var(--border))", borderRadius: 8, background: "transparent", fontSize: 12 }} />
           <label style={{ fontSize: 11, display: "flex", gap: 6, alignItems: "center" }}>
             <input type="checkbox" checked={awaitingOnly} onChange={(e) => setAwaitingOnly(e.target.checked)} />
             Awaiting reply only ({awaitingCount})
           </label>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" onClick={() => void list.refetch?.()} style={{ fontSize: 11, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer" }}>Refresh</button>
-            <button type="button" disabled={!convSearch && !awaitingOnly} onClick={() => { setConvSearch(""); setAwaitingOnly(false); }} style={{ fontSize: 11, padding: "4px 8px", border: "1px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer", opacity: !convSearch && !awaitingOnly ? 0.5 : 1 }}>Clear</button>
+            <button type="button" onClick={() => void list.refetch?.()} style={{ fontSize: 11, padding: "4px 8px", border: "2px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer" }}>Refresh</button>
+            <button type="button" disabled={!convSearch && !awaitingOnly} onClick={() => { setConvSearch(""); setAwaitingOnly(false); }} style={{ fontSize: 11, padding: "4px 8px", border: "2px solid hsl(var(--border))", borderRadius: 8, background: "transparent", cursor: "pointer", opacity: !convSearch && !awaitingOnly ? 0.5 : 1 }}>Clear</button>
           </div>
         </div>
         {list.isLoading ? <p className="sc-empty">Loading…</p> : !list.data?.length ? (

@@ -7,7 +7,7 @@ import { poll } from "@/lib/poll";
 
 const STATE = { active: ["Active now", "#d97706"], upcoming: ["Upcoming", "#2563eb"], ended: ["Ended", "#64748b"], cancelled: ["Cancelled", "#64748b"] };
 const KINDS = ["config", "maintenance", "deploy", "route", "security", "other"];
-const Pill = ({ color, children }: any) => <span className="tk-pill" style={{ background: `${color}22`, color, border: `1px solid ${color}55`, fontWeight: 600 }}>{children}</span>;
+const Pill = ({ color, children }: any) => <span className="tk-pill" style={{ background: `${color}22`, color, border: `2px solid ${color}55`, fontWeight: 600 }}>{children}</span>;
 const fmt = (iso: string) => (iso ? new Date(iso).toLocaleString() : "—");
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 

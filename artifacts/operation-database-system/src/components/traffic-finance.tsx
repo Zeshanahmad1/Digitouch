@@ -2,7 +2,7 @@
 /** Traffic & Money: the money tabs (invoices, credit, reconciliation, rates, approvals, settings, audit). The server enforces every rule shown here. */
 import { useRef, useState } from "react";
 import { billingApi } from "@/lib/billing-api";
-import { Field, Pill, btnCls, cardCls, inputCls, primaryBtnCls, dangerBtnCls } from "./billing-ui";
+import { Field, Pill, UploadButton, btnCls, cardCls, inputCls, primaryBtnCls, dangerBtnCls } from "./billing-ui";
 import { Card, Loading, Msg, Table, download, fmt, int, pct, post, readFile, today, daysAgo, tone, useApi, when } from "./traffic-ui";
 
 const errText = (e) => ({ kind: "err", text: e?.message || "Something went wrong." });
@@ -105,7 +105,7 @@ export function Recon({ me }) {
           <Field label="Vendor"><select className={inputCls} value={f.vendor_id} onChange={(e) => setF({ ...f, vendor_id: e.target.value })}><option value="">Choose…</option>{vendors.map((v) => <option key={v.carrier_id} value={v.carrier_id}>{v.company_name}</option>)}</select></Field>
           <Field label="From"><input type="date" className={inputCls} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field><Field label="To"><input type="date" className={inputCls} value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
           <Field label="Vendor bills on"><select className={inputCls} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })}><option value="">Default</option><option value="submitted">Submitted</option><option value="delivered">Delivered</option></select></Field>
-          <input ref={file} type="file" accept=".csv,.txt,.xlsx" className="text-sm" /><button className={primaryBtnCls} onClick={run}>Compare</button>
+          <UploadButton inputRef={file} accept=".csv,.txt,.xlsx" label="Upload vendor invoice" ariaLabel="Upload vendor invoice" /><button className={primaryBtnCls} onClick={run}>Compare</button><button className={btnCls} onClick={() => { if (file.current) file.current.value = ""; setF({ vendor_id: "", from: daysAgo(30), to: daysAgo(1), basis: "" }); setRep(null); setMsg(null); }}>✕ Clear all</button>
         </div><p className="text-xs text-muted-foreground">The invoice needs columns for MCC-MNC (or MCC and MNC), quantity, and rate or amount.</p>
       </Card>}
       <Msg m={msg} />

@@ -37,7 +37,8 @@ export const WORKSPACE_ENTITY = "billing-workspace";
 export const SHEET_ENTITY = "billing-sheet";
 // "member" = NOC agents. When the Assistant Manager role is added later, put it here (view) or in MANAGE_ROLES (edit).
 export const VIEW_ROLES = new Set(["ceo", "director", "member", "admin", "manager", "super_admin", "superadmin"]);
-export const MANAGE_ROLES = new Set(["super_admin", "superadmin"]);
+// CEO, Director Operations, Senior Operations Manager (super_admin) and Cloud Administrator (superadmin) may edit; Admin and NOC agents view only.
+export const MANAGE_ROLES = new Set(["ceo", "director", "super_admin", "superadmin"]);
 
 const clean = (v: unknown): string => String(v ?? "").trim();
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

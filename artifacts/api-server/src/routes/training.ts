@@ -23,7 +23,9 @@ const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
 const memberOf = (req: Request) => (req as Request & { member?: Stored }).member;
 const nameOf = (req: Request) => clean(memberOf(req)?.payload.name) || "Cloud Administrator";
-const isCloud = (req: Request) => clean(memberOf(req)?.payload.role) === "superadmin";
+/** Full Training Library access (view, search, upload, download, organize, edit, manage): the Cloud Administrator, CEO, Director Operations and HR Manager. No other privilege comes with it. */
+const LIBRARY_MANAGERS = new Set(["superadmin", "ceo", "director", "hr_manager"]);
+const isCloud = (req: Request) => LIBRARY_MANAGERS.has(clean(memberOf(req)?.payload.role));
 const asInt = (v: unknown) => { const n = Number(Array.isArray(v) ? v[0] : v); return Number.isInteger(n) && n >= 0 ? n : -1; };
 const maxBytes = () => { const mb = Number(process.env.TRAINING_MAX_MB); return (Number.isFinite(mb) && mb > 0 ? mb : 300) * 1024 * 1024; };
 const notFound = (res: Response) => { res.status(404).json({ error: "Not found" }); };

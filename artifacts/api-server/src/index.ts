@@ -7,6 +7,7 @@ import { startAppRequestReminders } from "./routes/app-requests";
 import { initIpGuard } from "./lib/ip-guard";
 import { startPlannedWorkSweep } from "./routes/nms";
 import { startNodeProber } from "./routes/network-guard";
+import { startInterviewReminders } from "./routes/interviews";
 import { configWarnings } from "./lib/startup-checks";
 
 const port = Number(process.env.PORT ?? 8080);
@@ -45,6 +46,8 @@ const server = app.listen(port, "0.0.0.0", () => {
   void initIpGuard();
   startNodeProber();
   startPlannedWorkSweep();
+  // 60-minute interview reminders for the assigned interviewers (in-app alerts).
+  startInterviewReminders();
   // One-time (idempotent) removal of the legacy per-user page-lock data.
   purgeLegacyLocks()
     .then((n) => n && logger.info({ cleaned: n }, "Removed legacy page-lock data"))

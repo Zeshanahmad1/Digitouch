@@ -19,7 +19,7 @@ import type { AuditEntry } from "./traffic-hardening";
 import { outstanding, stateOf } from "./traffic-billing";
 import type { Invoice, RateEntry } from "./traffic-billing";
 import type { Actor, ApprovalRequest } from "./approvals";
-import { E, FIN_MANAGE, FIN_VIEW, NOC_MANAGE, NOC_VIEW, Kit, allowed, bad, clean, forbid, isObj, ok } from "./traffic-store";
+import { E, FIN_MANAGE, FIN_VIEW, NOC_MANAGE, NOC_VIEW, ROUTE_MANAGE, Kit, allowed, bad, clean, forbid, isObj, ok } from "./traffic-store";
 import type { Deps, Res } from "./traffic-store";
 import { normalizeDlr, normalizeMsisdn, hashWith, maskMsisdn, parseTs } from "./traffic-core";
 import type { CreditPosition } from "./traffic-billing";
@@ -64,7 +64,7 @@ export class OpsService {
   }
   /** Writes the proposed prices into the billing workspace as Staging (the same state the LCR daemon uses). Going live still needs the rate-deploy approval. */
   async routingStage(a: Actor, b: Record<string, unknown>): Promise<Res> {
-    if (!allowed(a, FIN_MANAGE)) return forbid("Staging route changes");
+    if (!allowed(a, ROUTE_MANAGE)) return forbid("Staging route changes");
     const items = Array.isArray(b.items) ? b.items.filter(isObj) : [];
     if (!items.length) return bad("Choose at least one proposal.");
     const { ws } = await this.kit.workspace();

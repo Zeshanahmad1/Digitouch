@@ -84,7 +84,7 @@ export default function OperationsManager() {
     setEmailMessage("");
     try {
       const s = report.summary;
-      const html = `<div style="font-family:Arial;background:#f8fafc;padding:24px;color:#0f172a"><div style="max-width:950px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:24px"><div style="font-size:11px;font-weight:800;letter-spacing:2px;color:#4f46e5">DIGI-TOUCH · OPERATIONS CONTROL</div><h1>Operations Health — ${period}</h1><p style="color:#64748b">Generated ${new Date().toLocaleString()}</p><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">${[
+      const html = `<div style="font-family:Arial;background:#f8fafc;padding:24px;color:#0f172a"><div style="max-width:950px;margin:auto;background:#fff;border:2px solid #e2e8f0;border-radius:18px;padding:24px"><div style="font-size:11px;font-weight:800;letter-spacing:2px;color:#4f46e5">DIGI-TOUCH · OPERATIONS CONTROL</div><h1>Operations Health — ${period}</h1><p style="color:#64748b">Generated ${new Date().toLocaleString()}</p><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">${[
         ["Open", s.open],
         ["SLA risk", s.slaAtRisk],
         ["Breached", s.slaBreaches],
@@ -92,7 +92,7 @@ export default function OperationsManager() {
       ]
         .map(
           ([k, v]) =>
-            `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:14px"><div style="font-size:11px;color:#64748b">${k}</div><strong style="font-size:24px">${v}</strong></div>`,
+            `<div style="border:2px solid #e2e8f0;border-radius:12px;padding:14px"><div style="font-size:11px;color:#64748b">${k}</div><strong style="font-size:24px">${v}</strong></div>`,
         )
         .join("")}</div><h3>Escalation queue</h3><ul>${(report.alerts || [])
         .slice(0, 20)

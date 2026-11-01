@@ -40,13 +40,13 @@ function esc(value: unknown): string {
 
 function tableHtml(table: EmailTable): string {
   const headers = table.headers
-    .map((h) => `<th style="padding:10px 12px;border:1px solid #d9e1ea;background:#f3f6fa;color:#263445;font:700 12px Arial,sans-serif;text-align:left;">${esc(h)}</th>`)
+    .map((h) => `<th style="padding:10px 12px;border:2px solid #d9e1ea;background:#f3f6fa;color:#263445;font:700 12px Arial,sans-serif;text-align:left;">${esc(h)}</th>`)
     .join("");
   const rows = table.rows
     .map(
       (row) =>
         `<tr>${row
-          .map((cell) => `<td style="padding:10px 12px;border:1px solid #d9e1ea;color:#334155;font:400 12px Arial,sans-serif;vertical-align:top;">${esc(cell)}</td>`)
+          .map((cell) => `<td style="padding:10px 12px;border:2px solid #d9e1ea;color:#334155;font:400 12px Arial,sans-serif;vertical-align:top;">${esc(cell)}</td>`)
           .join("")}</tr>`,
     )
     .join("");
@@ -99,7 +99,7 @@ export function buildResponsiveOutgoingEmail(input: OutgoingComplaintEmail): { s
   const body = input.bodyHtml || `<p style="margin:0 0 14px;">${esc(input.intro || "Please find the latest update below.")}</p>`;
   const closing = esc(input.closing || "Best regards");
 
-  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="x-ua-compatible" content="ie=edge"><title>${esc(subject)}</title></head><body style="margin:0;padding:0;background:#ffffff;-webkit-text-size-adjust:100%;text-align:left;"><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(input.issueType || "Digi-Touch Support Update")} · ${esc(input.dtReference)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#ffffff;"><tr><td align="center" style="padding:12px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;max-width:640px;background:#ffffff;border:0;text-align:left;"><tr><td style="padding:16px 16px 12px;border-bottom:1px solid #e8edf3;font-family:Arial,sans-serif;"><div style="font-size:20px;font-weight:500;color:#202124;line-height:28px;text-align:left;">${esc(subject)}</div><div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:.12em;color:#64748b;text-transform:uppercase;">Digi-Touch · ${esc(input.dtReference)}</div></td></tr><tr><td style="padding:16px 16px 24px;font-family:Arial,sans-serif;color:#202124;font-size:14px;line-height:22px;text-align:left;word-break:break-word;"><p style="margin:0 0 16px;">Dear Partner,</p>${body}${tables}<p style="margin:22px 0 0;">${closing}</p>${footer(input.sender)}</td></tr></table><div style="padding:14px 10px;font:11px Arial,sans-serif;color:#94a3b8;text-align:center;">Digi-Touch · This email was generated from the Support Operations Panel.</div></td></tr></table></body></html>`;
+  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="x-ua-compatible" content="ie=edge"><title>${esc(subject)}</title></head><body style="margin:0;padding:0;background:#ffffff;-webkit-text-size-adjust:100%;text-align:left;"><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(input.issueType || "Digi-Touch Support Update")} · ${esc(input.dtReference)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#ffffff;"><tr><td align="center" style="padding:12px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;max-width:640px;background:#ffffff;border:0;text-align:left;"><tr><td style="padding:16px 16px 12px;border-bottom:2px solid #e8edf3;font-family:Arial,sans-serif;"><div style="font-size:20px;font-weight:500;color:#202124;line-height:28px;text-align:left;">${esc(subject)}</div><div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:.12em;color:#64748b;text-transform:uppercase;">Digi-Touch · ${esc(input.dtReference)}</div></td></tr><tr><td style="padding:16px 16px 24px;font-family:Arial,sans-serif;color:#202124;font-size:14px;line-height:22px;text-align:left;word-break:break-word;"><p style="margin:0 0 16px;">Dear Partner,</p>${body}${tables}<p style="margin:22px 0 0;">${closing}</p>${footer(input.sender)}</td></tr></table><div style="padding:14px 10px;font:11px Arial,sans-serif;color:#94a3b8;text-align:center;">Digi-Touch · This email was generated from the Support Operations Panel.</div></td></tr></table></body></html>`;
 
   const plainTables = (input.tables || []).map((table) => [table.headers.join(" | "), ...table.rows.map((r) => r.join(" | "))].join("\n")).join("\n\n");
   const plainBody =

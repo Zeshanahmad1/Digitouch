@@ -27,17 +27,30 @@ import assistantRouter from "./assistant";
 import opsCenterRouter from "./ops-center";
 import connectorsRouter from "./connectors";
 import connectionsRouter from "./connections";
+import myLinksRouter from "./my-links";
+import recruitmentRouter from "./recruitment";
+import interviewsRouter from "./interviews";
+import offersRouter, { publicOfferRouter } from "./offers";
+import { publicCareersRouter } from "./public-careers";
+import assessmentsRouter, { publicAssessmentRouter } from "./assessments";
+import lifecycleRouter from "./lifecycle";
 import myToolsRouter from "./my-tools";
 import liveSourcesRouter from "./live-sources";
 import peopleRouter from "./people";
 import organizationsRouter from "./organizations";
 import networkGuardRouter, { publicNetworkRouter } from "./network-guard";
 import trafficRouter, { publicTrafficRouter } from "./traffic";
+import handoverRouter from "./handover";
 import playbookRouter from "./playbook";
 import supportHubRouter, { publicSupportHubRouter } from "./support-hub";
 import opsInsightsRouter from "./ops-insights";
 import devicesRouter from "./devices";
 import trainingRouter from "./training";
+import financeRouter from "./finance";
+import hrRouter from "./hr";
+import complianceRouter from "./compliance";
+import bonusRouter from "./bonus";
+import performanceRouter from "./performance";
 
 const router: IRouter = Router();
 
@@ -49,6 +62,11 @@ router.use(publicAccessRouter);
 router.use(publicPortalRouter);
 router.use(publicSupportChatRouter);
 router.use(publicLiveSupportRouter);
+// Public careers page: open vacancies and online applications (no sign-in).
+router.use(publicCareersRouter);
+router.use(publicAssessmentRouter);
+// Secure offer / agreement link for candidates (no sign-in; random personal token, rate limited).
+router.use(publicOfferRouter);
 // Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
 router.use(publicNmsRouter);
 // Token-protected network ingest (route samples, syslog, node heartbeats): also before sign-in.
@@ -84,6 +102,12 @@ router.use(assistantRouter);
 router.use(opsCenterRouter);
 router.use(connectorsRouter);
 router.use(connectionsRouter);
+router.use(myLinksRouter);
+router.use(recruitmentRouter);
+router.use(assessmentsRouter);
+router.use(lifecycleRouter);
+router.use(interviewsRouter);
+router.use(offersRouter);
 router.use(myToolsRouter);
 router.use(liveSourcesRouter);
 // People, private chat, channels, calls, mobile verification: after the operation router, so sign-in is required.
@@ -94,6 +118,12 @@ router.use(playbookRouter);
 router.use(supportHubRouter);
 router.use(opsInsightsRouter);
 router.use(trainingRouter);
+router.use(financeRouter);
+router.use(hrRouter);
+router.use(complianceRouter);
+router.use(bonusRouter);
+router.use(performanceRouter);
 router.use(trafficRouter);
+router.use(handoverRouter);
 
 export default router;

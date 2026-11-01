@@ -252,9 +252,9 @@ export default function CarrierBillingPage() {
     });
   };
 
-  const deleteSelectedProfiles = (): void => {
+  const deleteSelectedProfiles = (given?: string[]): void => {
     if (denied()) return;
-    const ids = [...profileSel.selected];
+    const ids = given ?? [...profileSel.selected];
     const { cascaded, vendorRatesLost } = removeProfiles(ids);
     profileSel.clear();
     setNotice({ tone: "warn", text: `Deleted ${ids.length} profile(s)${cascaded > 0 ? ` and ${cascaded} dependent rate row(s)` : ""}.${vendorRatesLost ? " Client prices were not recalculated; re-ingest a vendor rate to refresh them." : ""}` });
@@ -289,9 +289,9 @@ export default function CarrierBillingPage() {
     });
   };
 
-  const deleteSelectedVendorRates = (): void => {
+  const deleteSelectedVendorRates = (given?: string[]): void => {
     if (denied()) return;
-    const gone = new Set(vendorSel.selected);
+    const gone = new Set(given ?? vendorSel.selected);
     setDb({ ...db, vendor_rates: db.vendor_rates.filter((v) => !gone.has(v.id)) });
     vendorSel.clear();
     setNotice({ tone: "warn", text: `Deleted ${gone.size} vendor rate(s). Client prices were not recalculated; ingest a rate to refresh them.` });
@@ -343,9 +343,9 @@ export default function CarrierBillingPage() {
     setNotice({ tone: "ok", text: `Deployed ${nameOf(row.client_id)} ${row.mcc_mnc} @ ${fmtRate(row.custom_rate)} to the switch.` });
   };
 
-  const deleteSelectedClientRates = (): void => {
+  const deleteSelectedClientRates = (given?: string[]): void => {
     if (denied()) return;
-    const gone = new Set(clientSel.selected);
+    const gone = new Set(given ?? clientSel.selected);
     setDb({ ...db, client_rates: db.client_rates.filter((c) => !gone.has(c.id)) });
     clientSel.clear();
     setNotice({ tone: "warn", text: `Deleted ${gone.size} client rate(s).` });
@@ -464,7 +464,7 @@ export default function CarrierBillingPage() {
               </form>
             )}
 
-            <SelectionBar selection={profileSel} noun="profile(s)" canDelete={canManage} onDelete={deleteSelectedProfiles} />
+            {canManage && <SelectionBar selection={profileSel} ids={profileIds} noun="profile(s)" canDelete={canManage} onDelete={deleteSelectedProfiles} />}
 
             <section className={`${cardCls} overflow-x-auto p-0`} aria-label="Carrier profiles">
               <table className="min-w-full divide-y divide-border">
@@ -544,7 +544,7 @@ export default function CarrierBillingPage() {
                 </div>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">Lock ON: the rate becomes editable and the daemon skips it. Lock OFF: the override is wiped and the price is recalculated from the cheapest Active vendor plus the tier margin.</p>
-              <div className="mt-3"><SelectionBar selection={clientSel} noun="client route(s)" canDelete={canManage} onDelete={deleteSelectedClientRates} /></div>
+              <div className="mt-3">{canManage && <SelectionBar selection={clientSel} ids={visibleClientIds} noun="client route(s)" canDelete={canManage} onDelete={deleteSelectedClientRates} />}</div>
               <div className="-mx-4 mt-3 overflow-x-auto">
                 <table className="min-w-full divide-y divide-border">
                   <thead className="bg-muted/50">
@@ -608,7 +608,7 @@ export default function CarrierBillingPage() {
               </div>
             </section>
 
-            <SelectionBar selection={vendorSel} noun="vendor rate(s)" canDelete={canManage} onDelete={deleteSelectedVendorRates} />
+            {canManage && <SelectionBar selection={vendorSel} ids={vendorRateIds} noun="vendor rate(s)" canDelete={canManage} onDelete={deleteSelectedVendorRates} />}
             <section className={`${cardCls} overflow-x-auto p-0`} aria-label="Vendor rates">
               <div className="px-4 pt-4 text-sm font-black">Vendor wholesale costs ({base})</div>
               <table className="mt-2 min-w-full divide-y divide-border">

@@ -33,7 +33,7 @@ function Feedback({ data }: any) {
         <div className="tk-card tk-detail">
           <h3>Recent feedback</h3>
           {data.csat.recent.map((r: any, i: number) => (
-            <div key={i} style={{ padding: "8px 0", borderTop: i ? "1px solid var(--border, #e5e7eb)" : "none" }}>
+            <div key={i} style={{ padding: "8px 0", borderTop: i ? "2px solid var(--border, #e5e7eb)" : "none" }}>
               <div><Stars n={r.score} /> <strong>{r.ref}</strong> <span className="tk-muted">{r.subject}</span></div>
               {r.comment && <p style={{ margin: "4px 0", whiteSpace: "pre-wrap" }}>{r.comment}</p>}
               <span className="tk-muted" style={{ fontSize: 12 }}>{r.agentName ? `${r.agentName} · ` : ""}{fmt(r.at)}</span>

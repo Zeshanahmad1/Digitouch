@@ -1,6 +1,6 @@
 /** Small shared pieces for the Billing & Routing page: styles, pill, field, selection hook and the autosave hook. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { ApiError } from "@/lib/api-fetch";
 
 export const inputCls =
@@ -99,25 +99,71 @@ export function SelectAllBox({ ids, selection, label }: { ids: string[]; selecti
   return <input ref={ref} type="checkbox" className={checkCls} aria-label={label} checked={all} disabled={ids.length === 0} onChange={() => selection.toggleAll(ids)} />;
 }
 
-/** "N selected · Delete selected" bar with an inline confirmation (no browser pop-up). */
-export function SelectionBar({ selection, noun, onDelete, canDelete, extra }: { selection: Selection; noun: string; onDelete: () => void; canDelete: boolean; extra?: ReactNode }) {
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => { if (selection.count === 0) setConfirming(false); }, [selection.count]);
-  if (selection.count === 0) return null;
+/** Upload button: a real button, the chosen file name, and "Remove file". Works with code that reads `inputRef.current.files[0]`. */
+export function UploadButton({ inputRef, accept, label = "Upload file", disabled, onPick, ariaLabel }: { inputRef?: RefObject<HTMLInputElement | null>; accept: string; label?: string; disabled?: boolean; onPick?: (file: File | null) => void; ariaLabel?: string }) {
+  const own = useRef<HTMLInputElement>(null);
+  const ref = (inputRef ?? own) as RefObject<HTMLInputElement>;
+  const [name, setName] = useState("");
   return (
-    <div role="region" aria-label={`${noun} selection`} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-foreground">
-      <span>{selection.count} {noun} selected</span>
-      <button type="button" className={btnCls} onClick={selection.clear}>Clear</button>
-      {extra}
-      {canDelete && !confirming && <button type="button" className={dangerBtnCls} onClick={() => setConfirming(true)}>Delete selected ({selection.count})</button>}
-      {canDelete && confirming && (
+    <div className="inline-flex flex-wrap items-center gap-2">
+      <input ref={ref} type="file" accept={accept} className="hidden" aria-label={ariaLabel ?? label} onChange={(e) => { const f = e.target.files?.[0] ?? null; setName(f ? f.name : ""); onPick?.(f); }} />
+      <button type="button" className={primaryBtnCls} disabled={disabled} onClick={() => ref.current?.click()}>
+        <span aria-hidden="true">⬆</span> {name ? "Change file" : label}
+      </button>
+      {name && (
         <>
-          <span className="text-red-700 dark:text-red-200">Delete {selection.count} {noun}? This cannot be undone.</span>
-          <button type="button" className={dangerBtnCls} onClick={() => { setConfirming(false); onDelete(); }}>Yes, delete</button>
-          <button type="button" className={btnCls} onClick={() => setConfirming(false)}>Cancel</button>
+          <span className="max-w-[14rem] truncate rounded-md border border-border bg-muted px-2 py-1 text-[11px] font-semibold" title={name}>{name}</span>
+          <button type="button" className={btnCls} onClick={() => { if (ref.current) ref.current.value = ""; setName(""); onPick?.(null); }}>Remove file</button>
         </>
       )}
     </div>
+  );
+}
+
+/** Always-visible bulk bar: Select all · Clear all · Delete selected · Delete all (each delete asks first, inline). */
+export function BulkBar({ noun, total, count, onSelectAll, onClear, onDeleteSelected, onDeleteAll, children, leading }: {
+  noun: string; total: number; count: number; onSelectAll: () => void; onClear: () => void;
+  onDeleteSelected?: () => void; onDeleteAll?: () => void; children?: ReactNode; leading?: ReactNode;
+}) {
+  const [ask, setAsk] = useState<"" | "selected" | "all">("");
+  useEffect(() => { if (ask === "selected" && count === 0) setAsk(""); if (ask === "all" && total === 0) setAsk(""); }, [count, total, ask]);
+  return (
+    <div role="toolbar" aria-label={`${noun} actions`} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs font-semibold text-foreground">
+      {leading}
+      <button type="button" className={btnCls} disabled={total === 0 || count === total} onClick={onSelectAll}>☑ Select all ({total})</button>
+      <button type="button" className={btnCls} disabled={count === 0} onClick={() => { setAsk(""); onClear(); }}>✕ Clear all</button>
+      <span className="text-muted-foreground" aria-live="polite">{count} of {total} {noun} selected</span>
+      {children}
+      {ask === "" && onDeleteSelected && <button type="button" className={dangerBtnCls} disabled={count === 0} onClick={() => setAsk("selected")}>🗑 Delete selected ({count})</button>}
+      {ask === "" && onDeleteAll && <button type="button" className={dangerBtnCls} disabled={total === 0} onClick={() => setAsk("all")}>🗑 Delete all ({total})</button>}
+      {ask !== "" && (
+        <>
+          <span className="text-red-700 dark:text-red-200">Delete {ask === "all" ? `ALL ${total}` : count} {noun}? This cannot be undone.</span>
+          <button type="button" className={dangerBtnCls} onClick={() => { const a = ask; setAsk(""); if (a === "all") onDeleteAll?.(); else onDeleteSelected?.(); }}>Yes, delete</button>
+          <button type="button" className={btnCls} onClick={() => setAsk("")}>Cancel</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Selection toolbar for a table. With `ids` (every row in the table) it is always visible and shows
+ * Select all / Clear all / Delete selected / Delete all. Without `ids` it keeps the old behaviour (only shows once rows are selected).
+ */
+export function SelectionBar({ selection, noun, onDelete, canDelete, extra, ids, upload }: { selection: Selection; noun: string; onDelete: (ids: string[]) => void; canDelete: boolean; extra?: ReactNode; ids?: string[]; upload?: ReactNode }) {
+  if (!ids) {
+    if (selection.count === 0) return null;
+    return <BulkBar noun={noun} total={selection.count} count={selection.count} onSelectAll={() => undefined} onClear={selection.clear} onDeleteSelected={canDelete ? () => onDelete([...selection.selected]) : undefined}>{extra}</BulkBar>;
+  }
+  return (
+    <BulkBar
+      noun={noun} total={ids.length} count={ids.filter((i) => selection.has(i)).length} leading={upload}
+      onSelectAll={() => { if (!selection.allSelected(ids)) selection.toggleAll(ids); }}
+      onClear={selection.clear}
+      onDeleteSelected={canDelete ? () => onDelete([...selection.selected]) : undefined}
+      onDeleteAll={canDelete ? () => onDelete([...ids]) : undefined}
+    >{extra}</BulkBar>
   );
 }
 

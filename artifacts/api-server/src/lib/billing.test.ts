@@ -239,19 +239,30 @@ async function withServer(fn: (call: (method: string, path: string, role: string
   try { await fn(call); } finally { server.close(); }
 }
 
+test("router: CEO and Director Operations manage billing like the Senior Operations Manager", async () => {
+  await withServer(async (call) => {
+    const ws = { profiles: [vendor("VND", "GMS"), client("PAY", "Gold")], vendor_rates: [], client_rates: [], settings: { base_currency: "EUR", gateway_map: {} } };
+    const first = await call("PUT", "/billing/workspace", "ceo", { baseVersion: 0, workspace: ws });
+    assert.equal(first.status, 200);
+    assert.equal((await call("PUT", "/billing/workspace", "director", { baseVersion: 1, workspace: ws })).status, 200);
+    for (const role of ["ceo", "director", "super_admin", "superadmin"]) assert.equal((await call("GET", "/billing/workspace", role)).json.canManage, true, role);
+    for (const role of ["admin", "member"]) assert.equal((await call("GET", "/billing/workspace", role)).json.canManage, false, role);
+  });
+});
+
 test("router: roles, empty start, optimistic locking and approval stamping", async () => {
   await withServer(async (call) => {
     assert.equal((await call("GET", "/billing/workspace", null)).status, 401);
     assert.equal((await call("GET", "/billing/workspace", "member")).status, 200);
     assert.equal((await call("GET", "/billing/workspace", "member")).json.canManage, false);
     assert.equal((await call("GET", "/billing/workspace", "read_only_member")).status, 403);
-    const empty = await call("GET", "/billing/workspace", "ceo");
+    const empty = await call("GET", "/billing/workspace", "admin");
     assert.equal(empty.status, 200);
     assert.equal(empty.json.canManage, false);
     assert.equal(empty.json.workspace.version, 0);
     assert.deepEqual(empty.json.workspace.profiles, [], "no demo data: a fresh install starts empty");
     const ws = { profiles: [vendor("VND", "GMS"), client("PAY", "Gold")], vendor_rates: [vr("a", "VND", "412-40", 0.16)], client_rates: [cr("1", "PAY", "412-40", 0.2, false, "Staging")], settings: { base_currency: "EUR", gateway_map: {} } };
-    assert.equal((await call("PUT", "/billing/workspace", "ceo", { baseVersion: 0, workspace: ws })).status, 403);
+    assert.equal((await call("PUT", "/billing/workspace", "admin", { baseVersion: 0, workspace: ws })).status, 403);
     assert.equal((await call("PUT", "/billing/workspace", "admin", { baseVersion: 0, workspace: ws })).status, 403);
     const saved = await call("PUT", "/billing/workspace", "super_admin", { baseVersion: 0, workspace: ws });
     assert.deepEqual(saved.json, { version: 1 });
@@ -265,14 +276,14 @@ test("router: roles, empty start, optimistic locking and approval stamping", asy
     const read = await call("GET", "/billing/workspace", "admin");
     assert.equal(read.json.workspace.client_rates[0].approved_by, "Person superadmin", "approver is stamped by the server, not the browser");
     assert.equal(read.json.canManage, false);
-    assert.equal((await call("GET", "/billing/workspace?since=2", "ceo")).json.unchanged, true);
+    assert.equal((await call("GET", "/billing/workspace?since=2", "admin")).json.unchanged, true);
     // an unrelated save keeps the original approver
     const again = await call("PUT", "/billing/workspace", "super_admin", { baseVersion: 2, workspace: { ...deployed, profiles: [vendor("VND", "GMS renamed"), client("PAY", "Gold")] } });
     assert.equal(again.status, 200);
-    assert.equal((await call("GET", "/billing/workspace", "ceo")).json.workspace.client_rates[0].approved_by, "Person superadmin");
+    assert.equal((await call("GET", "/billing/workspace", "admin")).json.workspace.client_rates[0].approved_by, "Person superadmin");
     // moving back to Staging clears the stamp
     await call("PUT", "/billing/workspace", "super_admin", { baseVersion: 3, workspace: ws });
-    assert.equal((await call("GET", "/billing/workspace", "ceo")).json.workspace.client_rates[0].approved_by, undefined);
+    assert.equal((await call("GET", "/billing/workspace", "admin")).json.workspace.client_rates[0].approved_by, undefined);
   });
 });
 
@@ -280,7 +291,7 @@ test("router: upload parse, sheets CRUD and Excel downloads", async () => {
   await withServer(async (call) => {
     const xlsx = buildStyledWorkbook([{ name: "Destinations", columns: [{ header: "Country", width: 10 }, { header: "Network Name", width: 10 }, { header: "MCCMNC", width: 10 }, { header: "Exclusive GW", width: 10 }, { header: "Currency", width: 10 }, { header: "Current Price", width: 10 }, { header: "Target Price Eur", width: 10 }], rows: [[{ v: "Afghanistan" }, { v: "MTN" }, { v: 41240 }, { v: "Textbridge" }, { v: "EUR" }, { v: "0.1500" }, { f: "F5-F5*0.1", v: 0.135 }]] }]);
     const body = { filename: "list.xlsx", data_base64: xlsx.toString("base64") };
-    assert.equal((await call("POST", "/billing/parse", "ceo", body)).status, 403);
+    assert.equal((await call("POST", "/billing/parse", "admin", body)).status, 403);
     const parsed = await call("POST", "/billing/parse", "superadmin", body);
     assert.equal(parsed.status, 200);
     const sh = parsed.json.sheets[0];
@@ -294,7 +305,7 @@ test("router: upload parse, sheets CRUD and Excel downloads", async () => {
     const created = await call("POST", "/billing/sheets", "super_admin", { name: "Nov", filename: "list.xlsx", settings: built.settings, rows: built.rows });
     assert.equal(created.status, 201);
     const id = created.json.sheet.id;
-    const list = await call("GET", "/billing/sheets", "ceo");
+    const list = await call("GET", "/billing/sheets", "admin");
     assert.equal(list.json.sheets.length, 1);
     assert.equal(list.json.sheets[0].rows, 1);
     assert.equal(list.json.sheets[0].rows !== undefined && list.json.sheets[0].rows.length === undefined, true, "list has only the row count");
@@ -303,9 +314,9 @@ test("router: upload parse, sheets CRUD and Excel downloads", async () => {
     const edited = one.json.sheet.rows.map((r: C.SheetRow) => ({ ...r, price: 0.12 }));
     assert.deepEqual((await call("PUT", `/billing/sheets/${id}`, "superadmin", { baseVersion: 1, rows: edited })).json, { version: 2 });
     assert.equal((await call("PUT", `/billing/sheets/${id}`, "superadmin", { baseVersion: 1, rows: edited })).status, 409);
-    assert.equal((await call("GET", `/billing/sheets/${id}`, "ceo")).json.sheet.rows[0].price, 0.12);
+    assert.equal((await call("GET", `/billing/sheets/${id}`, "admin")).json.sheet.rows[0].price, 0.12);
     // downloads: everyone who can read may download
-    const dl = await call("POST", "/billing/export", "ceo", { kind: "sheet", sheetId: id, compareWith: "system" });
+    const dl = await call("POST", "/billing/export", "admin", { kind: "sheet", sheetId: id, compareWith: "system" });
     assert.equal(dl.status, 200);
     assert.equal(dl.bytes.subarray(0, 2).toString(), "PK");
     assert.deepEqual(readXlsx(dl.bytes).sheets.map((s) => s.name), ["Summary", "Rate Sheet", "Settings"]);
@@ -317,7 +328,7 @@ test("router: upload parse, sheets CRUD and Excel downloads", async () => {
     assert.equal((await call("POST", "/billing/export", "admin", { kind: "sheet", sheetId: 999 })).status, 404);
     assert.equal((await call("POST", "/billing/export", "member", { kind: "matrix" })).status, 200);
     assert.equal((await call("PUT", "/billing/workspace", "member", { version: 0 })).status, 403);
-    assert.equal((await call("DELETE", `/billing/sheets/${id}`, "ceo")).status, 403);
+    assert.equal((await call("DELETE", `/billing/sheets/${id}`, "admin")).status, 403);
     assert.equal((await call("DELETE", `/billing/sheets/${id}`, "superadmin")).status, 200);
     assert.equal((await call("GET", `/billing/sheets/${id}`, "superadmin")).status, 404);
   });

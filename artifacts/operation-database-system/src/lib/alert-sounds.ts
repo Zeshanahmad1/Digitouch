@@ -79,6 +79,7 @@ export function soundForNotification(title: string): SoundId {
   if (/escalat/.test(t)) return "escalation";
   if (/assign/.test(t)) return "ticket-assigned";
   if (/repl|follow/.test(t)) return "followup";
+  if (/completed on time/.test(t)) return "success";
   if (/remind/.test(t)) return "reminder";
   return "notify";
 }

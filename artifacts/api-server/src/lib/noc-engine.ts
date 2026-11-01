@@ -184,8 +184,8 @@ export async function logEvent(kind: Kind, ticketId: number, type: string, by: s
 
 /* --------------------------- notifications --------------------------- */
 /** Persisted internal notification (shows in the existing notification bell). */
-export async function notifyMember(memberId: number, title: string, body: string, link = "") {
-  await insertRow("noc-notification", { memberId, title: title.slice(0, 160), body: body.slice(0, 400), link }).catch(() => undefined);
+export async function notifyMember(memberId: number, title: string, body: string, link = "", level: "info" | "success" | "warning" | "danger" = "info") {
+  await insertRow("noc-notification", { memberId, title: title.slice(0, 160), body: body.slice(0, 400), link, level }).catch(() => undefined);
   publishTo([memberId], { type: "notify", title: title.slice(0, 160), link });
 }
 

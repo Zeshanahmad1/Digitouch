@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, apiUrl } from "@/lib/api-fetch";
 import { billingApi } from "@/lib/billing-api";
-import { Field, Pill, btnCls, cardCls, inputCls, primaryBtnCls, dangerBtnCls, tdCls, thCls } from "./billing-ui";
+import { BulkBar, Field, Pill, UploadButton, btnCls, cardCls, inputCls, primaryBtnCls, dangerBtnCls, tdCls, thCls } from "./billing-ui";
 
 /* ------------------------------ helpers ------------------------------ */
 const fmt = (n: unknown, d = 2) => (n === null || n === undefined || n === "" || Number.isNaN(Number(n)) ? "-" : Number(n).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d }));
@@ -151,11 +151,11 @@ function Traffic({ me }) {
       {me.can_manage_noc && <Card title="Import CDR / DLR">
         <p className="text-xs text-muted-foreground">One row per message. Message text is never read or stored; phone numbers are kept only as a protected hash. A file imported twice is refused.</p>
         <div className="flex flex-wrap items-end gap-2">
-          <input ref={file} type="file" accept=".csv,.txt,.tsv,.xlsx" className="text-sm" />
+          <UploadButton inputRef={file} accept=".csv,.txt,.tsv,.xlsx" label="Upload CDR / DLR file" ariaLabel="Upload CDR or DLR file" />
           <Field label="Client (if no column)"><input className={inputCls} value={f.default_client} onChange={(e) => setF({ ...f, default_client: e.target.value })} /></Field>
           <Field label="Vendor (if no column)"><input className={inputCls} value={f.default_vendor} onChange={(e) => setF({ ...f, default_vendor: e.target.value })} /></Field>
           <Field label="If hours already exist"><select className={inputCls} value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="add">Add to them</option><option value="replace">Replace them (corrected file)</option></select></Field>
-          <button disabled={busy} className={btnCls} onClick={() => run(true)}>Preview</button><button disabled={busy} className={primaryBtnCls} onClick={() => run(false)}>Import</button>
+          <button disabled={busy} className={btnCls} onClick={() => run(true)}>Preview</button><button disabled={busy} className={primaryBtnCls} onClick={() => run(false)}>Import</button><button disabled={busy} className={btnCls} onClick={() => { if (file.current) file.current.value = ""; setF({ default_client: "", default_vendor: "", mode: "add" }); setRes(null); setMsg(null); }}>✕ Clear all</button>
         </div>
         <Msg m={msg} />
         {res?.headers && <p className="text-xs text-muted-foreground">Columns understood as: {res.headers.map((h, i) => `${h} → ${res.mapping[i] || res.suggested_mapping?.[i] || "ignored"}`).join(" · ")}</p>}

@@ -16,7 +16,7 @@ const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString() : "—");
 const trend = (now: number, prev: number) => (now === prev ? "same as the week before" : `${now > prev ? "up" : "down"} ${Math.abs(now - prev)} from ${prev} the week before`);
 
 function Pill({ color, children }: any) {
-  return <span style={{ display: "inline-block", padding: "1px 9px", borderRadius: 99, fontSize: 12, fontWeight: 700, color: "#fff", background: color }}>{children}</span>;
+  return <span className="hx-pill" style={{ background: color }}>{children}</span>;
 }
 
 function Brief() {
@@ -89,7 +89,7 @@ function List({ title, items, href, linkLabel, render }: any) {
     <div className="tk-card tk-detail">
       <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>{title} ({items.length})</h3>
       {!items.length && <p className="tk-muted" style={{ margin: 0 }}>Nothing is waiting.</p>}
-      {items.map((x: any) => <div key={x.id} style={{ padding: "4px 0", borderTop: "1px solid hsl(var(--border))" }}>{render(x)}</div>)}
+      {items.map((x: any) => <div key={x.id} style={{ padding: "4px 0", borderTop: "2px solid hsl(var(--border))" }}>{render(x)}</div>)}
       {items.length > 0 && <div style={{ marginTop: 8 }}><Link href={href} className="tk-btn">{linkLabel}</Link></div>}
     </div>
   );
@@ -128,12 +128,12 @@ function BoardReport({ onClose }: { onClose: () => void }) {
       <style>{`
         #board-print { background:#fff; color:#10223d; max-width:820px; margin:0 auto; padding:34px 38px; border-radius:10px; font-family: "DM Sans", system-ui, sans-serif; line-height:1.5; }
         #board-print h1 { margin:0; font-size:26px } #board-print h2 { font-size:16px; margin:22px 0 8px; border-left:4px solid #14b8a6; padding-left:8px }
-        #board-print table { width:100%; border-collapse:collapse; font-size:13px } #board-print th, #board-print td { text-align:left; padding:5px 8px; border-bottom:1px solid #e3e9f1; vertical-align:top }
+        #board-print table { width:100%; border-collapse:collapse; font-size:13px } #board-print th, #board-print td { text-align:left; padding:5px 8px; border-bottom:2px solid #e3e9f1; vertical-align:top }
         #board-print .top { display:flex; align-items:center; gap:14px; padding:16px; border-radius:12px; background:linear-gradient(135deg,#0b1a30,#17365a); color:#fff }
         #board-print .top img { width:56px; height:56px; border-radius:12px; object-fit:cover }
-        #board-print .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px } #board-print .tile { border:1px solid #d9e0ea; border-radius:10px; padding:8px 10px }
+        #board-print .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px } #board-print .tile { border:2px solid #d9e0ea; border-radius:10px; padding:8px 10px }
         #board-print .tile b { display:block; font-size:20px }
-        #board-print .foot { margin-top:26px; padding-top:8px; border-top:1px solid #d9e0ea; font-size:11px; color:#5b6b82; display:flex; justify-content:space-between }
+        #board-print .foot { margin-top:26px; padding-top:8px; border-top:2px solid #d9e0ea; font-size:11px; color:#5b6b82; display:flex; justify-content:space-between }
         @media print { body * { visibility:hidden !important } #board-print, #board-print * { visibility:visible !important } #board-print { position:absolute; left:0; top:0; width:100%; max-width:none; border-radius:0; padding:0 } .no-print { display:none !important } }
       `}</style>
       <div className="no-print" style={{ maxWidth: 820, margin: "0 auto 10px", display: "flex", gap: 8, justifyContent: "flex-end" }}>

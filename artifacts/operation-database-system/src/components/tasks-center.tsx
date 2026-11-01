@@ -216,6 +216,7 @@ export default function TasksCenter() {
   const [open, setOpen] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState("");
+  const [doneAlert, setDoneAlert] = useState(null);
 
   const members = useQuery({ queryKey: ["tasks", "members"], queryFn: () => apiFetch("/team/members"), retry: false, staleTime: 60000 });
   const summary = useQuery({ queryKey: ["tasks", "summary"], queryFn: () => apiFetch("/tasks/summary"), refetchInterval: poll(20000) });
@@ -230,6 +231,14 @@ export default function TasksCenter() {
     mutationFn: ({ id, body }) => apiFetch(`/tasks/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     onMutate: ({ id }) => { setBusyId(id); setError(""); },
     onError: (e) => setError(e?.message || "Could not update the task."),
+    // Completion alert: green = finished on time, yellow = finished after the deadline.
+    onSuccess: (res, vars) => {
+      if (vars?.body?.status === "done" && res?.title) {
+        const late = Boolean(res.dueAt && Date.parse(res.dueAt) < Date.now());
+        setDoneAlert({ late, title: res.title });
+        window.setTimeout(() => setDoneAlert(null), 8000);
+      }
+    },
     onSettled: () => { setBusyId(null); refresh(); },
   });
   const del = useMutation({
@@ -305,6 +314,13 @@ export default function TasksCenter() {
         <SavedViewsBar api={views} current={{ scope, status, q, hideDone }} onApply={(v) => { setScope(v.scope ?? "mine"); setStatus(v.status ?? ""); setQ(v.q ?? ""); setHideDone(v.hideDone ?? true); }} hasFilters={Boolean(q || status)} onClear={() => { setQ(""); setStatus(""); }} />
         <BulkBar sel={sel} total={rows.length} noun="tasks" busy={bulkBusy} onDelete={deleteSelected} onExport={exportTasks} />
         {error && <p role="alert" className="border-b border-border px-4 py-2 text-xs font-bold text-red-600"><AlertTriangle className="mr-1 inline" size={12} />{error}</p>}
+        {doneAlert && (
+          <p role="status" className={`border-b px-4 py-2 text-xs font-bold ${doneAlert.late ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
+            <CheckCircle2 className="mr-1 inline" size={12} />
+            {doneAlert.late ? "Completed late: " : "Completed on time: "}{doneAlert.title}
+            <button type="button" className="ml-3 underline" onClick={() => setDoneAlert(null)}>Dismiss</button>
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead className="bg-muted/50 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">

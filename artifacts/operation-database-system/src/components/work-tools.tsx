@@ -13,7 +13,7 @@ import { Panel } from "@/components/page-tools";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarDays, CheckCircle2, Download, Inbox, Loader2, Mail, MessageSquare, PlugZap, RefreshCw, Send, ShieldCheck, Unplug, Activity } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, Download, Inbox, Loader2, Mail, MessageSquare, PlugZap, RefreshCw, Send, ShieldCheck, Unplug, Activity, ArrowDown, ArrowUp, ExternalLink, Link2, Pencil, Pin, Plus, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { CopyButton } from "@/components/toolbar-bits";
 import { poll } from "@/lib/poll";
@@ -48,6 +48,100 @@ const Note = ({ tone = "grey", children }) => {
 };
 const Spin = ({ label = "Loading…" }) => <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 size={16} className="animate-spin" />{label}</div>;
 const Empty = ({ children }) => <div className="rounded-xl border border-dashed border-border py-8 text-center text-sm text-muted-foreground">{children}</div>;
+
+
+/* ------------------------ my saved social / professional links ------------------------ */
+const PLATFORM_LABEL = { linkedin: "LinkedIn", facebook: "Facebook", instagram: "Instagram", x: "X (Twitter)", github: "GitHub", youtube: "YouTube", tiktok: "TikTok", website: "Website", other: "Other" };
+const VISIBILITY_LABEL = { private: "Only me", hr: "Me + HR / CEO / Director", everyone: "Everyone in the app" };
+const emptyLink = { platform: "linkedin", label: "", url: "", visibility: "private", note: "" };
+
+/** Plain saved links. Nothing here is "connected" to the platform and no password is ever asked for. */
+function SocialLinks() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["my-links"], queryFn: () => apiFetch("/my/links") });
+  const [form, setForm] = useState(emptyLink);
+  const [editing, setEditing] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["my-links"] });
+  const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const save = useMutation({
+    mutationFn: () => (editing ? apiFetch(`/my/links/${editing}`, json("PATCH", form)) : apiFetch("/my/links", json("POST", form))),
+    onSuccess: () => { setMsg({ tone: "green", text: editing ? "Link updated." : "Link saved." }); setForm(emptyLink); setEditing(null); refresh(); },
+    onError: (e) => setMsg({ tone: "red", text: errText(e) }),
+  });
+  const patch = useMutation({
+    mutationFn: ({ id, body }) => apiFetch(`/my/links/${id}`, json("PATCH", body)),
+    onSuccess: refresh, onError: (e) => setMsg({ tone: "red", text: errText(e) }),
+  });
+  const del = useMutation({
+    mutationFn: (id) => apiFetch(`/my/links/${id}`, { method: "DELETE" }),
+    onSuccess: () => { setMsg({ tone: "grey", text: "Link removed." }); refresh(); }, onError: (e) => setMsg({ tone: "red", text: errText(e) }),
+  });
+  const reorder = useMutation({
+    mutationFn: (ids) => apiFetch("/my/links/reorder", json("POST", { ids })),
+    onSuccess: refresh, onError: (e) => setMsg({ tone: "red", text: errText(e) }),
+  });
+  const list = q.data ?? [];
+  const move = (i, d) => { const ids = list.map((l) => l.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; reorder.mutate(ids); };
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <section className={card} aria-label="My social and professional links">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary"><Link2 size={18} aria-hidden="true" /></span>
+        <div>
+          <h2 className="text-base font-black">My social &amp; professional links</h2>
+          <p className="text-xs text-muted-foreground">Save the addresses of your own profiles and open them with one click. These are saved links only (not a live connection), and they are private unless you choose to share them. Never enter a password here.</p>
+        </div>
+      </div>
+      {msg && <div className="mt-3"><Note tone={msg.tone}>{msg.text}</Note></div>}
+      <form className="mt-4 grid gap-3 md:grid-cols-6" onSubmit={(e) => { e.preventDefault(); setMsg(null); save.mutate(); }}>
+        <label className="text-xs font-bold md:col-span-1">Platform
+          <select className={field} value={form.platform} onChange={set("platform")}>{Object.entries(PLATFORM_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        </label>
+        <label className="text-xs font-bold md:col-span-2">Profile address
+          <input className={field} value={form.url} onChange={set("url")} placeholder="linkedin.com/in/your-name" maxLength={500} required />
+        </label>
+        <label className="text-xs font-bold md:col-span-1">Display name
+          <input className={field} value={form.label} onChange={set("label")} placeholder="Optional" maxLength={80} />
+        </label>
+        <label className="text-xs font-bold md:col-span-2">Who can see it
+          <select className={field} value={form.visibility} onChange={set("visibility")}>{Object.entries(VISIBILITY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        </label>
+        <label className="text-xs font-bold md:col-span-4">Note (optional)
+          <input className={field} value={form.note} onChange={set("note")} maxLength={200} />
+        </label>
+        <div className="flex items-end gap-2 md:col-span-2">
+          <button type="submit" className={primary} disabled={save.isPending}>{save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}{editing ? "Save changes" : "Add link"}</button>
+          {editing && <button type="button" className={btn} onClick={() => { setEditing(null); setForm(emptyLink); }}>Cancel</button>}
+        </div>
+      </form>
+      {q.isLoading && <Spin />}
+      {q.error && <div className="mt-3"><Note tone="red">{errText(q.error)}</Note></div>}
+      {q.data && !list.length && <div className="mt-4"><Empty>No links saved yet.</Empty></div>}
+      {list.length > 0 && (
+        <ul className="mt-4 divide-y divide-border rounded-xl border border-border">
+          {list.map((l, i) => (
+            <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-extrabold">{l.pinned && <Pin size={11} className="mr-1 inline text-primary" aria-label="Pinned" />}{l.label} <span className="font-semibold text-muted-foreground">· {PLATFORM_LABEL[l.platform] ?? l.platform}</span></p>
+                <p className="truncate text-[11px] text-muted-foreground">{l.url}{l.note ? ` · ${l.note}` : ""}</p>
+                <p className="text-[11px] font-bold text-muted-foreground">Visible to: {VISIBILITY_LABEL[l.visibility] ?? l.visibility}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <a className={primary} href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />Open Account</a>
+                <button type="button" className={btn} aria-label="Move up" disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}><ArrowUp size={13} /></button>
+                <button type="button" className={btn} aria-label="Move down" disabled={i === list.length - 1 || reorder.isPending} onClick={() => move(i, 1)}><ArrowDown size={13} /></button>
+                <button type="button" className={btn} aria-label={l.pinned ? "Unpin" : "Pin"} onClick={() => patch.mutate({ id: l.id, body: { pinned: !l.pinned } })}><Pin size={13} /></button>
+                <button type="button" className={btn} aria-label="Edit" onClick={() => { setEditing(l.id); setForm({ platform: l.platform, label: l.label, url: l.url, visibility: l.visibility, note: l.note }); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Pencil size={13} /></button>
+                <button type="button" className={btn} aria-label="Remove" disabled={del.isPending} onClick={() => { if (window.confirm(`Remove ${l.label}?`)) del.mutate(l.id); }}><Trash2 size={13} /></button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /** Tells the person which of the two mailboxes/calendars are connected, and links to connect more. */
 function NeedConnection({ what }) {
@@ -115,6 +209,7 @@ function Connections() {
           );
         })}
       </div>
+      <SocialLinks />
       <Note>We only ask for what each feature needs. Mail is read only when you open a screen here, and messages are sent only when you press Send.</Note>
     </Page>
   );

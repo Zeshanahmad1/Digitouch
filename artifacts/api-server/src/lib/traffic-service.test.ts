@@ -360,3 +360,26 @@ test("cockpit, board pack, settings and the audit chain", async () => {
   assert.equal(portal.daily.length, 7);
   assert.equal(portal.service_status, "operational");
 });
+
+test("CEO, Director Operations and Senior Operations Manager can use the whole module; Admin and NOC agents keep their narrower rights", async () => {
+  const s = setup();
+  await seedWorkspace(s.store);
+  await sw(s.money.importCdr(ceo, { text: cdrCsv(), filename: "ceo-upload.csv" }), 201); // upload rights
+  const gen = await sw(s.money.invoiceGenerate(director, { client_id: "acme", from: DAYS[0], to: DAYS[6] }), 201);
+  await sw(s.money.invoiceIssue(ceo, gen.id), 200);
+  await sw(s.money.invoicePay(sr, gen.id, { amount: 1 }), 200);
+  for (const who of [ceo, director, sr]) {
+    assert.equal(((await s.money.me(who)).body as any).can_manage_money, true, who.role);
+    assert.equal(((await s.money.me(who)).body as any).can_manage_noc, true, who.role);
+  }
+  assert.equal(((await s.money.me(noc)).body as any).can_manage_money, false);
+  assert.equal(((await s.money.me(noc)).body as any).can_manage_noc, true);
+  assert.equal(((await s.money.me(agent)).body as any).can_manage_noc, false);
+  assert.equal((await s.money.invoiceGenerate(noc, { client_id: "acme", from: DAYS[0], to: DAYS[6], allow_overlap: true })).status, 403);
+  // a CEO request is decided by someone else; the Senior Operations Manager may decide a normal credit change
+  await sw(s.money.clientSet(ceo, "acme", { terms: { limit: 5000 } }), 200);
+  const req = (await sw(s.money.approvalList(sr, {}), 200)).approvals.find((x: any) => x.status === "pending");
+  assert.equal((await s.money.approvalDecide(ceo, req.id, { decision: "approved" })).status, 403, "not your own request");
+  await sw(s.money.approvalDecide(sr, req.id, { decision: "approved" }), 200);
+  assert.equal((await sw(s.money.clientGet(director, "acme"), 200)).terms.limit, 5000);
+});

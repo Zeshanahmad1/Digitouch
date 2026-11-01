@@ -2,7 +2,7 @@ import { useUser } from "@clerk/react";
 import { useGetCurrentMember } from "@workspace/api-client-react";
 import { poll } from "@/lib/poll";
 
-export type MemberRole = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member";
+export type MemberRole = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member" | "finance_manager" | "hr_manager";
 
 export type CurrentMember = {
   id: number;
@@ -10,6 +10,8 @@ export type CurrentMember = {
   email: string;
   role: MemberRole;
   isAdmin: boolean;
+  /** Everyone except Read-only Members may create tasks, meetings, chat groups and notices. */
+  canCollaborate: boolean;
   status?: string;
   nocLevel?: string | null;
   designation?: string;
@@ -33,6 +35,8 @@ export function roleLabel(role: MemberRole): string {
   if (role === "director") return "Director Operations";
   if (role === "ceo") return "CEO";
   if (role === "admin") return "Admin";
+  if (role === "finance_manager") return "Finance Manager";
+  if (role === "hr_manager") return "HR Manager";
   if (role === "read_only_member") return "Read-only Member";
   return "NOC Agent";
 }
@@ -55,6 +59,7 @@ function fallbackMember(user: ReturnType<typeof useUser>["user"]) {
     email,
     role: "member" as const,
     isAdmin: false,
+    canCollaborate: true,
     initials: initialsFor(name, email),
     roleLabel: roleLabel("member"),
   };
@@ -96,6 +101,7 @@ export function useCurrentMemberState() {
       email,
       role,
       isAdmin: role === "admin" || role === "super_admin" || role === "superadmin",
+      canCollaborate: role !== "read_only_member",
       status: record.status ?? "active",
       nocLevel: assignedNocLevel,
       designation: String(record.designation ?? "").trim(),
@@ -114,4 +120,10 @@ export function useCurrentMember(): CurrentMember | undefined {
 
 export function useIsAdmin(): boolean {
   return useCurrentMember()?.isAdmin ?? false;
+}
+
+/** Leaders may moderate other people's meetings, team-chat groups and notices: Admin up to the CEO (and the Cloud Administrator). */
+export const isLeaderRole = (role?: string) => ["admin", "super_admin", "director", "ceo", "superadmin"].includes(String(role ?? ""));
+export function useIsLeader(): boolean {
+  return isLeaderRole(useCurrentMember()?.role);
 }

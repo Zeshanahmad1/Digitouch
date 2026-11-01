@@ -255,8 +255,8 @@ function Viewer({ item, onClose }: any) {
   const src = viewUrl(item.id);
   return (
     <div role="dialog" aria-modal="true" aria-label={item.title} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} style={{ width: "min(1100px, 100%)", maxHeight: "100%", display: "flex", flexDirection: "column", background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))", borderRadius: 14, overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid hsl(var(--border))" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: "min(1100px, 100%)", maxHeight: "100%", display: "flex", flexDirection: "column", background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "2px solid hsl(var(--border))", borderRadius: 14, overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "2px solid hsl(var(--border))" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.title}</div>
             <div className="tk-muted" style={{ fontSize: 12 }}>{item.category} · {KIND_LABEL[item.kind] ?? item.kind} · View only</div>

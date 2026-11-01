@@ -16,11 +16,11 @@ export interface ApprovalRequest {
 interface Rule { label: string; request: string[]; approve: string[]; hours: number }
 const STAFF = ["admin", "super_admin", "superadmin"];
 export const RULES: Record<ApprovalKind, Rule> = {
-  rate_deploy: { label: "Deploy client rates", request: ["super_admin", "superadmin", "director"], approve: ["super_admin", "superadmin", "director", "ceo"], hours: 72 },
-  credit_change: { label: "Change a credit limit", request: ["super_admin", "superadmin", "director", "admin"], approve: ["director", "ceo", "superadmin"], hours: 72 },
-  new_vendor: { label: "Activate a new vendor", request: ["super_admin", "superadmin", "director", "admin"], approve: ["director", "ceo", "superadmin"], hours: 168 },
-  route_block: { label: "Block a destination for a client", request: [...STAFF, "director"], approve: [...STAFF, "director", "ceo"], hours: 24 },
-  invoice_void: { label: "Void an invoice", request: ["super_admin", "superadmin", "director"], approve: ["director", "ceo", "superadmin"], hours: 72 },
+  rate_deploy: { label: "Deploy client rates", request: ["super_admin", "superadmin", "director", "ceo"], approve: ["super_admin", "superadmin", "director", "ceo"], hours: 72 },
+  credit_change: { label: "Change a credit limit", request: ["super_admin", "superadmin", "director", "ceo", "admin", "finance_manager"], approve: ["director", "ceo", "super_admin", "superadmin"], hours: 72 },
+  new_vendor: { label: "Activate a new vendor", request: ["super_admin", "superadmin", "director", "ceo", "admin"], approve: ["director", "ceo", "super_admin", "superadmin"], hours: 168 },
+  route_block: { label: "Block a destination for a client", request: [...STAFF, "director", "ceo"], approve: [...STAFF, "director", "ceo"], hours: 24 },
+  invoice_void: { label: "Void an invoice", request: ["super_admin", "superadmin", "director", "ceo", "finance_manager"], approve: ["director", "ceo", "super_admin", "superadmin"], hours: 72 },
 };
 
 /** A credit increase above this (base currency) can only be approved by the CEO or the Cloud Administrator. */
@@ -29,7 +29,7 @@ export const CEO_CREDIT_THRESHOLD = 50000;
 export function approversFor(kind: ApprovalKind, payload: Record<string, unknown>, ceoThreshold = CEO_CREDIT_THRESHOLD): string[] {
   if (kind === "credit_change") {
     const inc = Number(payload.new_limit ?? 0) - Number(payload.old_limit ?? 0);
-    if (inc > ceoThreshold) return ["ceo", "superadmin"];
+    if (inc > ceoThreshold) return ["ceo", "superadmin"]; // very large increases: CEO or Cloud Administrator only
   }
   return RULES[kind].approve;
 }
