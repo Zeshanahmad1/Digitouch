@@ -43,6 +43,7 @@ import {
   CalendarDays,
   ListChecks,
   Crown,
+  Star,
   GraduationCap,
   Check,
   CheckCheck,
@@ -121,6 +122,10 @@ const WorkToolsPage = lazy(() => import("@/components/work-tools"));
 const UtilityCenterPage = lazy(() => import("@/components/utility-center"));
 import { DutyLine } from "@/components/duty-badge";
 import { NavCount, GroupCount } from "@/components/nav-badge";
+import { useBadgeSeenWatcher } from "@/hooks/use-nav-badges";
+import { regroup, orderOf, togglePin, matchesNav } from "@/lib/nav-structure";
+import { announce as announceAlert } from "@/lib/alert-overlay";
+import { AlertOverlay } from "@/components/alert-overlay";
 const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
 const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ default: m.DtRegister })));
 const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
@@ -147,6 +152,9 @@ const ExecutivePage = lazy(() => import("@/components/executive-page"));
 const ExecutiveDesk = lazy(() => import("@/components/executive-desk"));
 const PerformancePage = lazy(() => import("@/components/performance-page"));
 const FinancePage = lazy(() => import("@/components/finance-page"));
+const AlarisHubPage = lazy(() => import("@/components/alaris-hub"));
+const WarRoomPage = lazy(() => import("@/components/war-room"));
+const ChangeManagementPage = lazy(() => import("@/components/change-management"));
 const DirectionCenterPage = lazy(() => import("@/components/direction-center"));
 const MyPayPage = lazy(() => import("@/components/my-pay"));
 const HrPage = lazy(() => import("@/components/hr-page"));
@@ -164,6 +172,8 @@ import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { LampGlow } from "@/components/lamp-glow";
+import { usePeople } from "@/hooks/use-people";
+import { displayName as chatName } from "@/lib/display-name";
 import { AuthLampScene } from "@/components/auth-lamp-scene";
 import { LandingScreen } from "@/components/landing-card";
 import AlarmsPanel from "@/components/alarms-panel";
@@ -211,7 +221,6 @@ import {
 } from "@/hooks/use-current-member";
 import {
   playMeetingAlert,
-  playMessageAlert,
   playNoticeAlert,
   primeNotificationSounds,
 } from "@/lib/notification-sound";
@@ -421,8 +430,11 @@ const nav = [
   { href: "/organizations", label: "Organizations", icon: Building2, cloudOnly: true },
   { href: "/billing-routing", label: "Billing & Routing", icon: Table2 },
   { href: "/alarms", label: "Alarms", icon: Bell },
+  { href: "/war-room", label: "Incident War Room", icon: AlertTriangle, nocOnly: true },
+  { href: "/change-management", label: "Change Management", icon: ListChecks, nocOnly: true },
   { href: "/handover", label: "Shift Handover", icon: ClipboardList },
   { href: "/traffic-money", label: "Traffic & Money", icon: BarChart3 },
+  { href: "/alaris", label: "Alaris Labs", icon: Zap },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
   { href: "/app-requests", label: "App Requests", icon: Zap },
@@ -441,19 +453,19 @@ const nav = [
 ];
 
 
-function buildNavGroups(role: string) {
+function legacyNavGroups(role: string) {
   // Role is supplied by the canonical signed-in member profile. Stored role values stay compatible with the auth model.
   // Every role gets the same six working tabs the team asked for; only the pages inside differ by role.
   const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support", "/support-hub"];
   const communication = { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] };
   const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
-  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/utility-center", "/dt-generator", "/email-settings", "/training", "/leave", "/my-pay", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
+  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/alaris", "/utility-center", "/dt-generator", "/email-settings", "/training", "/leave", "/my-pay", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
   // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
   if (role === "ceo" || role === "director") {
     return [
       { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/executive-insights", "/direction-center", "/ceo-desk", "/performance", "/finance", "/hr", "/app-requests", "/insights"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/support-hub"] },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
@@ -467,7 +479,7 @@ function buildNavGroups(role: string) {
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", "/organizations"] },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
@@ -480,7 +492,7 @@ function buildNavGroups(role: string) {
       { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
@@ -493,7 +505,7 @@ function buildNavGroups(role: string) {
       { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
       { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
@@ -521,12 +533,20 @@ function buildNavGroups(role: string) {
   return [
     { id: "noc-desk", label: "NOC Desk", icon: Server, items: ["/noc-operations", "/handover", "/operations-center"] },
     { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
     { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
     { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
       { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
     translation, communication, workspace,
   ];
+}
+
+const NAV_GROUP_ICONS: Record<string, any> = { home: LayoutDashboard, telecom: Zap, support: LifeBuoy, noc: Activity, insights: BarChart3, communication: MessageSquare, people: UserRound, admin: ShieldCheck, me: UserRound };
+
+/** Same pages per role as before (legacyNavGroups decides access); only the grouping and order are new and identical for everyone. */
+function buildNavGroups(role: string) {
+  const hrefs = legacyNavGroups(role).flatMap((g) => g.items);
+  return regroup(hrefs).map((g) => ({ ...g, icon: NAV_GROUP_ICONS[g.id] ?? LayoutDashboard }));
 }
 
 const languages = [
@@ -747,7 +767,7 @@ function useLiveAlerts() {
       messages > prev.messages
     ) {
       // The visual pulse still fires; only the sound honours the Mute setting.
-      if (!isChatSoundMuted()) playMessageAlert();
+      // The sound now comes from the live "chat" event (sound-events.tsx), which knows who sent it, so your own messages stay silent.
       notifyDesktop("New team message", "Open Team chat to read it.");
       fired = true;
     }
@@ -757,6 +777,7 @@ function useLiveAlerts() {
       notices > prev.notices
     ) {
       playNoticeAlert();
+      announceAlert({ title: "New notice", detail: "A new announcement was posted", tone: "info", href: "/notices" });
       notifyDesktop("New notice", "A new announcement was posted on the Notice board.");
       fired = true;
     }
@@ -766,6 +787,7 @@ function useLiveAlerts() {
       meetingCount > prev.meetings
     ) {
       playMeetingAlert();
+      announceAlert({ title: "New meeting", detail: "A meeting was scheduled", tone: "info", href: "/meetings" });
       notifyDesktop("New meeting", "A meeting was scheduled. Open Meetings for details.");
       fired = true;
     }
@@ -845,6 +867,7 @@ function ticketRefs(t: any) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   useLiveSync();
+  useBadgeSeenWatcher();
   const [location, setLocation] = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -954,9 +977,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
       (isCloudAdmin || !access.isDisabled(item.href)),
   );
+  const [pins, setPins] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem("ops-pinned-pages") ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } });
+  const [navTip, setNavTip] = useState<boolean>(() => { try { return localStorage.getItem("ops-nav-tip-v1") !== "1"; } catch { return false; } });
+  const dismissNavTip = () => { setNavTip(false); try { localStorage.setItem("ops-nav-tip-v1", "1"); } catch { /* storage unavailable */ } };
+  const togglePinned = (href: string) => setPins((prev) => { const next = togglePin(prev, href); try { localStorage.setItem("ops-pinned-pages", JSON.stringify(next)); } catch { /* storage unavailable */ } return next; });
+  const pinnedItems = pins.map((h) => allowedItems.find((i) => i.href === h)).filter((i): i is (typeof nav)[number] => Boolean(i));
   const recentRank = (href: string) => { const i = recentPages.indexOf(href); return i < 0 ? 99 : i; };
   const quickItems = allowedItems
-    .filter((item) => item.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()))
+    .filter((item) => matchesNav(item.label, item.href, paletteQuery))
     // With nothing typed, the pages you opened most recently come first.
     .sort((a, b) => (paletteQuery.trim() ? 0 : recentRank(a.href) - recentRank(b.href)));
   // One-tap shortcuts for the busiest pages (handy on a phone, where Ctrl+K is not available).
@@ -1103,6 +1131,26 @@ function Shell({ children }: { children: React.ReactNode }) {
           <ChevronRight size={14} aria-hidden="true" />
         </Link>
         <nav id="primary-navigation" className="sb-nav" aria-label="Main">
+          {navTip && (
+            <div className="sb-tip" role="note">
+              <strong>Menu is now organised</strong>
+              <span>Open a group to see its pages. Tap the star next to a page to pin it at the top. Press Ctrl+K (or the search button) to jump to any page by name.</span>
+              <button type="button" onClick={dismissNavTip}>Got it</button>
+            </div>
+          )}
+          {pinnedItems.length > 0 && (
+            <div className="sb-pinned" aria-label="Pinned pages">
+              <span className="sb-pinned-title"><Star size={12} aria-hidden="true" /> Pinned</span>
+              {pinnedItems.map(({ href, label, icon: Icon }) => (
+                <div key={href} className="sb-item-wrap">
+                  <Link href={href} className={location === href ? "active" : ""} aria-current={location === href ? "page" : undefined} onClick={() => setMobileOpen(false)}>
+                    <Icon size={15} aria-hidden="true" /><span>{label}</span><NavCount href={href} />
+                  </Link>
+                  <button type="button" className="sb-pin is-on" aria-label={`Unpin ${label}`} title="Unpin" onClick={() => togglePinned(href)}><Star size={12} fill="currentColor" /></button>
+                </div>
+              ))}
+            </div>
+          )}
           {navGroups.map((group) => {
             const items = nav.filter(
               (item) =>
@@ -1122,6 +1170,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
             if (!items.length) return null;
+            items.sort((a, b) => orderOf(a.href) - orderOf(b.href));
             const expanded = openNavGroup === group.id;
             const GroupIcon = group.icon;
             return (
@@ -1132,7 +1181,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                   aria-label={group.label}
                   aria-expanded={expanded}
                   onClick={() => setOpenNavGroup((current) => current === group.id ? "" : group.id)}
-                  title={group.label}
+                  title={`${group.label}: ${group.hint}`}
                 >
                   <GroupIcon size={14} aria-hidden="true" />
                   <span>{group.label}</span>
@@ -1142,8 +1191,8 @@ function Shell({ children }: { children: React.ReactNode }) {
                 {expanded && (
                   <div className="sb-nav-group-items">
                     {items.map(({ href, label, icon: Icon }) => (
+                      <div key={href} className="sb-item-wrap">
                       <Link
-                        key={href}
                         href={href}
                         data-testid={`link-nav-${label.toLowerCase().replaceAll(" ", "-")}`}
                         className={location === href ? "active" : ""}
@@ -1159,6 +1208,8 @@ function Shell({ children }: { children: React.ReactNode }) {
                         {href === "/live-support" && <SupportChatNavBadge />}
                         <NavCount href={href} />
                       </Link>
+                      <button type="button" className={`sb-pin${pins.includes(href) ? " is-on" : ""}`} aria-label={pins.includes(href) ? `Unpin ${label}` : `Pin ${label} to the top`} title={pins.includes(href) ? "Unpin" : "Pin to the top"} onClick={() => togglePinned(href)}><Star size={12} fill={pins.includes(href) ? "currentColor" : "none"} /></button>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -1348,6 +1399,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <SupportChatAlerts />
         <ComplaintAlerts role={me?.role} />
         <SoundEvents />
+        <AlertOverlay />
         <SoundDock />
         <FeatureRequestAlerts role={me?.role} />
         {user && <PortalQuickLinks />}
@@ -4094,6 +4146,7 @@ function MessageTicks({ status }: { status?: string }) {
 }
 
 function Chat() {
+  const chatPeople = usePeople();
   const confirmDelete = useConfirmDelete();
   const qc = useQueryClient();
   const me = useCurrentMember();
@@ -4565,7 +4618,7 @@ function Chat() {
                           {!isMine &&
                             (startsGroup ? (
                               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-extrabold text-primary">
-                                {message.senderName.slice(0, 2).toUpperCase()}
+                                {chatName(message.senderName).slice(0, 2).toUpperCase()}
                               </div>
                             ) : (
                               <div className="h-7 w-7 shrink-0" aria-hidden="true" />
@@ -4573,8 +4626,12 @@ function Chat() {
                           <div className={`chat-bubble ${isMine ? "chat-bubble-out" : "chat-bubble-in"}`}>
                             {!isMine && startsGroup && (
                               <div className="chat-who">
-                                <span>{message.senderName}</span>
-                                {senderRole !== "member" && <RoleBadge role={senderRole} />}
+                                <span>{chatName(message.senderName)}</span>
+                                {(() => {
+                                  const who = chatPeople.data?.find((x) => x.id === m.senderId);
+                                  const job = (who?.jobTitle ?? "").trim();
+                                  return job ? <span className="chat-role">· {job}</span> : senderRole !== "member" ? <RoleBadge role={senderRole} /> : null;
+                                })()}
                               </div>
                             )}
                             {message.quotedBody && <div className="chat-quote">{message.quotedBody}</div>}
@@ -6723,6 +6780,16 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/alaris"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <AlarisHubPage />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/hr"
           component={() => (
             <ProtectedPage>
@@ -6871,6 +6938,30 @@ function AppRouter() {
                   <TrafficMoney />
                 </Suspense>
               </BillingAccess>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/change-management"
+          component={() => (
+            <ProtectedPage>
+              <NocViewOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <ChangeManagementPage />
+                </Suspense>
+              </NocViewOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/war-room"
+          component={() => (
+            <ProtectedPage>
+              <NocViewOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <WarRoomPage />
+                </Suspense>
+              </NocViewOnly>
             </ProtectedPage>
           )}
         />

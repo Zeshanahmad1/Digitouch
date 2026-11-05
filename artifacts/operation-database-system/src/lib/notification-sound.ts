@@ -99,3 +99,13 @@ export const getSharedAudioContext = (): AudioContext | null => getContext();
 
 /** False when "Notification sounds" is switched off in Settings. */
 export const notificationSoundsOn = (): boolean => notificationSoundsEnabled;
+
+/**
+ * Browsers keep audio locked until the person touches the page once. Unlock (and re-unlock after the tab sleeps) on the
+ * first tap, click or key press anywhere, so the first real alert is never silent.
+ */
+if (typeof window !== "undefined") {
+  const unlock = () => { try { getContext(); } catch { /* audio unavailable */ } };
+  for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, unlock, { passive: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) unlock(); });
+}

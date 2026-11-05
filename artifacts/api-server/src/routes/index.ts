@@ -51,6 +51,9 @@ import hrRouter from "./hr";
 import complianceRouter from "./compliance";
 import bonusRouter from "./bonus";
 import performanceRouter from "./performance";
+import alarisRouter from "./alaris";
+import warRoomRouter from "./war-room";
+import changeMgmtRouter from "./change-mgmt";
 import financePlusRouter from "./finance-plus";
 import hrPlusRouter from "./hr-plus";
 import directionRouter from "./direction";
@@ -129,6 +132,12 @@ router.use(hrRouter);
 router.use(complianceRouter);
 router.use(bonusRouter);
 router.use(performanceRouter);
+// Phase 9: Alaris Labs hub (role-aware tabs; each route checks its own tab).
+router.use(alarisRouter);
+// Phase 12: Incident War Room (NOC desk and managers; the CEO reads only).
+router.use(warRoomRouter);
+// Phase 13: Change Management (NOC desk and managers; the CEO reads only).
+router.use(changeMgmtRouter);
 // Phase 8: vendor bills, payroll, payslips, P&L / HR appraisals and roster / Direction Center. Each guards its own routes.
 router.use(financePlusRouter);
 router.use(hrPlusRouter);

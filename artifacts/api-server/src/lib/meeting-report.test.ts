@@ -134,3 +134,22 @@ test("sse parser handles events split across chunks and ignores noise", () => {
   assert.deepEqual(got[2], { a: 2 });
   assert.equal((got[1] as any).delta.text, "Hel");
 });
+
+test("the free engine finds topics, decisions, actions with owner and due date, and risks", async () => {
+  const { offlineReport } = await import("./meeting-report");
+  const seg = (seq: number, speaker: string, english: string) => ({ seq, at: new Date(Date.UTC(2026, 0, 1, 10, seq)).toISOString(), speaker, lang: "en", text: english, english, translated: false });
+  const r = offlineReport("Sync", [
+    seg(1, "Ayesha Khan", "The Alaris route to Vodafone shows high latency since morning."),
+    seg(2, "Bilal Raza", "We agreed to move the Vodafone traffic to the backup route today."),
+    seg(3, "Bilal Raza", "Bilal will update the Alaris route priority by tomorrow, it is urgent."),
+    seg(4, "Ayesha Khan", "There is a risk of delayed delivery reports for the Vodafone customer."),
+    seg(5, "Ayesha Khan", "Who will inform the customer about the Alaris latency?"),
+  ] as any);
+  assert.ok(r.decisions.length >= 1);
+  assert.ok(r.risks.length >= 1);
+  const a = r.actions.find((x) => /priority/i.test(x.task));
+  assert.ok(a && a.owner === "Bilal" && /tomorrow/i.test(a.due) && a.priority === "High");
+  assert.ok(r.topics.length >= 1);
+  assert.equal(r.questions.length, 1);
+  assert.ok(!/AI key/i.test(r.overview));
+});

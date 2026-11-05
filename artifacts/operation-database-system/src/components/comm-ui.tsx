@@ -47,12 +47,16 @@ export const COMM_CSS = `
 .dm-msg{display:flex}.dm-msg.me{justify-content:flex-end}
 .dm-b{width:fit-content;max-width:82%;padding:6px 10px 4px;border-radius:12px;border:2px solid hsl(var(--border));background:hsl(var(--card));font-size:13px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
 .dm-msg.me .dm-b{background:color-mix(in srgb,hsl(var(--primary)) 14%,hsl(var(--card)));border-color:hsl(var(--primary)/.2)}
-.dm-who{display:block;font-size:11px;font-weight:800;color:hsl(var(--primary))}
+.dm-who{display:block;margin-bottom:2px;font-size:12px;font-weight:800;color:hsl(var(--primary))}
+.dm-role{font-weight:600;color:hsl(var(--muted-foreground))}
 .dm-meta{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:1px;font-size:10px;color:hsl(var(--muted-foreground))}
 .dm-tick{display:inline-flex}.dm-tick.read{color:#2563eb}.dm-tick.sent,.dm-tick.delivered{color:hsl(var(--muted-foreground))}
 .dm-typing{height:18px;padding:0 12px;font-size:11px;font-style:italic;color:hsl(var(--muted-foreground));background:hsl(var(--muted))}
 .dm-form{display:flex;gap:6px;padding:8px;border-top:2px solid hsl(var(--border));background:hsl(var(--card))}
 .dm-form textarea{flex:1;resize:none;max-height:90px;padding:7px 10px;border-radius:10px;border:1px solid hsl(var(--border));background:hsl(var(--background));color:inherit;font:inherit;font-size:13px;outline:none}
+.dm-form textarea{font-size:15px}
+.dm-form textarea::placeholder{color:hsl(220 12% 34%);opacity:1;font-size:15px}
+:root.dark .dm-form textarea::placeholder{color:hsl(215 18% 76%);opacity:1}
 .dm-form textarea:focus{border-color:hsl(var(--primary))}
 .dm-send{padding:0 12px;border-radius:10px;border:0;background:hsl(var(--primary));color:hsl(var(--primary-foreground));font-weight:800;font-size:12px;cursor:pointer}
 .dm-send:disabled{opacity:.5;cursor:not-allowed}

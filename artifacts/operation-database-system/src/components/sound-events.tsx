@@ -2,16 +2,27 @@
 import { useEffect } from "react";
 import { onLive } from "@/lib/live-events";
 import { playSound, soundForNotification, soundForTicketEvent } from "@/lib/alert-sounds";
+import { playMessageAlert } from "@/lib/notification-sound";
+import { announce } from "@/lib/alert-overlay";
+import { useCurrentMember } from "@/hooks/use-current-member";
 
 /** Plays the right alert sound for live events: alarms (by severity), new tickets, customer replies, SLA, escalations, assignments. Renders nothing. */
 export function SoundEvents() {
+  const meId = useCurrentMember()?.id;
   useEffect(() => {
     const offs = [
-      onLive("tickets-changed", (e) => { const id = soundForTicketEvent(String(e?.reason ?? ""), e?.severity); if (id) playSound(id); }),
-      onLive("followup", () => playSound("followup")),
-      onLive("notify", (e) => playSound(soundForNotification(String(e?.title ?? "")))),
+      // A message from someone else (direct, channel or team chat) rings once; your own messages never do.
+      onLive("chat", (e) => {
+        if (meId !== undefined && Number(e?.senderId) === Number(meId)) return;
+        announce({ title: "New message", detail: e?.senderName ? `from ${String(e.senderName).split(/[\s@]+/)[0]}` : undefined, tone: "info", href: "/chat" });
+        try { if (localStorage.getItem("ops-chat-sound-muted") === "1") return; } catch { /* ignore */ }
+        playMessageAlert();
+      }),
+      onLive("tickets-changed", (e) => { const id = soundForTicketEvent(String(e?.reason ?? ""), e?.severity); if (id) playSound(id, { detail: e?.reason === "alarm" ? `Severity ${String(e?.severity ?? "").toUpperCase() || "unknown"}` : "A customer ticket just came in" }); }),
+      onLive("followup", (e) => playSound("followup", { detail: [e?.ticketReference, e?.from ? `from ${e.from}` : ""].filter(Boolean).join(" · ") || undefined })),
+      onLive("notify", (e) => playSound(soundForNotification(String(e?.title ?? "")), { detail: String(e?.title ?? "") || undefined, href: typeof e?.link === "string" && e.link.startsWith("/") ? e.link : undefined })),
     ];
     return () => offs.forEach((off) => off());
-  }, []);
+  }, [meId]);
   return null;
 }

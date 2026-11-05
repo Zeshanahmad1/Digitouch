@@ -19,6 +19,7 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import { db, operationRecordsTable } from "@workspace/db";
+import { bumpRecords, cachedRead } from "./records-cache";
 import { publish, publishTo } from "./realtime";
 import { logger } from "./logger";
 import { resolveAssignedNocLevel } from "./roles";
@@ -48,6 +49,9 @@ const asArray = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => clean
 
 /* ------------------------------ storage ------------------------------ */
 export async function rows(entity: string): Promise<Row[]> {
+  return cachedRead(entity, "noc", () => rowsUncached(entity));
+}
+async function rowsUncached(entity: string): Promise<Row[]> {
   return (await db
     .select()
     .from(operationRecordsTable)
@@ -62,10 +66,16 @@ export async function getRow(entity: string, id: number): Promise<Row | undefine
   return r as Row | undefined;
 }
 export async function insertRow(entity: string, payload: Payload): Promise<Row> {
+  try { return await insertRowRaw(entity, payload); } finally { bumpRecords(entity); }
+}
+async function insertRowRaw(entity: string, payload: Payload): Promise<Row> {
   const [r] = await db.insert(operationRecordsTable).values({ entity, payload }).returning();
   return r as Row;
 }
 export async function saveRow(entity: string, id: number, payload: Payload): Promise<Row | undefined> {
+  try { return await saveRowRaw(entity, id, payload); } finally { bumpRecords(entity); }
+}
+async function saveRowRaw(entity: string, id: number, payload: Payload): Promise<Row | undefined> {
   const [r] = await db
     .update(operationRecordsTable)
     .set({ payload, updatedAt: new Date() })
@@ -74,6 +84,9 @@ export async function saveRow(entity: string, id: number, payload: Payload): Pro
   return r as Row | undefined;
 }
 export async function deleteRow(entity: string, id: number): Promise<boolean> {
+  try { return await deleteRowRaw(entity, id); } finally { bumpRecords(entity); }
+}
+async function deleteRowRaw(entity: string, id: number): Promise<boolean> {
   const d = await db
     .delete(operationRecordsTable)
     .where(and(eq(operationRecordsTable.entity, entity), eq(operationRecordsTable.id, id)))

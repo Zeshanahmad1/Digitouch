@@ -329,7 +329,7 @@ export function MeetingAiPanel({ meetingId, title }: { meetingId: number | "gene
         if (e.t === "delta") setLiveReport((cur) => cur + (e.text ?? ""));
         else if (e.t === "replace") setLiveReport(e.text ?? "");
         else if (e.t === "error") setReportMsg(e.message ?? "The report could not be written.");
-        else if (e.t === "done" && e.offline) setReportMsg("Written without AI (no AI key is set on the server), so it is a basic summary.");
+        else if (e.t === "done" && e.offline) setReportMsg("Report ready (built-in free engine: topics, decisions, action items, risks). Download it as PDF, Word or Excel.");
       });
       merge(await apiFetch<AiState>(`${base}/state?since=${sinceRef.current}`));
     } catch (err) {
@@ -385,7 +385,7 @@ export function MeetingAiPanel({ meetingId, title }: { meetingId: number | "gene
       <div className="ai-status" role="status">
         <span className={`ai-dot ${active ? "is-live" : ""}`} aria-hidden="true" />
         {active ? `Listening${state?.startedBy ? ` · started by ${state.startedBy}` : ""}` : "Not running — start it to transcribe and summarize this meeting."}
-        {state && <span className="ai-chip">{state.llm ? "AI answers" : "Offline answers"}</span>}
+        {state && <span className="ai-chip">{state.llm ? "AI answers" : "Free built-in AI"}</span>}
       </div>
 
       <div className="ai-controls">
@@ -409,9 +409,6 @@ export function MeetingAiPanel({ meetingId, title }: { meetingId: number | "gene
         </label>
       </div>
 
-      {state && !state.llm && (
-        <p className="ai-warn" role="status"><TriangleAlert size={13} /> The AI is not switched on for this server, so reports are basic. The administrator can add <code>ANTHROPIC_API_KEY</code> in Replit Secrets for full AI summaries.</p>
-      )}
       {!SpeechCtor && (
         <p className="ai-warn" role="alert"><TriangleAlert size={13} /> This browser cannot capture speech. Use Chrome or Edge to speak into the transcript; you can still read it and ask questions.</p>
       )}

@@ -88,4 +88,5 @@ export function hexDecode(t: string): { text: string } | { error: string } {
   try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))) }; } catch { return { error: "Those bytes are not valid UTF-8 text." }; }
 }
 export const htmlEscape = (t: string): string => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-export const htmlUnescape = (t: string): string => t.replace(/&(amp|lt|gt|quot|#39);/g, (_, k) => (({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" } as Record<string, string>)[k] as string));
+const HTML_UNESCAPE: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+export const htmlUnescape = (t: string): string => t.replace(/&(amp|lt|gt|quot|#39);/g, (_m: string, k: string) => HTML_UNESCAPE[k] ?? "");

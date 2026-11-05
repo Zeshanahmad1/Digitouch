@@ -4,6 +4,7 @@
  */
 import { playTones, type Tone } from "./notification-sound.ts";
 import { getPrefs } from "./sound-prefs.ts";
+import { announce, type AlertTone } from "./alert-overlay.ts";
 
 export type SoundId =
   | "ticket-new" | "ticket-assigned" | "followup" | "alarm-p1" | "alarm-p2" | "alarm-low"
@@ -47,16 +48,32 @@ const lastPlayed = new Map<SoundId, number>();
  * (a burst of events must not become a burst of noise). `force` is for the Test buttons.
  * Returns true when the sound was played (or would have been, if the browser has audio).
  */
-export function playSound(id: SoundId, opts: { force?: boolean; now?: number } = {}): boolean {
+const TONE: Record<SoundId, AlertTone> = {
+  "alarm-p1": "critical", "alarm-p2": "critical", "alarm-low": "warn", "sla-breach": "critical", escalation: "warn", "sla-warning": "warn",
+  "ticket-new": "info", "ticket-assigned": "info", followup: "info", reminder: "info", notify: "info", success: "ok",
+};
+const PAGE: Partial<Record<SoundId, string>> = {
+  "alarm-p1": "/alarms", "alarm-p2": "/alarms", "alarm-low": "/alarms", "sla-breach": "/tickets", "sla-warning": "/tickets", escalation: "/escalations",
+  "ticket-new": "/tickets", "ticket-assigned": "/tickets", followup: "/tickets", reminder: "/tasks",
+};
+
+/**
+ * Plays one alert sound AND shows a 5-second card saying what it is. The card appears even if that sound is switched off
+ * (a muted sound is still news); it stays quiet only when the same alert just fired (a burst must not become a burst of noise).
+ * `detail` / `href` add the specifics (which ticket, who). `force` is for the Test buttons.
+ * Returns true when the sound was played (or would have been, if the browser has audio).
+ */
+export function playSound(id: SoundId, opts: { force?: boolean; now?: number; detail?: string; href?: string } = {}): boolean {
   const def = SOUNDS[id];
   if (!def) return false;
   const now = opts.now ?? Date.now();
   if (!opts.force) {
-    if (getPrefs().muted[id]) return false;
     const last = lastPlayed.get(id);
     if (last !== undefined && now - last < def.cooldownMs) return false;
   }
   lastPlayed.set(id, now);
+  announce({ title: def.label, detail: opts.detail, tone: TONE[id], href: opts.href ?? PAGE[id] });
+  if (!opts.force && getPrefs().muted[id]) return false;
   playTones(def.tones);
   return true;
 }

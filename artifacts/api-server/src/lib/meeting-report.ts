@@ -3,7 +3,7 @@
  * the screen renders, and the PDF / Word / Excel exports are built from. Keeping ONE shape means a report looks the same
  * everywhere and the exports never disagree with what people saw on screen.
  */
-import { summarize, type Segment } from "./meeting-ai-core";
+import { summarize, tokenize, type Segment } from "./meeting-ai-core";
 
 export type ReportAction = { task: string; owner: string; due: string; priority: string };
 export type ReportTopic = { heading: string; points: string[] };
@@ -128,21 +128,72 @@ export function reportToMarkdown(r: Report): string {
   ].join("\n");
 }
 
-/* ------------------------- offline fallback (no AI key) ------------------------- */
-/** Same shape as the AI report, built with the local heuristics, so the feature still produces something useful offline. */
+/* ------------------------- free built-in engine (no AI key, no cost) ------------------------- */
+const DECISION = /\b(?:decided|decide|agreed|agree|approved|approve|finali[sz]ed|confirmed|go(?:ing)? with|we(?:'ll| will) (?:go|use|take|move)|resolved|faisla|tay (?:hua|kar)|final hai)\b/i;
+const RISK = /\b(?:risk|issue|problem|delay(?:ed)?|blocked|blocker|concern(?:ed)?|outage|down|fail(?:ed|ure|ing)?|loss|critical|urgent|escalat\w*|complain\w*|penalt\w*|masla|mushkil|dikkat)\b/i;
+const TASK = /\b(?:will|need to|needs to|have to|must|should|let'?s|please|action|follow[\s-]?up|deadline|due|karna hai|karna ho ga|kar dena|bhej(?:na|o|ein)|check karo|zaroori)\b/i;
+const DUE = /\b(?:today|tonight|tomorrow|eod|end of (?:day|week|month)|next (?:week|month)|this (?:week|month)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|in \d+ (?:day|days|hour|hours|week|weeks)|by \w+|aaj|kal|parson|is hafte)\b/i;
+const HIGH = /\b(?:urgent|asap|immediately|critical|right away|high priority|abhi|foran)\b/i;
+const LOW = /\b(?:when possible|later|no rush|low priority|whenever)\b/i;
+const ONLYFILLER = /^(?:ok(?:ay)?|yes|yeah|no|right|sure|thanks?|thank you|hello|hi|hey|alright|hmm+|uh+|um+)[.!?,\s]*$/i;
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+type Sent = { speaker: string; text: string };
+function sentencesOf(segments: Segment[]): Sent[] {
+  const out: Sent[] = [];
+  for (const g of segments) {
+    for (const part of g.english.split(/(?<=[.!?؟])\s+/).map((x) => x.trim()).filter(Boolean)) {
+      if (ONLYFILLER.test(part) || part.split(/\s+/).length < 4) continue;
+      out.push({ speaker: g.speaker, text: part });
+    }
+  }
+  return out;
+}
+const clipText = (t: string, n = 200) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+const isQ = (t: string) => /[?؟]\s*$/.test(t.trim());
+function uniq<T>(list: T[], key: (x: T) => string): T[] {
+  const seen = new Set<string>();
+  return list.filter((x) => { const k = key(x).toLowerCase().replace(/\W+/g, " ").trim(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** Local, instant, free: the same report shape as the AI writes, built from what was actually said. */
 export function offlineReport(title: string, segments: Segment[]): Report {
   const s = summarize(segments, { maxKeyPoints: 8, maxBullets: 12 });
   const bullets = (md: string) => md.split("\n").map((l) => l.trim()).filter((l) => /^(?:[-*]|\d+[.)])\s/.test(l)).map(strip);
-  const actions: ReportAction[] = bullets(s.bullets).map((b) => {
-    const m = /^(.*?)\s*_?\(([^)]+)\)_?$/.exec(b);
-    return { task: (m ? m[1] : b).trim(), owner: m ? m[2].trim() : "Unassigned", due: "Not set", priority: "Medium" };
-  });
-  const keyPoints = bullets(s.keyPoints);
-  const questions = segments.filter((g) => /[?؟]\s*$/.test(g.english.trim())).map((g) => `${g.speaker}: ${g.english.trim()}`).slice(0, 8);
+  const sents = sentencesOf(segments);
+  const statements = sents.filter((x) => !isQ(x.text));
   const speakers = [...new Set(segments.map((g) => g.speaker))];
-  return {
-    title,
-    overview: segments.length ? `${segments.length} statements from ${speakers.join(", ") || "participants"}. This summary was prepared without AI; connect an AI key for a full written report.` : "",
-    keyPoints, topics: [], decisions: [], actions, questions, risks: [],
-  };
+
+  const decisions = uniq(statements.filter((x) => DECISION.test(x.text)), (x) => x.text).slice(0, 8).map((x) => `${clipText(x.text)} (${x.speaker})`);
+  const risks = uniq(statements.filter((x) => RISK.test(x.text) && !DECISION.test(x.text)), (x) => x.text).slice(0, 8).map((x) => `${clipText(x.text)} (${x.speaker})`);
+
+  const names = speakers.map((n) => n.split(/\s+/)[0]).filter((n) => n && n.length > 1);
+  const actions: ReportAction[] = uniq(statements.filter((x) => TASK.test(x.text)), (x) => x.text).slice(0, 12).map((x) => {
+    const lead = /^([A-Z][a-z]+)\s+(?:will|needs to|has to|should|to)\b/.exec(x.text)?.[1];
+    const owner = lead && names.some((n) => n.toLowerCase() === lead.toLowerCase()) ? lead : /^(?:i|main)\b/i.test(x.text) ? x.speaker : x.speaker;
+    const due = DUE.exec(x.text)?.[0];
+    return { task: clipText(x.text.replace(/^(?:ok(?:ay)?|so|and|also)[,\s]+/i, "")), owner, due: due ? cap(due) : "Not set", priority: HIGH.test(x.text) ? "High" : LOW.test(x.text) ? "Low" : "Medium" };
+  });
+
+  // Topics: the most repeated content words that appear in at least two sentences, each gathering its own sentences.
+  const freq = new Map<string, Set<number>>();
+  statements.forEach((x, i) => { for (const t of new Set(tokenize(x.text))) { if (t.length < 4) continue; (freq.get(t) ?? freq.set(t, new Set()).get(t)!).add(i); } });
+  const ranked = [...freq.entries()].filter(([, v]) => v.size >= 2).sort((a, b) => b[1].size - a[1].size);
+  const used = new Set<number>();
+  const topics: ReportTopic[] = [];
+  for (const [word, idx] of ranked) {
+    if (topics.length >= 5) break;
+    const fresh = [...idx].filter((i) => !used.has(i));
+    if (fresh.length < 2) continue;
+    fresh.slice(0, 4).forEach((i) => used.add(i));
+    topics.push({ heading: cap(word), points: fresh.slice(0, 4).map((i) => clipText(statements[i].text)) });
+  }
+
+  const questions = uniq(segments.filter((g) => isQ(g.english)).map((g) => ({ t: `${g.speaker}: ${g.english.trim()}` })), (x) => x.t).map((x) => x.t).slice(0, 8);
+  const minutes = segments.length > 1 ? Math.max(1, Math.round((Date.parse(segments[segments.length - 1].at) - Date.parse(segments[0].at)) / 60000)) : 0;
+  const topicNames = topics.map((t) => t.heading.toLowerCase()).slice(0, 4);
+  const overview = segments.length
+    ? `${segments.length} statements from ${speakers.join(", ") || "participants"}${Number.isFinite(minutes) && minutes > 0 ? ` over about ${minutes} min` : ""}.${topicNames.length ? ` Main topics: ${topicNames.join(", ")}.` : ""} ${decisions.length} decision(s), ${actions.length} action item(s), ${questions.length} open question(s).`
+    : "";
+  return { title, overview, keyPoints: bullets(s.keyPoints), topics, decisions, actions: actions.length ? actions : bullets(s.bullets).map((b) => ({ task: b.replace(/\s*_?\([^)]*\)_?$/, ""), owner: "Unassigned", due: "Not set", priority: "Medium" })), questions, risks };
 }

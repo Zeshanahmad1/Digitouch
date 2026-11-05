@@ -4,7 +4,10 @@
  * Every number comes from the same endpoints "My day" already uses (shared react-query cache, one refresh every 30 seconds).
  * An endpoint the person's role may not open simply counts as 0. Nothing is estimated.
  */
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { clampSeen, getSeen, markCurrentSeen, setSeen, subscribeSeen, unseen } from "@/lib/seen-badges";
 import { apiFetch } from "@/lib/api-fetch";
 import { poll } from "@/lib/poll";
 import { useCurrentMemberState } from "@/hooks/use-current-member";
@@ -60,10 +63,39 @@ export async function loadWorkspace(qc: any, role: string) {
   return { meetings, notices, acks, chats, tickets, alarms, tasks, hr, rec, fin };
 }
 
-export function useNavCounts() {
+function useRawNavCounts() {
   const qc = useQueryClient();
   const { member } = useCurrentMemberState();
   const role = String(member?.role ?? "");
   const q = useQuery({ queryKey: ["nb-counts", role], enabled: !!role, refetchInterval: poll(30000), retry: false, staleTime: 15_000, queryFn: async () => deriveWorkspace(await loadWorkspace(qc, role), role) });
   return q.data ?? null;
+}
+
+/**
+ * Badges show only what is NEW since the page was last opened: opening a page clears its badge at once,
+ * a new message / ticket / alarm brings it back. Mounted once in the layout so it also runs while the page stays open.
+ */
+export function useBadgeSeenWatcher() {
+  const raw = useRawNavCounts();
+  const [location] = useLocation();
+  useEffect(() => {
+    if (!raw) return;
+    const counts: Record<string, number> = {};
+    for (const [href, v] of Object.entries(raw.nav)) counts[href] = v.n;
+    setSeen(markCurrentSeen(clampSeen(getSeen(), counts), counts, location));
+  }, [raw, location]);
+}
+
+export function useNavCounts() {
+  const raw = useRawNavCounts();
+  const seen = useSyncExternalStore(subscribeSeen, getSeen, getSeen);
+  return useMemo(() => {
+    if (!raw) return null;
+    const nav: Record<string, { n: number; warn?: boolean }> = {};
+    for (const [href, v] of Object.entries(raw.nav)) {
+      const n = unseen(v.n, seen[href]);
+      nav[href] = { n, warn: v.warn && n > 0 };
+    }
+    return { ...raw, nav };
+  }, [raw, seen]);
 }

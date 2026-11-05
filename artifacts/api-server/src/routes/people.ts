@@ -15,6 +15,7 @@
  * /api request, loads the team member, blocks suspended and read-only accounts, and applies the Cloud Administrator's
  * page switches. Private chats and calls only ever go to their two participants (publishTo), never broadcast.
  */
+import { displayName } from "../lib/display-name";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { clerkClient, getAuth } from "@clerk/express";
 import { activity, canViewConversation, create, markConversationDelivered, one, records, remove, update, withDates, type Stored } from "./operation";
@@ -36,7 +37,7 @@ function need(req: Request, res: Response): Stored | null {
   return m;
 }
 const isActive = (m: Stored): boolean => String(m.payload.status ?? "active") === "active";
-const nameOf = (m: Stored | undefined): string => String(m?.payload.name ?? "Operator");
+const nameOf = (m: Stored | undefined): string => displayName(m?.payload.name, m?.payload.email);
 const ADMIN_ROLES = ["admin", "super_admin", "superadmin"];
 
 // Small keyed lock: two requests for the same thing at the same moment run one after the other.

@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { getAuth, clerkClient } from "@clerk/express";
 import { db, operationRecordsTable } from "@workspace/db";
+import { bumpRecords, cachedRead } from "../lib/records-cache";
 import { touchAgentActivity } from "../lib/noc-engine";
 
 const router: IRouter = Router();
@@ -72,6 +73,9 @@ function stored(record: typeof operationRecordsTable.$inferSelect): Stored {
 }
 
 async function records(entity: string): Promise<Stored[]> {
+  return cachedRead(entity, "mg", () => recordsUncached(entity));
+}
+async function recordsUncached(entity: string): Promise<Stored[]> {
   const rows = await db
     .select()
     .from(operationRecordsTable)
@@ -95,6 +99,9 @@ async function one(entity: string, id: number): Promise<Stored | undefined> {
 }
 
 async function create(entity: string, payload: Payload): Promise<Stored> {
+  try { return await createRaw(entity, payload); } finally { bumpRecords(entity); }
+}
+async function createRaw(entity: string, payload: Payload): Promise<Stored> {
   const [row] = await db
     .insert(operationRecordsTable)
     .values({ entity, payload })
@@ -102,7 +109,10 @@ async function create(entity: string, payload: Payload): Promise<Stored> {
   return stored(row);
 }
 
-async function update(
+async function update(entity: string, id: number, payload: Payload): Promise<Stored | undefined> {
+  try { return await updateRaw(entity, id, payload); } finally { bumpRecords(entity); }
+}
+async function updateRaw(
   entity: string,
   id: number,
   payload: Payload,

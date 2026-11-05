@@ -1,8 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
+import { displayName } from "../lib/display-name";
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request } from "express";
 import { getAuth, clerkClient } from "@clerk/express";
 import { db, operationRecordsTable } from "@workspace/db";
+import { bumpRecords, cachedRead } from "../lib/records-cache";
 import {
   CreateConversationBody,
   CreateDatabaseBody,
@@ -207,6 +209,9 @@ function memberView(record: Stored): Payload {
 }
 
 export async function records(entity: string): Promise<Stored[]> {
+  return cachedRead(entity, "op", () => recordsUncached(entity));
+}
+async function recordsUncached(entity: string): Promise<Stored[]> {
   const result = await db
     .select()
     .from(operationRecordsTable)
@@ -232,7 +237,10 @@ export async function one(
   return result ? stored(result) : undefined;
 }
 
-export async function create(
+export async function create(entity: string, payload: Payload): Promise<Stored> {
+  try { return await createRaw(entity, payload); } finally { bumpRecords(entity); }
+}
+async function createRaw(
   entity: string,
   payload: Payload,
 ): Promise<Stored> {
@@ -243,7 +251,10 @@ export async function create(
   return stored(result);
 }
 
-export async function update(
+export async function update(entity: string, id: number, payload: Payload): Promise<Stored | undefined> {
+  try { return await updateRaw(entity, id, payload); } finally { bumpRecords(entity); }
+}
+async function updateRaw(
   entity: string,
   id: number,
   payload: Payload,
@@ -262,6 +273,9 @@ export async function update(
 }
 
 export async function remove(entity: string, id: number): Promise<boolean> {
+  try { return await removeRaw(entity, id); } finally { bumpRecords(entity); }
+}
+async function removeRaw(entity: string, id: number): Promise<boolean> {
   const deleted = await db
     .delete(operationRecordsTable)
     .where(
@@ -2732,7 +2746,7 @@ router.post(
     const item = await create("chat-message", {
       conversationId,
       senderId: member?.id ?? 0,
-      senderName: String(member?.payload.name ?? "Operator"),
+      senderName: displayName(member?.payload.name, member?.payload.email),
       senderEmail: member?.payload.email ?? null,
       senderRole: member?.payload.role ?? "member",
       body: params.data.body,
@@ -2747,7 +2761,7 @@ router.post(
       conversationId,
       messageId: item.id,
       senderId: Number(member?.id ?? 0),
-      senderName: String(member?.payload.name ?? "Operator"),
+      senderName: displayName(member?.payload.name, member?.payload.email),
     });
     // @mentions: tell each named person who can actually see this conversation. Never blocks sending.
     try {
@@ -3557,6 +3571,7 @@ router.delete("/admin/system-log", async (req, res): Promise<void> => {
   await db
     .delete(operationRecordsTable)
     .where(eq(operationRecordsTable.entity, "activity"));
+  bumpRecords("activity");
   res.status(204).end();
 });
 

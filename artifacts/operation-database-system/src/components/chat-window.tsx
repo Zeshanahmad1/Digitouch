@@ -7,12 +7,15 @@ import { dispatchWindows, startVoiceCall } from "@/lib/comm-store";
 import { activeTypers, chatDayKey, chatDayLabel, chatTime, tickOf, typingLabel, type ChatWin, type Tick } from "@/lib/chat-windows";
 import { usePeople } from "@/hooks/use-people";
 import { Avatar } from "@/components/comm-ui";
+import { displayName } from "@/lib/display-name";
+import { roleLabel } from "@/hooks/use-current-member";
 
 interface Msg {
   id: number;
   body: string;
   senderId: number;
   senderName: string;
+  senderRole?: string;
   createdAt: string;
   deliveryStatus?: string;
   attachmentUrl?: string | null;
@@ -186,7 +189,7 @@ export function ChatWindow({ win, meId }: { win: ChatWin; meId: number }) {
       <div className="dm-head" onClick={() => dispatchWindows({ type: "toggle", conversationId: id })}>
         {win.peer ? <Avatar name={win.title} imageUrl={peer?.imageUrl ?? win.peer.imageUrl} size={28} state={peer?.online ? (peer.inCall ? "call" : "on") : "off"} /> : <span className="dm-ib" aria-hidden="true">#</span>}
         <div className="t">
-          <b>{win.title}</b>
+          <b>{win.kind === "channel" ? win.title : displayName(win.title)}</b>
           <small aria-live="polite">{subtitle}</small>
         </div>
         {direct && win.peer && (
@@ -229,7 +232,11 @@ export function ChatWindow({ win, meId }: { win: ChatWin; meId: number }) {
                   {newDay && <div className="dm-day">{chatDayLabel(m.createdAt)}</div>}
                   <div className={`dm-msg${mine ? " me" : ""}`}>
                     <div className="dm-b">
-                      {!mine && win.kind === "channel" && (newDay || prev?.senderId !== m.senderId) && <span className="dm-who">{m.senderName}</span>}
+                      {!mine && (newDay || prev?.senderId !== m.senderId) && (() => {
+                        const p = people.data?.find((x) => x.id === m.senderId);
+                        const title = (p?.jobTitle || "").trim() || (p?.role || m.senderRole ? roleLabel((p?.role ?? m.senderRole) as any) : "");
+                        return <span className="dm-who">{displayName(p?.name ?? m.senderName)}{title ? <span className="dm-role"> · {title}</span> : null}</span>;
+                      })()}
                       {m.body}
                       {m.attachmentUrl && (
                         <a href={m.attachmentUrl} download={m.attachmentName ?? "attachment"} style={{ display: "block", fontSize: 11, fontWeight: 700 }}>
