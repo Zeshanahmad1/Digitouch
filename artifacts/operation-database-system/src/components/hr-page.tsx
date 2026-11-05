@@ -14,6 +14,8 @@ import { useCurrentMemberState } from "@/hooks/use-current-member";
 
 const RecruitmentTab = lazy(() => import("@/components/recruitment-page"));
 const LifecycleTab = lazy(() => import("@/components/hr-lifecycle"));
+const AppraisalsTab = lazy(() => import("@/components/hr-plus").then((m) => ({ default: m.AppraisalsTab })));
+const RosterTab = lazy(() => import("@/components/hr-plus").then((m) => ({ default: m.RosterTab })));
 const Recruitment = (p: any) => <Suspense fallback={<Loader2 className="animate-spin" size={16} />}><RecruitmentTab {...p} /></Suspense>;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "—");
 const ROLE = { member: "NOC agent", admin: "Operations Manager", super_admin: "Senior Operations Manager", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator", finance_manager: "Finance Manager", hr_manager: "HR Manager" };
@@ -36,7 +38,7 @@ export default function HrPage() {
 function Inner({ write, role, me }: any) {
   const TABCOUNT = useTabCounts("hr");
   const [tab, setTab] = useState("overview");
-  const tabs = [["overview", "Overview"], ["employees", "Employees"], ["departments", "Departments"], ["checklists", "Onboarding & offboarding"], ["leave", "Leave"], ["policy", "Leave policy"], ["attendance", "Attendance"], ["training", "Training & development"], ["recruitment", "Recruitment"], ["lifecycle", "Lifecycle"], ["audit", "Audit"]];
+  const tabs = [["overview", "Overview"], ["employees", "Employees"], ["departments", "Departments"], ["checklists", "Onboarding & offboarding"], ["leave", "Leave"], ["policy", "Leave policy"], ["attendance", "Attendance"], ["training", "Training & development"], ["recruitment", "Recruitment"], ["lifecycle", "Lifecycle"], ["appraisals", "Appraisals"], ["roster", "Roster attendance"], ["audit", "Audit"]];
   return (
     <div className="tk-page" style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
@@ -54,6 +56,8 @@ function Inner({ write, role, me }: any) {
       {tab === "training" && <Training write={write} />}
       {tab === "recruitment" && <Recruitment write={write} role={role} />}
       {tab === "lifecycle" && <Suspense fallback={null}><LifecycleTab write={write} role={role} me={me} /></Suspense>}
+      {tab === "appraisals" && <Suspense fallback={null}><AppraisalsTab write={write} /></Suspense>}
+      {tab === "roster" && <Suspense fallback={null}><RosterTab /></Suspense>}
       {tab === "audit" && <Audit />}
     </div>
   );

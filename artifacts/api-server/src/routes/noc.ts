@@ -11,6 +11,7 @@
  *   everyone else                      : 404
  */
 import { Router, type IRouter, type Request, type Response } from "express";
+import { applySelfProfile } from "../lib/self-profile";
 import {
   AVAILABILITY, E, ENTITY, adapt, apply, buildDashboard, notifyMember, deleteRow, deescalateTicket, escalateTicket, getAgents, getLevels,
   autoLevelAgent, getRow, getSettings, insertRow, loadTicket, logEvent, overrideTicket, routeTicket, rows, runAutoEscalation, saveRow,
@@ -295,15 +296,15 @@ router.patch("/noc/agents/:id", async (req, res) => {
 });
 
 /** Anyone may set their own availability + notification preference. */
+/** Self-service: any signed-in person edits THEIR OWN operational profile (rules in lib/self-profile.ts). Admin-owned fields are ignored. */
 router.patch("/noc/me", async (req, res) => {
   const m = memberOf(req); if (!m) { res.status(401).json({ error: "Unauthorized" }); return; }
-  const b = (req.body ?? {}) as Payload;
   const row = await getRow("team-member", m.id); if (!row) return void notFound(res);
-  const next = { ...row.payload };
-  if (b.availability !== undefined) { if (!(AVAILABILITY as readonly string[]).includes(clean(b.availability))) { res.status(400).json({ error: "Invalid availability." }); return; } next.availability = clean(b.availability); }
-  if (b.notifyEmail !== undefined) next.notifyEmail = b.notifyEmail === true;
-  await saveRow("team-member", m.id, next);
-  res.json((await getAgents()).find((a) => a.id === m.id));
+  const r = applySelfProfile(row.payload, (req.body ?? {}) as Payload);
+  if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+  if (r.changed.length || (req.body as Payload | undefined)?.notifyEmail !== undefined) await saveRow("team-member", m.id, r.next);
+  const agent = (await getAgents()).find((a) => a.id === m.id);
+  res.json({ ...agent, changed: r.changed });
 });
 
 router.get("/noc/me", async (req, res) => {

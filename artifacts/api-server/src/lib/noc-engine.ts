@@ -333,6 +333,7 @@ export type Agent = {
   availability: string; shiftStart: string; shiftEnd: string; managerId: number | null;
   portalAccess: boolean; notifyEmail: boolean; active: boolean; load: number;
   status: string; onDuty: boolean | null; platformOwner: boolean;
+  languages?: string[]; timezone?: string; workNotes?: string;
 };
 
 export async function getAgents(): Promise<Agent[]> {
@@ -367,6 +368,7 @@ export async function getAgents(): Promise<Agent[]> {
       active: clean(p.role) !== "read_only_member" && !["inactive", "suspended", "disabled"].includes(clean(p.status)), load: load.get(m.id) ?? 0,
       status: clean(p.status) || "active",
       onDuty: duty.has(m.id) ? duty.get(m.id)!.onDuty : null,
+      languages: asArray(p.languages), timezone: clean(p.timezone), workNotes: clean(p.workNotes),
     };
   });
 }

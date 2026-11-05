@@ -1,0 +1,46 @@
+<!doctype html><html lang="en" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lamp preview</title>
+<style>:root{--foreground:222 25% 12%;--muted-foreground:220 10% 42%;--background:0 0% 100%;--card:0 0% 100%}
+.dark{--foreground:210 30% 96%;--muted-foreground:215 15% 65%;--background:224 30% 7%;--card:224 25% 11%}
+body{margin:0;font-family:system-ui,sans-serif;background:hsl(var(--background));color:hsl(var(--foreground))}
+.screen{position:relative;isolation:isolate;overflow:hidden;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 8% 10%,hsl(188 80% 45%/.08),transparent 33%),hsl(var(--background))}
+.card{position:relative;z-index:1;width:340px;padding:28px;border-radius:16px;background:hsl(var(--card));border:1px solid hsl(var(--foreground)/.12);box-shadow:0 20px 50px -20px #0007}
+.card h3{margin:0 0 14px;font-size:15px}.card input{width:100%;box-sizing:border-box;margin-bottom:10px;padding:10px;border-radius:8px;border:1px solid hsl(var(--foreground)/.2);background:transparent;color:inherit}
+.card button{width:100%;padding:10px;border:0;border-radius:8px;background:hsl(188 85% 40%);color:#fff;font-weight:700}
+.note{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:11px;color:hsl(var(--muted-foreground))}
+
+.dt-lamp { --dt-lamp: hsl(188 80% 46% / .5); --dt-lamp-bright: hsl(188 85% 40%); --dt-lamp-glow: hsl(188 85% 45% / .28); --dt-lamp-title: hsl(var(--foreground)); }
+.dark .dt-lamp { --dt-lamp: hsl(188 95% 56% / .55); --dt-lamp-bright: hsl(186 100% 72%); --dt-lamp-glow: hsl(188 95% 55% / .3); }
+.dt-lamp { pointer-events: none; overflow: hidden; z-index: 0; }
+.dt-lamp-band { overflow: hidden; }
+.dt-lamp-stage { position: absolute; left: 50%; top: 0; width: 100%; max-width: 64rem; height: 100%; transform: translateX(-50%); }
+.dt-lamp-cone { position: absolute; inset: 0; opacity: 0; transform-origin: 50% 0; filter: blur(14px);
+  background: conic-gradient(from 128deg at 50% 0%, transparent 0deg, var(--dt-lamp) 52deg, transparent 104deg, transparent 360deg);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 92%); mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
+  animation: dt-lamp-cone 1.4s .1s ease-out forwards; }
+.dt-lamp-orb { position: absolute; left: 50%; top: 0; width: 70%; height: 38%; min-height: 3rem; transform: translateX(-50%); opacity: 0; filter: blur(22px);
+  background: radial-gradient(ellipse at 50% 0%, var(--dt-lamp-glow), transparent 70%); animation: dt-lamp-fade 1.6s .2s ease-out forwards; }
+.dt-lamp-line { position: absolute; left: 50%; top: 0; width: min(26rem, 72%); height: 2px; border-radius: 2px; opacity: 0; transform: translateX(-50%) scaleX(.45);
+  background: linear-gradient(90deg, transparent, var(--dt-lamp-bright), transparent); box-shadow: 0 0 16px 2px var(--dt-lamp-glow);
+  animation: dt-lamp-line 1.2s .25s ease-out forwards; }
+.dt-lamp-head { position: absolute; left: 0; right: 0; text-align: center; padding: 0 1rem; opacity: 0; transform: translateY(14px); animation: dt-lamp-rise .9s .55s ease-out forwards; }
+.dt-lamp-title { margin: 0; font-size: clamp(1.5rem, 3.2vw, 2.25rem); font-weight: 600; letter-spacing: -.02em; line-height: 1.15;
+  background: linear-gradient(180deg, hsl(var(--foreground)), hsl(var(--foreground) / .62)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.dt-lamp-sub { margin: .45rem 0 0; font-size: .8rem; color: hsl(var(--muted-foreground)); }
+.dt-lamp-screen .dt-lamp-stage { height: 22rem; }
+.dt-lamp-screen .dt-lamp-line { top: 2.25rem; }
+.dt-lamp-screen .dt-lamp-cone { top: 2.25rem; height: calc(100% - 2.25rem); }
+.dt-lamp-screen .dt-lamp-orb { top: 1.5rem; }
+.dt-lamp-screen .dt-lamp-head { top: 4rem; }
+@media (max-height: 779px) { .dt-lamp-screen .dt-lamp-head { display: none; } }
+@keyframes dt-lamp-cone { from { opacity: 0; transform: scaleX(.55); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes dt-lamp-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dt-lamp-line { from { opacity: 0; transform: translateX(-50%) scaleX(.45); } to { opacity: 1; transform: translateX(-50%) scaleX(1); } }
+@keyframes dt-lamp-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .dt-lamp-cone, .dt-lamp-orb, .dt-lamp-line, .dt-lamp-head { animation: none; opacity: 1; transform: none; }
+  .dt-lamp-line { transform: translateX(-50%); }
+}
+</style></head><body>
+<div class="screen"><div class="dt-lamp dt-lamp-screen" style="position:absolute;inset:0"><div class="dt-lamp-stage"><div class="dt-lamp-cone"></div><div class="dt-lamp-orb"></div><div class="dt-lamp-line"></div><div class="dt-lamp-head"><h2 class="dt-lamp-title">Welcome back</h2><p class="dt-lamp-sub">Sign in to your operations workspace</p></div></div></div>
+<div class="card"><h3>Sign in (preview of the Clerk form position)</h3><input placeholder="Email address"><input placeholder="Password" type="password"><button>Continue</button></div>
+<div class="note">Preview only. Dark theme. Open this file in a browser; resize the window to check small screens.</div></div></body></html>

@@ -1,0 +1,18 @@
+# Copy to .github/workflows/ci.yml
+name: ci
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workspace/api-server run typecheck
+      - run: pnpm --filter @workspace/operation-database-system run typecheck
+      - run: pnpm --filter @workspace/api-server test
+      - run: pnpm --filter @workspace/api-server run build
+      - run: pnpm --filter @workspace/operation-database-system run build

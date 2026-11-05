@@ -49,10 +49,13 @@ export function sanitizePrefs(input: unknown): EmailPrefs {
 
 export type EmailAccess = { personalPrefs: boolean; sharedMailbox: "none" | "masked" | "full"; sharedMailboxEdit: boolean; canDisconnect: boolean };
 
-export function emailAccess(role: string, opts: { agentsCanEditMailbox?: boolean } = {}): EmailAccess {
+/**
+ * Email is open to EVERY signed-in account (any role, including Read-only and roles added later):
+ * personal preferences, reading and setting up the shared mailbox, testing it and syncing it.
+ * The only thing kept for administrators is DISCONNECTING (deleting) the shared mailbox, because that stops mail for everybody.
+ * `role` is kept in the signature so callers do not change; it only decides the disconnect right.
+ */
+export function emailAccess(role: string, _opts: { agentsCanEditMailbox?: boolean } = {}): EmailAccess {
   const staff = ["admin", "super_admin", "superadmin"].includes(role);
-  if (staff) return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: true };
-  if (role === "member" || role === "ceo" || role === "director") return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: false };
-  if (role === "read_only_member") return { personalPrefs: false, sharedMailbox: "masked", sharedMailboxEdit: false, canDisconnect: false };
-  return { personalPrefs: false, sharedMailbox: "none", sharedMailboxEdit: false, canDisconnect: false };
+  return { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: staff };
 }

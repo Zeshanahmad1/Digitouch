@@ -51,6 +51,10 @@ import hrRouter from "./hr";
 import complianceRouter from "./compliance";
 import bonusRouter from "./bonus";
 import performanceRouter from "./performance";
+import financePlusRouter from "./finance-plus";
+import hrPlusRouter from "./hr-plus";
+import directionRouter from "./direction";
+import utilityRouter from "./utility";
 
 const router: IRouter = Router();
 
@@ -109,6 +113,8 @@ router.use(lifecycleRouter);
 router.use(interviewsRouter);
 router.use(offersRouter);
 router.use(myToolsRouter);
+// Utility Center: network checks, exchange rates, status, QR labels, spreadsheet preview (all under /my/utility, sign-in required).
+router.use(utilityRouter);
 router.use(liveSourcesRouter);
 // People, private chat, channels, calls, mobile verification: after the operation router, so sign-in is required.
 router.use(peopleRouter);
@@ -123,6 +129,10 @@ router.use(hrRouter);
 router.use(complianceRouter);
 router.use(bonusRouter);
 router.use(performanceRouter);
+// Phase 8: vendor bills, payroll, payslips, P&L / HR appraisals and roster / Direction Center. Each guards its own routes.
+router.use(financePlusRouter);
+router.use(hrPlusRouter);
+router.use(directionRouter);
 router.use(trafficRouter);
 router.use(handoverRouter);
 

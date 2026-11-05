@@ -400,6 +400,20 @@
   .sb-time { display: none; text-align: right; line-height: 1.2; }
   .sb-time small { display: block; font-size: 10px; letter-spacing: .08em; color: hsl(var(--muted-foreground)); }
   .sb-time strong { font-family: var(--app-font-mono); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+  /* Global Operations header clock (Pakistan primary). Same visual language as .sb-time,
+     but it is a real button that opens the world-clock / money panel. */
+  .sb-time.sb-time-pk {
+    display: flex; flex-direction: row; align-items: center; justify-content: center;
+    gap: 8px; padding: 4px 10px; min-width: 0; cursor: pointer;
+    border: var(--bw) solid hsl(var(--border)); border-radius: var(--radius-md); background: hsl(var(--card));
+    text-align: right; color: inherit; font: inherit;
+    transition: background-color var(--t-hover), border-color var(--t-hover);
+  }
+  .sb-time.sb-time-pk .sb-time-icon { flex: none; color: hsl(var(--primary)); }
+  .sb-time.sb-time-pk .sb-time-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+  .sb-time.sb-time-pk:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+  .sb-time.sb-time-pk:hover { background: hsl(var(--accent)); border-color: hsl(var(--primary) / .35); }
+  .sb-time.sb-time-pk strong { color: hsl(var(--foreground)); font-weight: var(--weight-semibold) }
   .sb-profile {
     display: flex; align-items: center; gap: 10px;
     padding: 4px 10px 4px 4px; min-width: 0;
@@ -961,6 +975,9 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
   .sb-header-actions { gap: 5px; }
   .sb-profile { padding: 3px; border: 0; background: transparent; }
   .sb-time { display: none; }
+  /* Phones: keep the globe + time, drop the date line so the header does not overflow. */
+  .sb-time.sb-time-pk { padding: 4px 8px; gap: 6px; }
+  .sb-time.sb-time-pk small { display: none; }
   .sb-main { padding: 12px; }
   .premium-page-intro { border-radius: 18px; }
   .zd-toolbar { align-items: stretch; }

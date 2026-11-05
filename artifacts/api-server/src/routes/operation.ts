@@ -467,6 +467,8 @@ async function currentMember(userId: string): Promise<Stored> {
   const byClerkId = all.find((item) => item.payload.clerkUserId === userId);
 
   let name = "New operator";
+  let clerkFirstName = "";
+  let clerkLastName = "";
   let email = "";
   let verifiedEmail = "";
   let verifiedEmails: string[] = [];
@@ -488,6 +490,8 @@ async function currentMember(userId: string): Promise<Stored> {
     )];
     verifiedEmail = String(verifiedPrimary?.emailAddress ?? verifiedEmails[0] ?? "").trim();
     email = String(primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? verifiedEmail).trim();
+    clerkFirstName = String(user.firstName ?? "").trim();
+    clerkLastName = String(user.lastName ?? "").trim();
     name =
       [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
       email ||
@@ -586,6 +590,10 @@ async function currentMember(userId: string): Promise<Stored> {
       ...merged,
       clerkUserId: userId,
       name: merged.name || name,
+      // Back-fill first / last name from the sign-in account ONLY for old records that never stored them and still carry the same name.
+      ...(!String(merged.firstName ?? "").trim() && !String(merged.lastName ?? "").trim() && (clerkFirstName || clerkLastName) && (!merged.name || merged.name === name)
+        ? { firstName: clerkFirstName, lastName: clerkLastName }
+        : {}),
       email: (normalizeEmail(merged.email) && verifiedEmailKeys.has(normalizeEmail(merged.email)))
         ? merged.email
         : (verifiedEmail || email || merged.email),
@@ -620,6 +628,7 @@ async function currentMember(userId: string): Promise<Stored> {
   return create("team-member", {
     clerkUserId: userId,
     name,
+    ...(clerkFirstName || clerkLastName ? { firstName: clerkFirstName, lastName: clerkLastName } : {}),
     email: verifiedEmail,
     role: isPlatformOwnerAccount ? "superadmin" : resolveBootstrapRole(verifiedEmail),
     platformOwner: isPlatformOwnerAccount,
@@ -676,6 +685,14 @@ function requireAdmin(
     res.status(403).json({ error: "Admin access required" });
     return false;
   }
+  return true;
+}
+
+/** DT Generator: open to every signed-in role. Read-only accounts can look at the register but cannot create references. */
+function requireTicketIdAccess(req: Request, res: any): boolean {
+  const member = (req as Request & { member?: Stored }).member;
+  if (!member) { res.status(401).json({ error: "Sign in required." }); return false; }
+  if (memberRole(req) === "read_only_member") { res.status(403).json({ error: "Read-only accounts cannot generate ticket references." }); return false; }
   return true;
 }
 
@@ -2069,7 +2086,7 @@ router.post(
 );
 
 router.post("/support/ticket-ids/dti", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTicketIdAccess(req, res)) return;
   const dtReference = await generateTicketReference("incoming");
   const item = await create("ticket", {
     sender: String(req.body?.sender ?? ""),
@@ -2103,7 +2120,7 @@ router.post("/support/ticket-ids/dti", async (req, res): Promise<void> => {
 });
 
 router.post("/support/ticket-ids/dto", async (req, res): Promise<void> => {
-  if (!requireAdmin(req, res)) return;
+  if (!requireTicketIdAccess(req, res)) return;
 
   const reason = String(req.body?.reason ?? "Other");
   const linkedDti = String(req.body?.linkedDti ?? "").trim();

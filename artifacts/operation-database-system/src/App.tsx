@@ -118,6 +118,7 @@ const EscalationCenter = lazy(() => import("@/components/escalation-center"));
 const CloudOpsCenter = lazy(() => import("@/components/cloud-ops-center"));
 const AdvancedToolsPage = lazy(() => import("@/components/advanced-tools"));
 const WorkToolsPage = lazy(() => import("@/components/work-tools"));
+const UtilityCenterPage = lazy(() => import("@/components/utility-center"));
 import { DutyLine } from "@/components/duty-badge";
 import { NavCount, GroupCount } from "@/components/nav-badge";
 const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
@@ -146,6 +147,8 @@ const ExecutivePage = lazy(() => import("@/components/executive-page"));
 const ExecutiveDesk = lazy(() => import("@/components/executive-desk"));
 const PerformancePage = lazy(() => import("@/components/performance-page"));
 const FinancePage = lazy(() => import("@/components/finance-page"));
+const DirectionCenterPage = lazy(() => import("@/components/direction-center"));
+const MyPayPage = lazy(() => import("@/components/my-pay"));
 const HrPage = lazy(() => import("@/components/hr-page"));
 const CareersPage = lazy(() => import("@/components/careers-page"));
 const AssessmentPage = lazy(() => import("@/components/assessment-page"));
@@ -166,11 +169,13 @@ import { LandingScreen } from "@/components/landing-card";
 import AlarmsPanel from "@/components/alarms-panel";
 import TelemetryPanel from "@/components/telemetry-panel";
 import MeetingCalendar from "@/components/meeting-calendar";
+import GlobalOperationsPanel, { HeaderGlobalClock } from "@/components/global-operations-panel";
 import MyWorkspace from "@/components/my-workspace";
 import { SLA_HOURS, slaState } from "@/lib/sla";
 import { formatHours, matchView, ticketStats, viewCounts as smartViewCounts, type SmartView } from "@/lib/ticket-insights";
 import { toCsv } from "@/lib/admin-insights";
 import { GoShortcuts, OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
+import UtilityQuickAccess from "@/components/utility-quick-access";
 import { goTitle } from "@/lib/go-shortcuts";
 
 /** CEO and Director Operations share the executive layer: same sidebar, same read-only view of everything. */
@@ -391,6 +396,7 @@ const nav = [
   { href: "/notices", label: "Notice board", icon: Bell },
   { href: "/meetings", label: "Meetings", icon: CalendarDays },
   { href: "/translator", label: "Translator", icon: Globe2 },
+  { href: "/utility-center", label: "Utility Center", icon: Wrench },
   { href: "/my-connections", label: "My Connections", icon: Zap },
   { href: "/my-interviews", label: "My Interviews", icon: UserRound },
   { href: "/my-calendar", label: "My Calendar & Inbox", icon: CalendarDays },
@@ -401,6 +407,8 @@ const nav = [
   { href: "/network-guard", label: "Network Guard", icon: Globe2, nocOnly: true },
   { href: "/noc-playbook", label: "NOC Playbook", icon: ListChecks, nocOnly: true },
   { href: "/support-hub", label: "Support Hub", icon: LifeBuoy, nocOnly: true },
+  { href: "/dt-generator", label: "DT Generator", icon: Hash },
+  { href: "/email-settings", label: "Email settings", icon: Mail },
   { href: "/ops-insights", label: "Ops Insights", icon: BarChart3, nocOnly: true },
   { href: "/training", label: "Training Library", icon: GraduationCap },
   { href: "/connections-admin", label: "Connections & Activity", icon: ShieldCheck, adminOnly: true },
@@ -423,8 +431,10 @@ const nav = [
   { href: "/ceo-desk", label: "CEO Desk", icon: Crown, executiveOnly: true },
   { href: "/performance", label: "Performance", icon: BarChart3, performanceOnly: true },
   { href: "/finance", label: "Finance", icon: BarChart3, financeOnly: true },
+  { href: "/direction-center", label: "Direction Center", icon: Crown, financeOnly: true, hrOnly: true },
   { href: "/hr", label: "HR", icon: UserRound, hrOnly: true },
   { href: "/leave", label: "My Leave", icon: CalendarDays },
+  { href: "/my-pay", label: "My Pay & Appraisals", icon: UserRound, notForRoles: ["read_only_member"] },
   { href: "/share-with-ceo", label: "Share with CEO", icon: Crown, notForRoles: ["ceo", "read_only_member"] },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/profile", label: "My Profile", icon: UserRound },
@@ -437,11 +447,11 @@ function buildNavGroups(role: string) {
   const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support", "/support-hub"];
   const communication = { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] };
   const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
-  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/training", "/leave", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
+  const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/utility-center", "/dt-generator", "/email-settings", "/training", "/leave", "/my-pay", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
   // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
   if (role === "ceo" || role === "director") {
     return [
-      { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/executive-insights", "/ceo-desk", "/performance", "/finance", "/hr", "/app-requests", "/insights"] },
+      { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/executive-insights", "/direction-center", "/ceo-desk", "/performance", "/finance", "/hr", "/app-requests", "/insights"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/support-hub"] },
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
@@ -840,6 +850,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
+  // Global Operations panel (world clock + money converter + tools), opened from the header clock.
+  const [globalPanelOpen, setGlobalPanelOpen] = useState(false);
   // Records search (notices, meetings, tickets, chats, customers). The server applies the same
   // visibility rules as each module, so only records this person may open can appear.
   type SearchGroup = { kind: string; label: string; items: Array<{ id: number; title: string; subtitle: string; href: string }> };
@@ -1218,15 +1230,8 @@ function Shell({ children }: { children: React.ReactNode }) {
             {pageIsReadOnly && <Eye size={14} className="sb-lock-icon" aria-label="Read-only" />}
           </div>
           <div className="sb-header-actions">
-            <div className="sb-time">
-              <small>LOCAL TIME</small>
-              <strong>
-                {new Date().toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </strong>
-            </div>
+            <HeaderGlobalClock onOpen={() => setGlobalPanelOpen(true)} />
+            {me && <UtilityQuickAccess role={me.role} isDesk={Boolean(me.isAdmin || noc.data || me.nocLevel)} userId={String(me.id ?? "")} go={setLocation} />}
             {quickActionItems.length > 0 && (
               <div className="relative">
                 <button
@@ -1346,6 +1351,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         <SoundDock />
         <FeatureRequestAlerts role={me?.role} />
         {user && <PortalQuickLinks />}
+        {globalPanelOpen && (
+          <GlobalOperationsPanel open onClose={() => setGlobalPanelOpen(false)} />
+        )}
         <main className="sb-main">
           <div className="sb-content">
             {(!online || health.isError) && (
@@ -6228,6 +6236,18 @@ function StaffOnly({ children }: { children: React.ReactNode }) {
   return member?.isAdmin ? <>{children}</> : <NotFound />;
 }
 
+/** Utility Center: tools shown follow the role; the API enforces the same rules again for the tools that use the server. */
+function UtilityCenterRoute() {
+  const { member } = useCurrentMemberState();
+  const noc = useNocMeta();
+  if (!member) return <AuthLoading />;
+  return (
+    <Suspense fallback={<AuthLoading />}>
+      <UtilityCenterPage role={member.role ?? ""} isDesk={Boolean(member.isAdmin || noc.data || member.nocLevel)} userId={String(member.id ?? "")} />
+    </Suspense>
+  );
+}
+
 /** Renders one of the connected-account pages for the signed-in role. */
 function WorkToolsRoute({ view }: { view: string }) {
   const { member } = useCurrentMemberState();
@@ -6399,6 +6419,12 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/utility-center"
+          component={() => (
+            <ProtectedPage><UtilityCenterRoute /></ProtectedPage>
+          )}
+        />
+        <Route
           path="/translator"
           component={() => (
             <ProtectedPage>
@@ -6553,6 +6579,34 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/email-settings"
+          component={() => (
+            <ProtectedPage>
+              <PageIntro
+                eyebrow="Open to every account"
+                title="Email settings"
+                detail="Your own e-mail preferences and the shared support mailbox. Only administrators can disconnect the shared mailbox."
+              />
+              <Suspense fallback={<AuthLoading />}>
+                <EmailSetupPanel />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/dt-generator"
+          component={() => (
+            <ProtectedPage>
+              <PageIntro
+                eyebrow="Open to every role"
+                title="DT Generator"
+                detail="Create DTI (incoming) and DTO (outgoing) ticket references and look up the register. Read-only accounts can view the register but cannot create references."
+              />
+              <TicketIdGeneratorPanel />
+            </ProtectedPage>
+          )}
+        />
+        <Route
           path="/support-hub"
           component={() => (
             <ProtectedPage><NocViewOnly><Suspense fallback={<AuthLoading />}><SupportHub /></Suspense></NocViewOnly></ProtectedPage>
@@ -6641,6 +6695,30 @@ function AppRouter() {
                   <FinancePage />
                 </Suspense>
               </FinanceOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/direction-center"
+          component={() => (
+            <ProtectedPage>
+              <FinanceOnly>
+                <HrOnly>
+                  <Suspense fallback={<AuthLoading />}>
+                    <DirectionCenterPage />
+                  </Suspense>
+                </HrOnly>
+              </FinanceOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/my-pay"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <MyPayPage />
+              </Suspense>
             </ProtectedPage>
           )}
         />

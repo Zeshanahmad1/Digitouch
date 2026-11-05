@@ -4,13 +4,17 @@
  * Every figure comes from /finance/* (real invoices, payments and expenses). Empty data shows an empty state, never sample numbers.
  * Invoicing, payments, credit notes, vendor reconciliation and disputes live in Traffic & Money and are linked, not duplicated.
  */
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { TabCount, useTabCounts } from "@/components/nav-badge";
 import { apiFetch, apiUrl, deviceId } from "@/lib/api-fetch";
 import { useCurrentMemberState } from "@/hooks/use-current-member";
+
+const PayablesTab = lazy(() => import("@/components/finance-plus").then((m) => ({ default: m.PayablesTab })));
+const PayrollTab = lazy(() => import("@/components/finance-plus").then((m) => ({ default: m.PayrollTab })));
+const PnlTab = lazy(() => import("@/components/finance-plus").then((m) => ({ default: m.PnlTab })));
 
 const money = (minor: number, c: string) => { const a = (minor ?? 0) / 100; try { return new Intl.NumberFormat(undefined, { style: "currency", currency: c }).format(a); } catch { return `${c} ${a.toFixed(2)}`; } };
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "—");
@@ -31,7 +35,7 @@ function Inner({ write, approve }: any) {
   const TABCOUNT = useTabCounts("finance");
   const [tab, setTab] = useState("overview");
   const year = String(new Date().getFullYear());
-  const tabs = [["overview", "Overview"], ["receivables", "Receivables & reconciliation"], ["expenses", "Expenses"], ["budgets", "Budgets"], ["audit", "Audit & export"]];
+  const tabs = [["overview", "Overview"], ["receivables", "Receivables & reconciliation"], ["expenses", "Expenses"], ["budgets", "Budgets"], ["payables", "Payables"], ["payroll", "Payroll"], ["pnl", "P&L & cash"], ["audit", "Audit & export"]];
   return (
     <div className="tk-page" style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
@@ -43,6 +47,9 @@ function Inner({ write, approve }: any) {
       {tab === "receivables" && <Receivables />}
       {tab === "expenses" && <Expenses write={write} approve={approve} />}
       {tab === "budgets" && <Budgets write={write} year={year} />}
+      {tab === "payables" && <Suspense fallback={null}><PayablesTab write={write} approve={approve} /></Suspense>}
+      {tab === "payroll" && <Suspense fallback={null}><PayrollTab write={write} /></Suspense>}
+      {tab === "pnl" && <Suspense fallback={null}><PnlTab year={year} /></Suspense>}
       {tab === "audit" && <Audit year={year} />}
     </div>
   );

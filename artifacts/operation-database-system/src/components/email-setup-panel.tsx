@@ -218,7 +218,7 @@ export function EmailSetupPanel() {
       <AgentEmailPrefs />
       {readOnly && (
         <p role="note" className="rounded-md border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-          The shared support mailbox is view-only for your account{access.data?.role ? ` (role: ${access.data.role})` : ""}. Administrators manage its connection and passwords.
+          The shared support mailbox is view-only right now{access.data?.role ? ` (role: ${access.data.role})` : ""}.
         </p>
       )}
     <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
@@ -245,7 +245,7 @@ export function EmailSetupPanel() {
           >
             <p>
               {config.error instanceof ApiError && config.error.status === 403
-                ? "Email settings are available to administrators only."
+                ? "Email settings could not be loaded for your account. Sign out and in again; if it repeats, tell the administrator."
                 : "Could not load inbox configuration. The server may be busy or the connection slow."}
             </p>
             <button

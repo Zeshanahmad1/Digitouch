@@ -25,11 +25,13 @@ test("prefs: defaults, clamping and rule cleaning", () => {
   assert.equal(p.autoReply.body.length, 2000);
   assert.equal(sanitizePrefs({ rules: Array.from({ length: 50 }, (_, i) => ({ from: `a${i}@x.com` })) }).rules.length, 20);
 });
-test("email access: agents, CEO + staff set up the mailbox; only staff disconnect; read-only views; unknown none", () => {
-  assert.deepEqual(emailAccess("member"), { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: false });
-  assert.deepEqual(emailAccess("ceo").sharedMailboxEdit, true);
-  assert.deepEqual(emailAccess("admin"), { personalPrefs: true, sharedMailbox: "full", sharedMailboxEdit: true, canDisconnect: true });
-  assert.deepEqual(emailAccess("superadmin").canDisconnect, true);
-  assert.deepEqual(emailAccess("read_only_member"), { personalPrefs: false, sharedMailbox: "masked", sharedMailboxEdit: false, canDisconnect: false });
-  assert.deepEqual(emailAccess("garbage"), { personalPrefs: false, sharedMailbox: "none", sharedMailboxEdit: false, canDisconnect: false });
+test("email access: every account can use and set up email; only staff disconnect the shared mailbox", () => {
+  for (const role of ["member", "ceo", "director", "admin", "super_admin", "superadmin", "read_only_member", "garbage", ""]) {
+    const a = emailAccess(role);
+    assert.deepEqual([a.personalPrefs, a.sharedMailbox, a.sharedMailboxEdit], [true, "full", true], role);
+  }
+  assert.equal(emailAccess("admin").canDisconnect, true);
+  assert.equal(emailAccess("superadmin").canDisconnect, true);
+  assert.equal(emailAccess("member").canDisconnect, false);
+  assert.equal(emailAccess("read_only_member").canDisconnect, false);
 });

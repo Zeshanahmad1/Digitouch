@@ -14,12 +14,12 @@ test("off by default, on from the tick box, on from the secret, and both are eno
   assert.equal(mailboxFlagOn({}), false);
 });
 
-test("a NOC agent (role member) can edit the shared inbox only when the flag is on; other roles are unchanged", () => {
-  setMailboxFlag(false);
-  assert.equal(emailAccess("member", { agentsCanEditMailbox: mailboxFlagOn({}) }).sharedMailboxEdit, false);
-  setMailboxFlag(true);
-  assert.equal(emailAccess("member", { agentsCanEditMailbox: mailboxFlagOn({}) }).sharedMailboxEdit, true);
-  assert.equal(emailAccess("read_only_member", { agentsCanEditMailbox: true }).sharedMailboxEdit, false);
-  assert.equal(emailAccess("admin", { agentsCanEditMailbox: false }).sharedMailboxEdit, true);
+test("the shared inbox can be edited by every role whatever the old flag says", () => {
+  for (const flag of [false, true]) {
+    setMailboxFlag(flag);
+    for (const role of ["member", "read_only_member", "admin", "ceo", "unknown"]) {
+      assert.equal(emailAccess(role, { agentsCanEditMailbox: mailboxFlagOn({}) }).sharedMailboxEdit, true, `${role} flag=${flag}`);
+    }
+  }
   setMailboxFlag(false);
 });
