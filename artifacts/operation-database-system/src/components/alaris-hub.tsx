@@ -17,6 +17,8 @@ const err = (m: any) => (m?.error ? <p className="tk-error" role="alert">{m.erro
 const STATUS = { connected: ["Connected", "#16a34a"], degraded: ["Degraded", "#d97706"], failed: ["Failed", "#dc2626"], unconfigured: ["Not connected", "#6b7280"], simulated: ["Simulation only", "#9333ea"] };
 const Pill = ({ s }: any) => <span className="hx-pill" style={{ background: (STATUS[s] ?? ["", "#6b7280"])[1] }}>{(STATUS[s] ?? [s])[0]}</span>;
 const Stat = ({ l, v, note, color }: any) => <div className="tk-card tk-detail" style={{ minWidth: 150, borderLeft: color ? `4px solid ${color}` : undefined }}><div className="tk-muted" style={{ fontSize: 11 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{v}</div>{note ? <div className="tk-muted" style={{ fontSize: 11 }}>{note}</div> : null}</div>;
+const Field = ({ label, hint, wide, mono, children }: any) => <label className={`fx-field${wide ? " wide" : ""}${mono ? " mono" : ""}`}><span className="fx-label">{label}</span>{children}{hint ? <span className="fx-hint">{hint}</span> : null}</label>;
+const Msg = ({ m }: any) => (m?.error ? <div className="fx-note err" role="alert">{m.error?.message || "That did not work."}</div> : null);
 const LABEL = { overview: "Overview", traffic: "Traffic", routes: "Routes & vendors", clients: "Clients", pricing: "Pricing", troubleshoot: "Troubleshoot", alarms: "Alarms", reports: "Reports", setup: "Setup" };
 const LINKS = {
   routes: { text: "Route quality, vendor scorecards and route blocks are in Traffic & Money and Network Guard.", to: [["/traffic-money", "Traffic & Money"], ["/network-guard", "Network Guard"]] },
@@ -48,7 +50,7 @@ export default function AlarisHubPage() {
       {q.data && LINKS[tab] && tabs.includes(tab) && (
         <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
           <div>{LINKS[tab].text}</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{LINKS[tab].to.map(([href, label]: string[]) => <Link key={href} href={href} className="tk-btn">{label}</Link>)}</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{LINKS[tab].to.map(([href, label]: string[]) => <Link key={href} href={href} className="fx-btn">{label} →</Link>)}</div>
         </div>)}
     </div>
   );
@@ -95,7 +97,7 @@ function Traffic() {
   const d = q.data;
   return (
     <div style={{ display: "grid", gap: 10 }}>
-      <label>Period <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[1, 3, 7, 14].map((n) => <option key={n} value={n}>{n === 1 ? "Today" : `Last ${n} days`}</option>)}</select></label>
+      <div className="fx-seg" role="group" aria-label="Period">{[1, 3, 7, 14].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}>{n === 1 ? "Today" : `Last ${n} days`}</button>)}</div>
       {q.isLoading && <Loader2 className="animate-spin" size={16} />}
       {q.isError && <p className="tk-error" role="alert">Traffic could not be loaded.</p>}
       {d && d.empty && <p className="tk-muted" style={{ margin: 0 }}>No traffic is recorded for this period. It appears here when the gateway feed or a file import delivers data.</p>}
@@ -138,24 +140,25 @@ function Setup() {
         {d.connectors.length === 0 && <p className="tk-muted" style={{ margin: 0 }}>No Alaris connector yet. Create one of type "Alaris Labs / SMS & telecom platform" in <Link href="/operations-center">Cloud Operations</Link> (Integration Center), name the server secret, and press Test.</p>}
         {d.connectors.map((c: any) => <div key={c.id} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><Pill s={c.status} /><strong>{c.name}</strong><span className="tk-muted" style={{ fontSize: 12 }}>{c.reason}</span></div>)}
       </div>
-      <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 15 }}>Data mapping and schedule</h3>
-        <div className="tk-muted" style={{ fontSize: 12 }}>{d.adapter.note} Paths are relative to the connector's address; a full address is refused.</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {["traffic", "dlr", "rates", "accounts"].map((k) => <label key={k}>{k[0].toUpperCase() + k.slice(1)} path{k === "traffic" ? " (pulled)" : " (saved only)"} <input value={form[k]} onChange={set(k)} placeholder="/api/..." maxLength={200} style={{ width: 200 }} /></label>)}
-          <label>Poll every (minutes) <input type="number" min={5} max={1440} value={form.pollEveryMin} onChange={set("pollEveryMin")} style={{ width: 80 }} /></label>
-          <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={form.enabled} onChange={set("enabled")} /> Sync on (scheduled pull; needs ALARIS_SYNC=on on the server)</label>
+      <section className="fx-section">
+        <div className="fx-section-head"><span className="fx-step" aria-hidden="true">1</span><div><h3 className="fx-title">Data mapping and schedule</h3><p className="fx-sub">{d.adapter.note} Paths are relative to the connector's address; a full address is refused.</p></div></div>
+        <div className="fx-grid">
+          {["traffic", "dlr", "rates", "accounts"].map((k) => <Field key={k} label={`${k[0].toUpperCase() + k.slice(1)} path`} hint={k === "traffic" ? "Pulled on every sync." : "Saved only for now."}><input value={form[k]} onChange={set(k)} placeholder="/api/..." maxLength={200} /></Field>)}
+          <Field label="Poll every (minutes)" hint="5 to 1440."><input type="number" min={5} max={1440} value={form.pollEveryMin} onChange={set("pollEveryMin")} /></Field>
         </div>
-        <label>Field map, one per line: <code>our_field=alaris_field</code><textarea rows={5} style={{ width: "100%", fontFamily: "monospace" }} value={form.map} onChange={set("map")} placeholder={"submitted=sent_parts\ndelivered=delivered_parts"} /></label>
-        <label>Note <input value={form.note} onChange={set("note")} maxLength={300} style={{ width: "100%" }} /></label>
-        {err(save)}{err(prev)}{err(run)}
-        {prev.data && <div className="tk-card tk-detail" style={{ overflowX: "auto" }}><div className="tk-muted" style={{ fontSize: 12 }}>Alaris sent {prev.data.received} row(s); {prev.data.mapped.length} mapped, {prev.data.skipped} skipped. {prev.data.note}</div>{prev.data.reasons.map((r: string) => <div key={r} className="tk-error">{r}</div>)}<pre style={{ margin: 0, fontSize: 11 }}>{JSON.stringify(prev.data.mapped, null, 1)}</pre></div>}
+        <label className="fx-check"><input type="checkbox" checked={form.enabled} onChange={set("enabled")} /> <span><strong>Sync on</strong> (scheduled pull). Needs ALARIS_SYNC=on on the server.</span></label>
+        <Field label="Field map" hint="One per line: our_field=alaris_field" mono wide><textarea rows={6} value={form.map} onChange={set("map")} placeholder={"submitted=sent_parts\ndelivered=delivered_parts"} /></Field>
+        <Field label="Note (optional)" wide><input value={form.note} onChange={set("note")} maxLength={300} /></Field>
+        <Msg m={save} /><Msg m={prev} /><Msg m={run} />
+        {prev.data && <div className="fx-note" style={{ overflowX: "auto" }}><div className="tk-muted" style={{ fontSize: 12 }}>Alaris sent {prev.data.received} row(s); {prev.data.mapped.length} mapped, {prev.data.skipped} skipped. {prev.data.note}</div>{prev.data.reasons.map((r: string) => <div key={r} className="tk-error">{r}</div>)}<pre style={{ margin: 0, fontSize: 11 }}>{JSON.stringify(prev.data.mapped, null, 1)}</pre></div>}
         {run.data && <p className="tk-muted" style={{ margin: 0 }}>{run.data.ok ? `Sync done: ${run.data.rowsIn} read, ${run.data.rowsOut} added, ${run.data.duplicate} already had, ${run.data.skipped} skipped.` : `Sync failed: ${run.data.error}`}</p>}
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}><button type="button" className="tk-btn tk-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Save settings</button>
-          <button type="button" className="tk-btn" disabled={prev.isPending} onClick={() => prev.mutate()}>Preview first 5 rows</button>
-          <button type="button" className="tk-btn" disabled={run.isPending} onClick={() => run.mutate()}>Run sync now</button>
-          <span className="tk-muted" style={{ fontSize: 12 }}> A new version is saved; earlier versions stay.{cur ? ` Current version saved by ${cur.savedBy} on ${when(cur.createdAt)}.` : ""}</span></div>
-      </div>
+        <div className="fx-actions">
+          <button type="button" className="fx-btn primary" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save settings"}</button>
+          <button type="button" className="fx-btn" disabled={prev.isPending} onClick={() => prev.mutate()}>{prev.isPending ? "Loading…" : "Preview first 5 rows"}</button>
+          <button type="button" className="fx-btn" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Syncing…" : "Run sync now"}</button>
+        </div>
+        <p className="fx-hint" style={{ margin: 0 }}>A new version is saved each time; earlier versions stay.{cur ? ` Current version saved by ${cur.savedBy} on ${when(cur.createdAt)}.` : ""}</p>
+      </section>
       <div className="tk-card tk-detail" style={{ overflowX: "auto" }}>
         <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Sync runs</h3>
         {d.runs.length === 0 ? <p className="tk-muted" style={{ margin: 0 }}>No sync runs recorded yet. Press "Run sync now" after saving the settings and creating the connector.</p> : (
@@ -185,17 +188,17 @@ function Actions() {
     <div style={{ display: "grid", gap: 10 }}>
       <p className="tk-muted" style={{ margin: 0, fontSize: 12 }}>{d.note} {d.hook.configured ? "An automation is connected." : "No automation is connected, so approved requests are recorded and must be applied on the switch by hand."}</p>
       {d.can.request && (
-        <div className="tk-card tk-detail" style={{ display: "grid", gap: 6 }}>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Ask to isolate or release a route</h3>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <label>Route <input value={f.route} maxLength={80} onChange={(e) => setF({ ...f, route: e.target.value })} style={{ width: 200 }} /></label>
-            <label>Action <select value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}><option value="isolate">Isolate</option><option value="release">Release</option></select></label>
+        <section className="fx-section">
+          <div className="fx-section-head"><span className="fx-step" aria-hidden="true">+</span><div><h3 className="fx-title">Ask to isolate or release a route</h3><p className="fx-sub">A second person must approve before anything is applied.</p></div></div>
+          <div className="fx-grid">
+            <Field label="Route"><input value={f.route} maxLength={80} onChange={(e) => setF({ ...f, route: e.target.value })} placeholder="Route or vendor name" /></Field>
+            <Field label="Action"><div className="fx-seg" role="group" aria-label="Action">{[["isolate", "Isolate"], ["release", "Release"]].map(([v, l]) => <button key={v} type="button" aria-pressed={f.action === v} onClick={() => setF({ ...f, action: v })}>{l}</button>)}</div></Field>
           </div>
-          <label>Reason <input value={f.reason} maxLength={300} onChange={(e) => setF({ ...f, reason: e.target.value })} style={{ width: "100%" }} placeholder="What you saw (at least 10 characters)" /></label>
-          {err(create)}
-          <div><button type="button" className="tk-btn tk-btn-primary" disabled={create.isPending} onClick={() => create.mutate()}>Send for approval</button></div>
-        </div>)}
-      {err(act)}
+          <Field label="Reason" hint={`${f.reason.trim().length}/10 characters minimum`} wide><input value={f.reason} maxLength={300} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="What you saw" /></Field>
+          <Msg m={create} />
+          <div className="fx-actions"><button type="button" className="fx-btn primary" disabled={create.isPending || !f.route.trim() || f.reason.trim().length < 10} onClick={() => create.mutate()}>{create.isPending ? "Sending…" : "Send for approval"}</button></div>
+        </section>)}
+      <Msg m={act} />
       {d.actions.length === 0 && <p className="tk-muted" style={{ margin: 0 }}>No route requests yet.</p>}
       {d.actions.map((x: any) => (
         <div key={x.id} className="tk-card tk-detail" style={{ display: "grid", gap: 4, borderLeft: `4px solid ${ACT_COLOR[x.status] ?? "#6b7280"}` }}>
@@ -204,15 +207,15 @@ function Actions() {
           {x.events.map((e: any) => <div key={e.id} className="tk-muted" style={{ fontSize: 12 }}>{when(e.at)}: {e.type.replace("_", " ")} {e.by ? `by ${e.by}` : ""}{e.note ? ` (${e.note})` : ""}{e.result ? ` - ${e.result}` : ""}</div>)}
           {x.status === "pending" && !x.mine && d.can.approve && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <input placeholder="Note (needed to reject)" value={notes[x.id] ?? ""} onChange={(e) => setNotes({ ...notes, [x.id]: e.target.value })} style={{ width: 220 }} />
-              <button type="button" className="tk-btn tk-btn-primary" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/decision`, body: { decision: "approve", note: notes[x.id] ?? "" } })}>Approve</button>
-              <button type="button" className="tk-btn" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/decision`, body: { decision: "reject", note: notes[x.id] ?? "" } })}>Reject</button>
+              <div className="fx-field" style={{ minWidth: 220 }}><input placeholder="Note (needed to reject)" value={notes[x.id] ?? ""} onChange={(e) => setNotes({ ...notes, [x.id]: e.target.value })} /></div>
+              <button type="button" className="fx-btn small primary" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/decision`, body: { decision: "approve", note: notes[x.id] ?? "" } })}>Approve</button>
+              <button type="button" className="fx-btn small danger" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/decision`, body: { decision: "reject", note: notes[x.id] ?? "" } })}>Reject</button>
             </div>)}
-          {x.status === "pending" && x.mine && <div><button type="button" className="tk-btn" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/cancel`, body: {} })}>Cancel my request</button></div>}
+          {x.status === "pending" && x.mine && <div><button type="button" className="fx-btn small" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/cancel`, body: {} })}>Cancel my request</button></div>}
           {(x.status === "failed" || x.status === "recorded_only") && !x.mine && d.can.approve && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {d.hook.configured && <button type="button" className="tk-btn" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/followup`, body: { mode: "retry" } })}>Try the automation again</button>}
-              <button type="button" className="tk-btn" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/followup`, body: { mode: "applied" } })}>I applied it on the switch</button>
+              {d.hook.configured && <button type="button" className="fx-btn small" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/followup`, body: { mode: "retry" } })}>Try the automation again</button>}
+              <button type="button" className="fx-btn small" disabled={act.isPending} onClick={() => act.mutate({ path: `/alaris/actions/${x.id}/followup`, body: { mode: "applied" } })}>I applied it on the switch</button>
             </div>)}
         </div>))}
     </div>
@@ -232,15 +235,14 @@ function Reports() {
   const [days, setDays] = useState(7);
   const [msg, setMsg] = useState("");
   return (
-    <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Alaris traffic report</h3>
-      <div className="tk-muted" style={{ fontSize: 12 }}>Totals, and by client, vendor and network, from the recorded hourly totals (UTC). No phone numbers.</div>
-      <label>Period <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[1, 3, 7, 14].map((n) => <option key={n} value={n}>{n === 1 ? "Today" : `Last ${n} days`}</option>)}</select></label>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="tk-btn tk-btn-primary" onClick={() => download(`/alaris/report.pdf?days=${days}`, `alaris-traffic-${days}d.pdf`, setMsg)}>Download PDF</button>
-        <button type="button" className="tk-btn" onClick={() => download(`/alaris/report.csv?days=${days}`, `alaris-traffic-${days}d.csv`, setMsg)}>Download CSV (Excel)</button>
+    <section className="fx-section">
+      <div className="fx-section-head"><span className="fx-step" aria-hidden="true">↓</span><div><h3 className="fx-title">Alaris traffic report</h3><p className="fx-sub">Totals, and by client, vendor and network, from the recorded hourly totals (UTC). No phone numbers.</p></div></div>
+      <div className="fx-seg" role="group" aria-label="Period">{[1, 3, 7, 14].map((n) => <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}>{n === 1 ? "Today" : `Last ${n} days`}</button>)}</div>
+      <div className="fx-actions">
+        <button type="button" className="fx-btn primary" onClick={() => download(`/alaris/report.pdf?days=${days}`, `alaris-traffic-${days}d.pdf`, setMsg)}>Download PDF</button>
+        <button type="button" className="fx-btn" onClick={() => download(`/alaris/report.csv?days=${days}`, `alaris-traffic-${days}d.csv`, setMsg)}>Download CSV (Excel)</button>
       </div>
-      {msg && <p className="tk-error" role="alert">{msg}</p>}
-    </div>
+      {msg && <div className="fx-note err" role="alert">{msg}</div>}
+    </section>
   );
 }

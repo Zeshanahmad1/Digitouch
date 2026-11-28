@@ -89,7 +89,7 @@ app.use(securityHeaders());
 app.use(cors(corsDelegate()));
 app.use(crossSiteWriteGuard());
 // Alarm webhooks and network ingest (route samples, syslog, node heartbeats) are small JSON: refuse anything over 2 MB before it is even read.
-const isIngestPath = (p: string) => p.startsWith("/api/v1/alarms/webhook") || p.startsWith("/api/v1/network/");
+const isIngestPath = (p: string) => p.startsWith("/api/v1/alarms/webhook") || p.startsWith("/api/v1/assurance/webhook") || p.startsWith("/api/v1/assurance/node") || p.startsWith("/api/v1/network/");
 app.use(contentLengthCap(isIngestPath, 2 * 1024 * 1024));
 // Public (no sign-in) writes: customer portal tickets/replies and guest chat messages. Spam is rejected before the body is parsed.
 app.use(

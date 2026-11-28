@@ -6,8 +6,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Send, Volume2, VolumeX, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { playMeetingAlert, playMessageAlert } from "@/lib/notification-sound";
+import { SupportBrainPanel } from "@/components/support-brain-panel";
 
-type Msg = { id: number; from: "guest" | "agent"; name: string | null; body: string; createdAt: string };
+type Msg = { id: number; from: "guest" | "agent"; name: string | null; body: string; bot?: boolean; createdAt: string };
 const time = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 /* ── Guest page (no sign-in; the signed token in the URL is the credential) ── */
@@ -309,6 +310,8 @@ export function LiveSupportConsole() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
+  // The suggestion the person picked from "AI help": when they send it (or an edited version) the Support Brain learns from it.
+  const [used, setUsed] = useState<string | null>(null);
 
   const list = useSupportChatRows();
   const [convSearch, setConvSearch] = useState("");
@@ -332,6 +335,10 @@ export function LiveSupportConsole() {
     setSending(true);
     try {
       await apiFetch(`/support/chat/${selected}/messages`, { method: "POST", body: JSON.stringify({ body: text }) });
+      if (used !== null) {
+        void apiFetch("/support/brain/feedback", { method: "POST", body: JSON.stringify({ ticketId: selected, action: text.trim() === used.trim() ? "accepted" : "edited", reply: text }) }).catch(() => undefined);
+        setUsed(null);
+      }
       setText(""); setErr("");
       await qc.invalidateQueries({ queryKey: ["support-chat"] });
     } catch (e2) { setErr(e2 instanceof Error ? e2.message : "Could not send"); }
@@ -382,7 +389,7 @@ export function LiveSupportConsole() {
               {!d.messages.length && <p className="sc-empty">No messages yet.</p>}
               {d.messages.map((m) => (
                 <div key={m.id} className={`sc-bubble ${m.from === "agent" ? "is-mine" : ""}`}>
-                  <small>{m.name || (m.from === "agent" ? "Support" : "Guest")}</small>
+                  <small>{m.bot ? "AI Assistant (automatic)" : m.name || (m.from === "agent" ? "Support" : "Guest")}</small>
                   <p>{m.body}</p><time>{time(m.createdAt)}</time>
                 </div>
               ))}
@@ -398,6 +405,7 @@ export function LiveSupportConsole() {
       <aside className="sc-context" aria-label="Customer context">
         {d ? (
           <>
+            {selected && <SupportBrainPanel key={selected} ticketId={selected} onUse={(t) => { setText(t.slice(0, 4000)); setUsed(t.slice(0, 4000)); }} onReject={() => { void apiFetch("/support/brain/feedback", { method: "POST", body: JSON.stringify({ ticketId: selected, action: "rejected" }) }).catch(() => undefined); setUsed(null); }} />}
             <h3>{d.profile.name || d.profile.email || "Guest"}</h3>
             <dl>
               <dt>Type</dt><dd>{d.profile.type}</dd>

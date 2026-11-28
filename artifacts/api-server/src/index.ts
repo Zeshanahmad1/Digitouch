@@ -6,9 +6,12 @@ import { ensureSeed, startAutoEscalation } from "./lib/noc-engine";
 import { startAppRequestReminders } from "./routes/app-requests";
 import { initIpGuard } from "./lib/ip-guard";
 import { startPlannedWorkSweep } from "./routes/nms";
+import { startAssuranceSweep } from "./routes/assurance-engine";
 import { startNodeProber } from "./routes/network-guard";
 import { startInterviewReminders } from "./routes/interviews";
 import { configWarnings } from "./lib/startup-checks";
+import { ensureWebhookSecret } from "./lib/webhook-secret";
+import { insertRow, rows as dbRows } from "./lib/noc-engine";
 
 const port = Number(process.env.PORT ?? 8080);
 
@@ -44,8 +47,11 @@ const server = app.listen(port, "0.0.0.0", () => {
   void ensureSeed().then(() => { startAutoEscalation(); startAppRequestReminders(); });
   // Saved IP blocks + their expiry sweep, and the gateway node health checks (set NODE_PROBE_INTERVAL_SEC=0 to switch those off).
   void initIpGuard();
+  // Alarm webhook secret: uses NMS_WEBHOOK_SECRET if set, otherwise creates one automatically.
+  void ensureWebhookSecret({ env: process.env, load: () => dbRows("system-secret") as never, save: (p) => insertRow("system-secret", p as never) }).catch((err) => logger.error({ err }, "Could not set up the webhook secret"));
   startNodeProber();
   startPlannedWorkSweep();
+  startAssuranceSweep(); // scheduled and repeating test campaigns, delayed/inconclusive marks, retries
   // 60-minute interview reminders for the assigned interviewers (in-app alerts).
   startInterviewReminders();
   // One-time (idempotent) removal of the legacy per-user page-lock data.

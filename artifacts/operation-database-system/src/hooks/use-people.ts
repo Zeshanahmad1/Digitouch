@@ -9,13 +9,21 @@ export interface Person {
   name: string;
   role: string;
   jobTitle: string;
+  nocLevel: string | null;
   imageUrl: string | null;
   online: boolean;
+  lastSeenAt: string | null;
   statusPreset: string;
   statusText: string;
   inCall: boolean;
   phoneVerified: boolean;
 }
+
+export const isNocPerson = (p: Pick<Person, "nocLevel">) => Boolean(p.nocLevel);
+export const isManagerPerson = (p: Pick<Person, "role" | "jobTitle">) =>
+  p.role === "finance_manager" || p.role === "hr_manager" || /manager/i.test(p.jobTitle);
+export const isLeaderPerson = (p: Pick<Person, "role">) =>
+  ["admin", "super_admin", "director", "ceo", "superadmin"].includes(p.role);
 
 /** Other team members: photo, name, live status text. Refreshed by live events and every 20 s as a fallback. */
 export function usePeople(enabled = true) {

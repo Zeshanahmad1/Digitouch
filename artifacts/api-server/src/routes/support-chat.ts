@@ -3,6 +3,9 @@ import { Router, type IRouter, type Request } from "express";
 import { publish } from "../lib/realtime";
 import { CHAT_MESSAGE_ENTITY, verifyChatToken } from "../lib/support-chat";
 import { create, one, records, update, type Stored } from "./operation";
+import { getSettings } from "../lib/noc-engine";
+import { assist, botGate, chatDecision, detectLanguage, makeLearned, type Doc } from "../lib/support-brain";
+import { logger } from "../lib/logger";
 
 const clean = (v: unknown) => String(v ?? "").trim();
 const MAX_BODY = 4000;
@@ -34,8 +37,52 @@ const publicMessage = (m: Stored) => ({
   from: clean(m.payload.from) === "agent" ? "agent" : "guest",
   name: clean(m.payload.name) || null,
   body: clean(m.payload.body),
+  bot: m.payload.bot === true,
   createdAt: m.createdAt.toISOString(),
 });
+
+const BOT_NAME = "AI Assistant";
+
+/** Published articles + answers people approved before, as search documents for the Support Brain. */
+async function brainDocs(): Promise<Doc[]> {
+  const [articles, learned] = await Promise.all([records("kb-article"), records("support-brain-learned")]);
+  return [
+    ...articles.filter((a) => a.payload.published === true).map((a): Doc => ({
+      id: a.id, source: "kb", title: clean(a.payload.title), body: clean(a.payload.body),
+      keywords: Array.isArray(a.payload.keywords) ? a.payload.keywords.map(clean) : [],
+    })),
+    ...learned.map((l): Doc => ({ id: `L${l.id}`, source: "learned", title: clean(l.payload.question), body: clean(l.payload.text) })),
+  ];
+}
+
+/**
+ * Free live-chat assistant. Only when switched on in NOC Setup > Settings. Answers from published articles only,
+ * hands over to a person for anything sensitive or unclear, and never speaks again once a team member has joined.
+ * Never throws: a customer's message is always saved first.
+ */
+export async function botReply(ticketId: number, ticket: Stored, guestText: string): Promise<void> {
+  try {
+    if ((await getSettings()).supportBotAuto !== true) return;
+    const thread = await threadFor(ticketId);
+    const gate = botGate(
+      thread.map((m) => ({ from: clean(m.payload.from), bot: m.payload.bot === true, at: m.createdAt.getTime() })),
+      { enabled: true, botOff: ticket.payload.botOff === true },
+    );
+    if (!gate.allowed) return;
+    const p = ticket.payload;
+    const decision = chatDecision({
+      text: guestText, docs: await brainDocs(), botTurns: gate.botTurns, ref: clean(p.dttNumber) || undefined,
+      langHint: detectLanguage(`${clean(p.subject)} ${clean(p.body)}`).lang,
+    });
+    if (decision.action === "silent" || !decision.text.trim()) return;
+    await create(CHAT_MESSAGE_ENTITY, { ticketId, from: "agent", bot: true, name: BOT_NAME, body: decision.text.slice(0, MAX_BODY), why: decision.why });
+    if (decision.action === "handoff") {
+      await update("ticket", ticketId, { ...p, botOff: true, botHandoffAt: new Date().toISOString(), botHandoffWhy: decision.why }).catch(() => undefined);
+    }
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : String(err), ticketId }, "Support assistant skipped");
+  }
+}
 
 async function resolve(req: Request) {
   const verified = verifyChatToken(clean(req.params.token));
@@ -93,6 +140,7 @@ publicSupportChatRouter.post("/public/support-chat/:token/messages", async (req,
     from: name,
     subject: clean(p.subject),
   });
+  await botReply(found.ticketId, found.ticket, body);
   res.status(201).json(publicMessage(msg));
 });
 
@@ -100,6 +148,15 @@ publicSupportChatRouter.post("/public/support-chat/:token/messages", async (req,
 /* Agent routes — mounted AFTER the authenticated router.               */
 /* ------------------------------------------------------------------ */
 export const agentSupportChatRouter: IRouter = Router();
+
+/** Live support (and its AI help) is for the support staff only. CEO, finance and HR accounts cannot read or send customer chat. */
+export const LIVE_SUPPORT_ROLES = new Set(["member", "admin", "super_admin", "superadmin", "read_only_member"]);
+export const mayUseLiveSupport = (role: unknown): boolean => LIVE_SUPPORT_ROLES.has(String(role ?? ""));
+agentSupportChatRouter.use(["/support/chat", "/support/brain"], (req, res, next) => {
+  const member = (req as Request & { member?: Stored }).member;
+  if (!mayUseLiveSupport(member?.payload.role)) { res.status(403).json({ error: "Live support is available to the support team only." }); return; }
+  next();
+});
 
 agentSupportChatRouter.get("/support/chat", async (_req, res) => {
   const all = await records(CHAT_MESSAGE_ENTITY);
@@ -122,7 +179,8 @@ agentSupportChatRouter.get("/support/chat", async (_req, res) => {
       lastMessage: clean(last.payload.body).slice(0, 140),
       lastFrom: clean(last.payload.from),
       lastAt: last.createdAt.toISOString(),
-      awaitingAgent: clean(last.payload.from) === "guest",
+      // The assistant's own answers do not count as "a person replied", except it stays unanswered once the bot handed over.
+      awaitingAgent: clean(last.payload.from) === "guest" || (last.payload.bot === true && Boolean(ticket.payload.botHandoffAt) && !sorted.some((m) => clean(m.payload.from) === "agent" && m.payload.bot !== true)),
     });
   }
   out.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
@@ -203,4 +261,72 @@ agentSupportChatRouter.get("/support/tickets/:ticketId/attachments", async (req,
       size: Number(a.payload.size) || 0, dataUrl: clean(a.payload.dataUrl) || null,
     }));
   res.json(items);
+});
+
+/* ------------------------------------------------------------------ */
+/* Support Brain: help for the person answering (free, local).          */
+/* ------------------------------------------------------------------ */
+const ticketBody = (p: Record<string, unknown>) => clean(p.body || p.description);
+
+/** Summary, language, sentiment, suggested reply, matching articles, similar tickets and next steps for one ticket. */
+agentSupportChatRouter.get("/support/brain/:ticketId", async (req, res) => {
+  try {
+    const ticketId = Number(req.params.ticketId);
+    const ticket = Number.isInteger(ticketId) ? await one("ticket", ticketId) : undefined;
+    if (!ticket) { res.status(404).json({ error: "Ticket not found" }); return; }
+    const p = ticket.payload;
+    const thread = await threadFor(ticketId);
+    const lastGuest = [...thread].reverse().find((m) => clean(m.payload.from) === "guest");
+    const [docs, tickets, settings] = await Promise.all([brainDocs(), records("ticket"), getSettings()]);
+    const result = assist({
+      subject: clean(p.subject), body: ticketBody(p), lastCustomerMessage: lastGuest ? clean(lastGuest.payload.body) : undefined,
+      firstName: clean(p.requesterName || p.senderName).split(/\s+/)[0] ?? "", knownSkills: [],
+      docs,
+      tickets: tickets.filter((t) => t.id !== ticketId).slice(-400).map((t): Doc => ({ id: t.id, source: "ticket", title: clean(t.payload.subject), body: ticketBody(t.payload).slice(0, 400) })),
+      botTurns: thread.filter((m) => m.payload.bot === true).length, ref: clean(p.dttNumber) || undefined,
+    });
+    res.set("Cache-Control", "no-store");
+    res.json({ ...result, bot: { auto: settings.supportBotAuto === true, off: p.botOff === true, handoffWhy: clean(p.botHandoffWhy) || null } });
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Support brain assist failed");
+    res.status(500).json({ error: "The AI help could not be prepared. Please try again." });
+  }
+});
+
+/** A person accepted, edited or rejected a suggestion. Good replies are remembered (never with personal data). */
+agentSupportChatRouter.post("/support/brain/feedback", async (req, res) => {
+  try {
+    const ticketId = Number(req.body?.ticketId);
+    const action = clean(req.body?.action);
+    if (!Number.isInteger(ticketId) || !["accepted", "edited", "rejected"].includes(action)) { res.status(400).json({ error: "ticketId and action (accepted, edited, rejected) are required." }); return; }
+    const ticket = await one("ticket", ticketId);
+    if (!ticket) { res.status(404).json({ error: "Ticket not found" }); return; }
+    const p = ticket.payload;
+    let learned = false;
+    if (action !== "rejected") {
+      const made = makeLearned({
+        question: `${clean(p.subject)}. ${ticketBody(p)}`, reply: clean(req.body?.reply).slice(0, 1500),
+        firstName: clean(p.requesterName || p.senderName).split(/\s+/)[0], category: clean(req.body?.category) || undefined,
+      });
+      if (made) {
+        const existing = (await records("support-brain-learned")).find((l) => clean(l.payload.text) === made.text);
+        if (!existing) { await create("support-brain-learned", { ...made }); learned = true; }
+      }
+    }
+    await create("support-brain-feedback", { ticketId, action, learned, at: new Date().toISOString() });
+    res.json({ ok: true, learned });
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Support brain feedback failed");
+    res.status(500).json({ error: "Could not save that." });
+  }
+});
+
+/** Switch the live-chat assistant off (or on again) for one ticket. */
+agentSupportChatRouter.post("/support/brain/:ticketId/bot", async (req, res) => {
+  const ticketId = Number(req.params.ticketId);
+  const ticket = Number.isInteger(ticketId) ? await one("ticket", ticketId) : undefined;
+  if (!ticket) { res.status(404).json({ error: "Ticket not found" }); return; }
+  const off = req.body?.off === true;
+  await update("ticket", ticketId, { ...ticket.payload, botOff: off });
+  res.json({ ok: true, off });
 });

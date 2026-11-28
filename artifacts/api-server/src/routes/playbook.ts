@@ -16,6 +16,7 @@ import { requireDesk } from "./ops-center";
 import { roleRank } from "../lib/roles";
 import { validateWindow, windowState, type PlannedWindow } from "../lib/planned-work";
 import { STARTER_RUNBOOKS, validateRunbook } from "../lib/runbooks";
+import { CARRIER_RUNBOOKS } from "../lib/runbooks-carrier";
 import { CHANGE, RUNBOOK, WINDOW, invalidatePlaybook, logChange } from "../lib/playbook-store";
 import { activity, type Stored } from "./operation";
 
@@ -124,7 +125,7 @@ router.post("/playbook/runbooks/starter", async (req, res): Promise<void> => {
   if (!requireStaff(req, res)) return;
   const have = new Set((await rows(RUNBOOK)).map((r) => clean(r.payload.title).toLowerCase()));
   let added = 0;
-  for (const rb of STARTER_RUNBOOKS) {
+  for (const rb of [...STARTER_RUNBOOKS, ...CARRIER_RUNBOOKS]) {
     if (have.has(rb.title.toLowerCase())) continue;
     await insertRow(RUNBOOK, { ...rb, updatedBy: nameOf(req) });
     added += 1;

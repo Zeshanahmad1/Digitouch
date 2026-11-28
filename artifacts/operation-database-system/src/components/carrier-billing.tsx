@@ -22,6 +22,7 @@ import {
 } from "./billing-ui";
 import type { Notice } from "./billing-ui";
 import RateSheets from "./rate-sheets";
+import { NoticeBanner } from "@/components/notice-banner";
 
 type Tab = "profiles" | "matrix" | "sheets";
 type ApprovalFilter = "All" | "Staging" | "Deployed";
@@ -392,15 +393,8 @@ export default function CarrierBillingPage() {
   return (
     <div className="text-foreground">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary/10 text-primary"><Activity size={20} aria-hidden="true" /></span>
-            <div>
-              <h1 className="text-xl font-black tracking-tight">Billing &amp; Routing</h1>
-              <p className="text-xs text-muted-foreground">Carrier profiles, least-cost routing, rate sheets and staged price releases. Saved on the server.</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
+        <NoticeBanner level={1} icon={Activity} title="Billing &amp; Routing" detail="Carrier profiles, least-cost routing, rate sheets and staged price releases. Saved on the server." action={
+<div className="flex flex-wrap items-center gap-3">
             <SaveBadge state={auto.state} error={auto.error} onRetry={auto.retry} />
             {tab !== "sheets" && (
               <button type="button" className={btnCls} onClick={() => { void downloadMatrix(); }} disabled={downloading}>
@@ -414,7 +408,7 @@ export default function CarrierBillingPage() {
               ))}
             </nav>
           </div>
-        </header>
+} />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label="Summary">
           <Stat label="Profiles" value={db.profiles.length} tone="text-foreground" />

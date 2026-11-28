@@ -82,7 +82,7 @@ export async function removeTrack(id: number): Promise<void> {
 const FILES = import.meta.glob("../assets/music/**/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const FOLDER_INFO: Record<string, { label: string; hint: string; order: number }> = {
   "vita-mahjong": { label: "Vita Style", hint: "Soft acoustic guitar, calm puzzle-game feel", order: 0 },
-  dopamine: { label: "Dopamine", hint: "Bright and upbeat, 118-126 BPM", order: 1 },
+  "pressure-relief": { label: "Pressure relief", hint: "Very slow guitar for stressful moments, 50-56 BPM", order: 1 },
   serotonin: { label: "Serotonin", hint: "Warm and calm, 56-64 BPM", order: 2 },
 };
 const titleOf = (file: string): string => file.replace(/\.mp3$/i, "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -113,7 +113,20 @@ function prefetchNext(current: string): void {
   const q = libraryQueue();
   const i = q.findIndex((t) => t.src === current);
   const nx = q[(i + 1) % q.length];
-  if (nx && nx.src !== current) void fetch(nx.src).catch(() => undefined);
+  if (nx && nx.src !== current) warm(nx.src);
+}
+
+const warmed = new Set<string>();
+/** Fetches a track's bytes into the browser's HTTP cache ahead of time, so pressing Play (or switching tracks) starts sound immediately instead of waiting for the file to download. Safe to call often; each URL is only fetched once. */
+function warm(src: string): void {
+  if (!src || warmed.has(src)) return;
+  warmed.add(src);
+  void fetch(src).catch(() => { warmed.delete(src); });
+}
+/** Call as soon as the sound panel opens (or the selected library track changes) while nothing is playing yet, so the first Play is instant. */
+export function prewarmLibrary(): void {
+  const track = libraryQueue().find((t) => t.src === getPrefs().libraryTrack) ?? libraryQueue()[0];
+  if (track) warm(track.src);
 }
 
 async function startLibrary(gr: Graph): Promise<boolean> {
@@ -387,6 +400,7 @@ export function setMood(mood: Mood): void {
 
 export function setSource(source: "built-in" | "mine" | "library"): void {
   setPrefs({ source });
+  if (source === "library" && !state.playing) prewarmLibrary();
   restart();
 }
 
@@ -412,6 +426,7 @@ export function wireMusic(): void {
     if (graph) graph.volume.gain.setTargetAtTime(musicGainFor(getPrefs().musicVolume), graph.ctx.currentTime, 0.05);
   });
   void loadTracks();
+  if (getPrefs().source === "library") prewarmLibrary();
   window.addEventListener("offline", stopForOffline);
   window.addEventListener("pagehide", stopForClose);
   if (offlineNow()) setPrefs({ musicOn: false });

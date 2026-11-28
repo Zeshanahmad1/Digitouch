@@ -49,9 +49,9 @@ export default function MyWorkspace() {
   const tickets = useQuery({ queryKey: ["ws", "tickets"], queryFn: () => apiFetch<any[]>("/support/tickets"), ...opts });
   const alarms = useQuery({ queryKey: ["ws", "alarms"], queryFn: () => apiFetch<any>("/v1/alarms"), ...opts });
   const tasks = useQuery({ queryKey: ["ws", "my-tasks"], queryFn: () => apiFetch<any>("/tasks?scope=mine"), ...opts });
-  const isHr = ["hr_manager", "ceo", "director"].includes(role), isFin = ["finance_manager", "ceo", "director"].includes(role);
+  const isHr = ["ceo", "superadmin"].includes(role), isFin = ["ceo", "superadmin"].includes(role);
   const hr = useQuery({ queryKey: ["ws", "hr"], queryFn: () => apiFetch<any>("/hr/overview"), enabled: isHr, ...opts });
-  const rec = useQuery({ queryKey: ["ws", "rec"], queryFn: () => apiFetch<any>("/recruitment/overview"), enabled: isHr, ...opts });
+  const rec = useQuery({ queryKey: ["ws", "rec"], queryFn: () => apiFetch<any>("/recruitment/overview"), enabled: role === "ceo", ...opts });
   const fin = useQuery({ queryKey: ["ws", "fin"], queryFn: () => apiFetch<any>("/finance/overview"), enabled: isFin, ...opts });
   const all = [meetings, notices, acks, chats, tickets, alarms];
 

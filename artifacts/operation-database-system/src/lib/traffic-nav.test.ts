@@ -55,3 +55,12 @@ test("Shift Handover page has every module it imports", () => {
     assert.ok(ok, `missing module @/${m[1]}`);
   }
 });
+
+test("Billing & Routing and Traffic & Money have distinct, clear labels in the sidebar (same place, same routes, just named apart)", () => {
+  assert.doesNotMatch(app, /"Billing & Routing"/);
+  assert.doesNotMatch(app, /"Traffic & Money"/);
+  assert.match(app, /"Rates & Routing"/);
+  assert.match(app, /"Live Traffic Billing"/);
+  assert.match(app, /path="\/billing-routing"/);
+  assert.match(app, /path="\/traffic-money"/);
+});

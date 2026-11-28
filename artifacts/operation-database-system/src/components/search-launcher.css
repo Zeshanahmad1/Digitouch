@@ -1,0 +1,17 @@
+/* top-bar search box + search dialog rows */
+.gs-launch { display: inline-flex; align-items: center; gap: 8px; height: 34px; min-width: 34px; justify-content: center; padding: 0 10px; border-radius: 10px; border: 1px solid hsl(var(--border)); background: hsl(var(--muted) / .55); color: hsl(var(--muted-foreground)); font-size: 12px; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.gs-launch:hover { border-color: hsl(var(--primary) / .55); background: hsl(var(--card)); color: hsl(var(--foreground)); }
+.gs-launch:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.gs-launch-text { display: none; white-space: nowrap; }
+.gs-kbd { display: none; font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 6px; border-radius: 6px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); color: hsl(var(--muted-foreground)); }
+@media (min-width: 1024px) { .gs-launch { justify-content: flex-start; width: 240px; } .gs-launch-text { display: inline; flex: 1; text-align: left; } .gs-kbd { display: inline-block; } }
+@media (min-width: 1280px) { .gs-launch { width: 300px; } }
+.gs-row { display: flex; width: 100%; align-items: center; gap: 10px; border-radius: 8px; padding: 7px 10px; text-align: left; font-size: 12px; }
+.gs-row[aria-selected="true"] { background: hsl(var(--primary) / .10); }
+.gs-row:hover { background: hsl(var(--muted)); }
+.gs-chip { flex: none; font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 2px 6px; border-radius: 999px; background: hsl(var(--primary) / .12); color: hsl(var(--primary)); }
+.gs-main { min-width: 0; display: flex; flex-direction: column; }
+.gs-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: hsl(var(--muted-foreground)); font-size: 11px; }
+.gs-foot { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid hsl(var(--border)); font-size: 10px; color: hsl(var(--muted-foreground)); }
+@media (prefers-reduced-motion: reduce) { .gs-launch { transition: none; } }

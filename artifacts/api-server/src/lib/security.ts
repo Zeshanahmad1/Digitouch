@@ -50,7 +50,7 @@ export function buildAllowedOrigins(env: Env): Set<string> {
 /** Paths that are token-protected / machine-to-machine and must stay reachable from any origin (no cookies). */
 export function isOpenPublicPath(path: string): boolean {
   const p = String(path ?? "").split("?")[0] ?? "";
-  return p.startsWith("/api/public/") || p.startsWith("/api/v1/alarms/webhook") || p.startsWith("/api/v1/network/") || p === "/api/healthz";
+  return p.startsWith("/api/public/") || p.startsWith("/api/v1/alarms/webhook") || p.startsWith("/api/v1/assurance/webhook") || p.startsWith("/api/v1/assurance/node") || p.startsWith("/api/v1/network/") || p === "/api/healthz";
 }
 
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;

@@ -153,8 +153,11 @@ router.get("/users/active-agents", async (req, res): Promise<void> => {
       name: nameOf(m),
       role: String(m.payload.role ?? "member"),
       jobTitle: String(m.payload.jobTitle ?? ""),
+      // Used by Team chat's room picker to offer the right people for the Leaders / NOC / Managers rooms.
+      nocLevel: String(m.payload.nocLevel ?? "").trim() || null,
       imageUrl: images.get(String(m.payload.clerkUserId ?? "")) ?? null,
       online: isConnected(m.id) || (Number.isFinite(seen) && now - seen <= 90_000),
+      lastSeenAt: String(m.payload.lastSeenAt ?? "") || null,
       statusPreset: String(m.payload.statusPreset ?? "available"),
       statusText: statusTextOf(m.payload),
       inCall: inCall(m.id),

@@ -16,15 +16,14 @@ const handlers = (src: string) => {
   return ms.map((m, i) => ({ method: m[1]!, path: m[2]!, body: src.slice(m.index!, i + 1 < ms.length ? ms[i + 1]!.index! : src.length) }));
 };
 
-test("role sets: Finance Manager and HR Manager each work their own desk, executives oversee, nobody else gets in", () => {
-  assert.deepEqual([...FIN_VIEW_ROLES].sort(), ["ceo", "director", "finance_manager"]);
-  assert.deepEqual([...FIN_WRITE_ROLES], ["finance_manager"]);
-  assert.deepEqual([...FIN_APPROVER_ROLES].sort(), ["ceo", "director"]); // maker (Finance Manager) is never a checker
-  assert.deepEqual([...HR_VIEW_ROLES].sort(), ["ceo", "director", "hr_manager"]);
-  assert.deepEqual([...HR_WRITE_ROLES], ["hr_manager"]);
-  assert.deepEqual([...LEAVE_DECIDERS].sort(), ["ceo", "director", "hr_manager"]);
-  for (const set of [FIN_VIEW_ROLES, HR_VIEW_ROLES]) for (const r of ["superadmin", "super_admin", "admin", "member", "read_only_member"]) assert.equal(set.has(r), false, r);
-  assert.equal(HR_VIEW_ROLES.has("finance_manager"), false); assert.equal(FIN_VIEW_ROLES.has("hr_manager"), false); // the two desks stay separate
+test("role sets: HR and Finance are visible to the CEO only; the Cloud Administrator runs the desk; nobody else gets in", () => {
+  assert.deepEqual([...FIN_VIEW_ROLES].sort(), ["ceo", "superadmin"]);
+  assert.deepEqual([...FIN_WRITE_ROLES], ["superadmin"]);
+  assert.deepEqual([...FIN_APPROVER_ROLES], ["ceo"]); // the maker (Cloud Administrator) is never the checker
+  assert.deepEqual([...HR_VIEW_ROLES].sort(), ["ceo", "superadmin"]);
+  assert.deepEqual([...HR_WRITE_ROLES], ["superadmin"]);
+  assert.deepEqual([...LEAVE_DECIDERS].sort(), ["ceo", "superadmin"]);
+  for (const set of [FIN_VIEW_ROLES, HR_VIEW_ROLES]) for (const r of ["director", "finance_manager", "hr_manager", "super_admin", "admin", "member", "read_only_member"]) assert.equal(set.has(r), false, r);
 });
 
 test("finance routes: every route authenticates first; writes need the Finance Manager; no PUT, PATCH or DELETE", () => {
@@ -46,7 +45,7 @@ test("HR routes: desk routes use the desk guard, employee routes only touch the 
   assert.equal(writes.length, 6); // employees, departments, checklists, checklist steps, training, entitlements
   for (const w of writes) assert.match(w.body, /desk\(req, res, true\)/, w.path);
   assert.match(hr, /own && l\.employeeId !== a\.id/); // an employee can only cancel their own request
-  assert.match(hr, /leaveViews\(a\.role === "hr_manager"\)/); // the reason is for HR only
+  assert.match(hr, /leaveViews\(HR_WRITE_ROLES\.has\(a\.role\)\)/); // the reason is for HR only
   assert.doesNotMatch(hr, /\b(update|remove|deleteRow|saveRow)\b\s*\(/);
   // attendance: the server clock is the only time source, and clocking in or out is only ever for yourself
   assert.doesNotMatch(hr, /req\.body\??\.(inAt|outAt|at|time|date)\b/);
@@ -88,10 +87,10 @@ test("the routers are mounted after sign-in", () => {
 test("the sidebar and pages are limited to the right roles", () => {
   const app = readFileSync(new URL("../../../operation-database-system/src/App.tsx", import.meta.url), "utf8");
   assert.match(app, /financeOnly: true/); assert.match(app, /hrOnly: true/);
-  assert.match(app, /return member\?\.role === "finance_manager" \|\| isExecViewer\(member\?\.role\) \? <>\{children\}<\/> : <NotFound \/>;/);
-  assert.match(app, /return member\?\.role === "hr_manager" \|\| isExecViewer\(member\?\.role\) \? <>\{children\}<\/> : <NotFound \/>;/);
+  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \? <>\{children\}<\/> : <NotFound \/>;/); // FinanceOnly and HrOnly: CEO only (plus the Cloud Administrator who runs the desk)
+  assert.doesNotMatch(app, /financeOnly \|\| \["finance_manager"/); assert.doesNotMatch(app, /"director"\]\.includes\(me\?\.role\)\) &&\n\s*\(!item\.hrOnly/);
   const fp = readFileSync(new URL("../../../operation-database-system/src/components/finance-page.tsx", import.meta.url), "utf8");
   const hp = readFileSync(new URL("../../../operation-database-system/src/components/hr-page.tsx", import.meta.url), "utf8");
-  assert.match(fp, /role !== "finance_manager" && role !== "ceo" && role !== "director"\) return null/);
-  assert.match(hp, /role !== "hr_manager" && role !== "ceo" && role !== "director"\) return null/);
+  assert.match(fp, /role !== "ceo" && role !== "superadmin"\) return null/);
+  assert.match(hp, /role !== "ceo" && role !== "superadmin"\) return null/);
 });

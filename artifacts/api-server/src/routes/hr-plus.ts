@@ -33,7 +33,7 @@ function desk(req: Request, res: Response, write = false): Actor | null {
   const a = me(req);
   if (!a) { res.status(401).json({ error: "Sign in required." }); return null; }
   if (!HR_VIEW_ROLES.has(a.role)) { res.status(404).json({ error: "Not found" }); return null; }
-  if (write && !HR_WRITE_ROLES.has(a.role)) { res.status(403).json({ error: "Only the HR Manager can change HR records." }); return null; }
+  if (write && !HR_WRITE_ROLES.has(a.role)) { res.status(403).json({ error: "Only the Cloud Administrator can change HR records." }); return null; }
   res.set("Cache-Control", "no-store");
   return a;
 }

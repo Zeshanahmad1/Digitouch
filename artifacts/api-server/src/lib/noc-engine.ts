@@ -33,6 +33,7 @@ import { slaDueFor, slaHoursFromEnv } from "./sla-policy";
 import { chaseAction, chaseMessage, chasePolicy, type ChaseAction } from "./auto-chase";
 import { autoApplyPlan, buildTriagePrompt, parseTriage, type Triage } from "./ai-triage";
 import { triageEnabled, triageLLM, triageModel } from "./ai-triage-llm";
+import { localTriage, type Doc as BrainDoc } from "./support-brain";
 import { searchArticles, type Article } from "./kb";
 import { setMailboxFlag } from "./mailbox-flag";
 
@@ -819,7 +820,6 @@ function withTriageFields(p: Payload, createdAt: string, fields: { category?: st
  */
 export async function runAiTriage(ticketId: number, opts: { apply?: boolean; force?: boolean } = {}): Promise<Triage | null> {
   try {
-    if (!triageEnabled()) return null;
     if (!opts.force && (await getSettings()).aiTriage !== true) return null;
     const row = await getRow(ENTITY.ticket, ticketId);
     if (!row || row.payload.aiTriage) return null;
@@ -829,8 +829,22 @@ export async function runAiTriage(ticketId: number, opts: { apply?: boolean; for
     const skills = (await rows(E.skill)).filter((r) => r.payload.active !== false).map((r) => clean(r.payload.name)).filter(Boolean);
     const articles = (await rows("kb-article")).filter((r) => r.payload.published === true).map((r) => r.payload as unknown as Article);
     const kb = searchArticles(articles, `${t.subject} ${t.body.slice(0, 400)}`, 3).map((a) => ({ title: a.title, snippet: a.body.slice(0, 300) }));
-    const { system, prompt } = buildTriagePrompt({ subject: t.subject, body: t.body, firstName: t.requesterName.split(" ")[0] ?? "", knownSkills: skills, kb });
-    const result = parseTriage(await triageLLM(system, prompt), skills);
+    const firstName = t.requesterName.split(" ")[0] ?? "";
+    // Paid AI when a key is set; otherwise (or when it fails) the free built-in Support Brain, in the customer's language.
+    let result: Triage | null = null;
+    let engine: "ai" | "local" = "ai";
+    let extra: Record<string, unknown> = {};
+    if (triageEnabled()) {
+      const { system, prompt } = buildTriagePrompt({ subject: t.subject, body: t.body, firstName, knownSkills: skills, kb });
+      result = parseTriage(await triageLLM(system, prompt), skills);
+    }
+    if (!result) {
+      const learned = (await rows("support-brain-learned")).map((r): BrainDoc => ({ id: `L${r.id}`, source: "learned", title: clean(r.payload.question), body: clean(r.payload.text) }));
+      const docs: BrainDoc[] = [...articles.map((a, n): BrainDoc => ({ id: n, source: "kb", title: a.title, body: a.body, keywords: a.keywords })), ...learned];
+      const local = localTriage({ subject: t.subject, body: t.body, firstName, knownSkills: skills, docs });
+      result = local.triage; engine = "local";
+      extra = { lang: local.lang, sentiment: local.sentiment, reasons: local.analysis.reasons, ...(local.hit ? { kb: [local.hit.doc.title] } : {}) };
+    }
     if (!result) {
       await saveRow(ENTITY.ticket, ticketId, { ...row.payload, aiTriageFailAt: new Date().toISOString() });
       return null;
@@ -840,7 +854,7 @@ export async function runAiTriage(ticketId: number, opts: { apply?: boolean; for
     const fresh = (await getRow(ENTITY.ticket, ticketId)) ?? row;
     await saveRow(ENTITY.ticket, ticketId, {
       ...withTriageFields(fresh.payload, t.createdAt, plan),
-      aiTriage: { ...result, kb: kb.map((k) => k.title), at: new Date().toISOString(), model: triageModel(), applied },
+      aiTriage: { ...result, kb: kb.map((k) => k.title), at: new Date().toISOString(), model: engine === "ai" ? triageModel() : "built-in", engine, applied, ...extra },
     });
     await logEvent("ticket", ticketId, "AI triage", "AI", `${result.category} · ${result.priority} · ${Math.round(result.confidence * 100)}% · ${result.summary}${applied.length ? ` · applied: ${applied.join(", ")}` : " · suggestion only"}`);
     return result;

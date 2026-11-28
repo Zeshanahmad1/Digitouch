@@ -7,6 +7,7 @@ import { toolbarButtonClass } from "@/components/toolbar-bits";
 import { BulkBar, HideShow, PRIORITY_RANK, SavedViewsBar, SortTh, downloadCsv, useBulkSelect, useSavedViews, useSort } from "@/components/page-tools";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { poll } from "@/lib/poll";
+import { NoticeBanner } from "@/components/notice-banner";
 
 const STATUS_LABEL = { todo: "To do", in_progress: "In progress", blocked: "Blocked", done: "Done" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
@@ -269,15 +270,9 @@ export default function TasksCenter() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-extrabold"><ListChecks size={18} /> Tasks</h1>
-          <p className="text-xs text-muted-foreground">Your to-dos and work assigned to you, with deadlines, steps and repeats.</p>
-        </div>
-        <button type="button" className={toolbarButtonClass} onClick={refresh} disabled={list.isFetching}>
+      <NoticeBanner level={1} icon={ListChecks} title="Tasks" detail="Your to-dos and work assigned to you, with deadlines, steps and repeats." action={<button type="button" className={toolbarButtonClass} onClick={refresh} disabled={list.isFetching}>
           {list.isFetching ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Refresh
-        </button>
-      </header>
+        </button>} />
 
       <HideShow id="summary" title="Summary" className="rounded-xl border border-border bg-card pb-3">
       <div className="grid grid-cols-2 gap-2 px-3 pt-3 md:grid-cols-5">

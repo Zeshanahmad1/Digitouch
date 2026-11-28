@@ -112,7 +112,7 @@ export default function TrafficMoney() {
   const Body = cur[2];
   return (
     <div className="space-y-4 p-4 md:p-6">
-      <header><h1 className="text-xl font-extrabold">Traffic & Money</h1><p className="text-sm text-muted-foreground">Traffic, invoices, credit, routes, fraud and the NOC wallboard in one place. Changes to money and routing need a second person's approval.</p></header>
+      <header><h1 className="text-xl font-extrabold">Live Traffic Billing</h1><p className="text-sm text-muted-foreground">Traffic, invoices, credit, routes, fraud and the NOC wallboard in one place. Changes to money and routing need a second person's approval.</p></header>
       <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Sections">{tabs.map(([id, label]) => <button key={id} onClick={() => { setTab(id); try { history.replaceState(null, "", `#${id}`); } catch { /* ignore */ } }} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${cur[0] === id ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`} aria-current={cur[0] === id ? "page" : undefined}>{label}</button>)}</nav>
       <Body me={me.data} key={cur[0]} />
     </div>

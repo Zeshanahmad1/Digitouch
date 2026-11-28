@@ -12,6 +12,8 @@ import { roleRank } from "../lib/roles";
 import { TASK_ENTITY, buildTask, taskState, type TaskData } from "../lib/tasks";
 import { publish } from "../lib/realtime";
 import { searchAll } from "./search";
+import { answerNoc } from "./assistant-noc";
+import { NOC_SUGGESTIONS, parseNocIntent } from "../lib/assistant-noc";
 import { buildInsights } from "../lib/insights";
 import { findMember, trimHistory, draftReplyFallback, rankSimilar, HELP_TEXT, NEWBIE_TEXT, SHORTCUTS_TEXT, SUGGESTIONS, appMap, shortcutFor, formatTickets, isOverdue, makeLimiter, parseIntent, sortTickets, type TicketLine } from "../lib/assistant";
 
@@ -136,9 +138,15 @@ router.post("/assistant/ask", async (req, res) => {
   const mgmt = roleRank(role) >= 1;
   const now = Date.now();
   const intent = parseIntent(message);
-  const reply = (text: string, extra: Record<string, unknown> = {}) => res.json({ reply: text, suggestions: SUGGESTIONS, ...extra });
+  const reply = (text: string, extra: Record<string, unknown> = {}) => res.json({ reply: text, suggestions: [...new Set(["NOC status", "My tickets", "Alarms", "Incidents", ...SUGGESTIONS, ...NOC_SUGGESTIONS])], ...extra });
 
   try {
+    // NOC questions (alarms, incidents, changes, SLA risk, status board): read-only, free, no AI service.
+    const noc = parseNocIntent(message);
+    if (noc) {
+      const answer = await answerNoc(noc, { id: m.id, role }, mgmt, now);
+      return reply(answer.text, answer.action ? { action: answer.action } : {});
+    }
     switch (intent.kind) {
       case "help": return reply(HELP_TEXT);
       case "greet": return reply(`Hello ${clean(m.payload.name).split(" ")[0] || ""}! Ask me about your tickets, tasks or escalations, or type “help”.`);

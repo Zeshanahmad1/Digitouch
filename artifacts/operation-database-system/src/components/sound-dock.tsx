@@ -8,7 +8,7 @@ import { addTracks, getMusicState, musicToggle, nextTrack, pickLibraryTrack, rem
 import { notificationSoundsOn } from "@/lib/notification-sound";
 
 const GROUPS = ["Alarms", "Tickets", "Team"];
-const FOLDER_ICON = { "vita-mahjong": "🎸", dopamine: "⚡", serotonin: "🌿" };
+const FOLDER_ICON = { "vita-mahjong": "🎸", "pressure-relief": "🫧", serotonin: "🌿" };
 const seg = (on) => `flex-1 rounded-lg px-2 py-1.5 text-xs font-bold transition-colors ${on ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"}`;
 const chip = (on) => `inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${on ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-primary/60"}`;
 

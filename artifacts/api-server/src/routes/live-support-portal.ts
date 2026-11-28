@@ -17,6 +17,7 @@ import { issueTimestampRef } from "../lib/dt-register";
 import { afterTicketCreated } from "../lib/noc-engine";
 import { newPortalTrackToken } from "../lib/portal-links";
 import { create } from "./operation";
+import { botReply } from "./support-chat";
 
 export const publicLiveSupportRouter: IRouter = Router();
 
@@ -97,6 +98,8 @@ publicLiveSupportRouter.post("/public/live-support/start", async (req, res) => {
     trackToken: newPortalTrackToken(),
   });
   await create(CHAT_MESSAGE_ENTITY, { ticketId: ticket.id, from: "guest", name, body: message });
+  // The free assistant answers the very first message too (only when switched on in NOC Setup; never throws).
+  await botReply(ticket.id, ticket, message);
   try { void afterTicketCreated("ticket", ticket.id, "live-chat"); } catch { /* routing must never block the guest */ }
   publish({ type: "tickets-changed", reason: "live-chat" });
   publish({ type: "support-chat", kind: "open", ticketId: ticket.id, ticketReference: dtReference, from: name, subject });

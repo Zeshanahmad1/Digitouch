@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { toolbarButtonClass } from "@/components/toolbar-bits";
 import { IntegrationForm } from "@/components/cloud-ops-center";
 import { CATALOG_KEY, ROOT, STATE_TEXT, STATE_TONE, entryHref, useConnectorCatalog, type CatalogEntry, type CatalogGroup, type ConnectorState } from "@/lib/connector-catalog";
+import { NoticeBanner } from "@/components/notice-banner";
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Never");
 
@@ -26,14 +27,7 @@ const field = "mt-1 w-full rounded-lg border border-input bg-background px-3 py-
 function Shell({ title, intro, children, actions }: { title: string; intro?: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">Advanced Tools</p>
-          <h1 className="text-xl font-extrabold">{title}</h1>
-          {intro && <p className="max-w-3xl text-xs text-muted-foreground">{intro}</p>}
-        </div>
-        {actions}
-      </header>
+      <NoticeBanner level={1} eyebrow="Advanced Tools" title={title} detail={intro} action={actions} />
       {children}
     </div>
   );
@@ -193,7 +187,7 @@ function Webhooks() {
       {q.isError && <LoadError what="webhook status" onRetry={() => void q.refetch()} />}
       {q.data && (
         <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-xs">
-          <p><strong>Status:</strong> {q.data.configured ? <span className="font-bold text-emerald-600">Switched on (secret set on the server)</span> : <span className="font-bold text-amber-600">Off: set NMS_WEBHOOK_SECRET (16+ characters) in the server secrets</span>}</p>
+          <p><strong>Status:</strong> {q.data.configured ? <span className="font-bold text-emerald-600">Switched on (secret set on the server)</span> : <span className="font-bold text-amber-600">Starting up: the secret is created automatically on the next server start (or set NMS_WEBHOOK_SECRET). The Cloud Administrator sees the token under Integrations; it is created automatically.</span>}</p>
           <p><strong>Endpoint:</strong> <code>POST {q.data.path}</code> with source one of {q.data.sources.join(", ")}</p>
           <p><strong>Authentication:</strong> {q.data.signature}</p>
           <p className="text-muted-foreground">{q.data.note}</p>

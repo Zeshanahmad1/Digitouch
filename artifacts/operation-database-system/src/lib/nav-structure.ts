@@ -5,16 +5,19 @@
 export type NavGroupDef = { id: string; label: string; hint: string; items: string[] };
 
 export const NAV_GROUPS: NavGroupDef[] = [
-  { id: "home", label: "Home", hint: "Your day, tasks and notices", items: ["/", "/workspace", "/tasks", "/notices", "/app-requests", "/share-with-ceo"] },
-  { id: "telecom", label: "Telecom (Alaris)", hint: "Alaris Labs, traffic, money, billing and routing", items: ["/alaris", "/traffic-money", "/billing-routing"] },
-  { id: "support", label: "Customer & Support", hint: "Tickets, complaints, live chat, customers", items: ["/tickets", "/complaints", "/live-support", "/customer-mail", "/escalations", "/support-hub", "/customers", "/organizations"] },
-  { id: "noc", label: "NOC & Monitoring", hint: "Operations, alarms, incidents and changes", items: ["/noc-operations", "/handover", "/alarms", "/monitoring", "/live-sources", "/war-room", "/change-management", "/network-guard", "/noc-playbook"] },
-  { id: "insights", label: "Insights & Reports", hint: "Numbers, trends and executive views", items: ["/insights", "/ops-insights", "/executive", "/executive-insights", "/ceo-desk"] },
-  { id: "communication", label: "Communication", hint: "Chat, meetings, Teams, Slack, translator", items: ["/chat", "/meetings", "/teams", "/team-connect", "/translator"] },
-  { id: "people", label: "People & Finance", hint: "HR, finance and performance", items: ["/hr", "/finance", "/performance", "/direction-center"] },
-  { id: "admin", label: "Admin & Tools", hint: "Setup, integrations, databases, access", items: ["/operations-center", "/advanced-tools", "/connections-admin", "/noc-setup", "/team", "/databases", "/duplicates", "/cloud-administrator", "/platform-owner"] },
-  { id: "me", label: "Me", hint: "Profile, settings, leave, pay, email and personal tools", items: ["/profile", "/settings", "/leave", "/my-pay", "/my-calendar", "/my-interviews", "/my-connections", "/email-settings", "/dt-generator", "/training", "/utility-center"] },
+  { id: "alaris", label: "Alaris Telecom", hint: "Alaris hub, live traffic billing, rate sheets & routing, Messaging Assurance, Network Guard", items: ["/alaris", "/traffic-money", "/billing-routing", "/messaging-assurance", "/network-guard"] },
+  { id: "noc", label: "NOC", hint: "Operations, handover, alarms, monitoring, incidents, changes, playbook, setup", items: ["/noc-operations", "/handover", "/alarms", "/monitoring", "/live-sources", "/war-room", "/change-management", "/noc-playbook", "/ops-insights", "/noc-setup"] },
+  { id: "support", label: "Support & Communication", hint: "Tickets, complaints, live support, customers, escalations, mail, chat, meetings, teams, translator", items: ["/tickets", "/complaints", "/live-support", "/customer-mail", "/escalations", "/support-hub", "/customers", "/organizations", "/notices", "/chat", "/meetings", "/teams", "/team-connect", "/translator", "/web-search"] },
+  { id: "management", label: "Management", hint: "Insights, executive, CEO desk, HR, finance, performance", items: ["/", "/insights", "/executive", "/executive-insights", "/ceo-desk", "/hr", "/finance", "/performance", "/direction-center"] },
+  { id: "admin", label: "Platform / Admin", hint: "Integrations, team, databases, cloud admin", items: ["/advanced-tools", "/connections-admin", "/operations-center", "/team", "/databases", "/duplicates", "/cloud-administrator", "/platform-owner", "/app-requests"] },
+  { id: "me", label: "Me", hint: "Profile, settings, leave, pay, calendar and personal tools", items: ["/workspace", "/tasks", "/profile", "/settings", "/leave", "/my-pay", "/my-calendar", "/my-interviews", "/my-connections", "/share-with-ceo", "/training", "/utility-center"] },
 ];
+
+/**
+ * Pages that stay reachable by their old address but are NOT shown in the sidebar, quick-jump or pinned list for anyone:
+ * Email settings and the DT Generator already live inside Ticket Management (Support center tabs), so a second copy under "Me" would only confuse.
+ */
+export const HIDDEN_PAGES: string[] = ["/email-settings", "/dt-generator"];
 
 const HOME_OF = new Map<string, string>();
 for (const g of NAV_GROUPS) for (const h of g.items) HOME_OF.set(h, g.id);
@@ -31,7 +34,7 @@ export const orderOf = (href: string): number => {
 
 /** Takes every page a role is allowed to have (in any order) and returns the groups, empty ones left out. */
 export function regroup(hrefs: string[]): NavGroupDef[] {
-  const wanted = new Set(hrefs);
+  const wanted = new Set(hrefs.filter((h) => !HIDDEN_PAGES.includes(h)));
   return NAV_GROUPS
     .map((g) => ({ ...g, items: [...g.items.filter((h) => wanted.has(h)), ...[...wanted].filter((h) => groupOf(h) === g.id && !g.items.includes(h))] }))
     .filter((g) => g.items.length > 0);
@@ -62,6 +65,7 @@ export const NAV_ALIASES: Record<string, string> = {
   "/my-pay": "pay salary payslip appraisal",
   "/team": "personnel roles members staff",
   "/translator": "translate translation language",
+  "/web-search": "search google web internet lookup answer perplexity ask",
 };
 export const matchesNav = (label: string, href: string, query: string): boolean => {
   const q = query.trim().toLowerCase();

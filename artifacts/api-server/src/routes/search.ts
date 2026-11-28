@@ -5,7 +5,9 @@
  */
 import { Router, type IRouter, type Request } from "express";
 import { roleRank } from "../lib/roles";
+import { canOpenPage } from "../lib/access-control";
 import { matchText, snippet } from "../lib/search-match";
+import { searchMore } from "./search-more";
 import { canViewConversation, meetingVisibleToMember, noticeVisibleToMember, records, type Stored } from "./operation";
 
 const router: IRouter = Router();
@@ -66,7 +68,18 @@ export async function searchAll(q: string, me: Stored): Promise<Group[]> {
   const escs = (await records("noc-escalation")).filter((e) => (mgmt || Number(e.payload.fromId) === me.id || Number(e.payload.toId) === me.id) && matchText(q, e.payload.ticketRef, e.payload.subject, e.payload.reason, e.payload.fromName, e.payload.toName));
   add("escalation", "Escalations", escs.map((e) => ({ id: e.id, title: `${String(e.payload.ticketRef ?? "")} ${String(e.payload.subject ?? "")}`.trim(), subtitle: `${String(e.payload.fromName ?? "")} → ${String(e.payload.toName ?? "")} · ${String(e.payload.status ?? "")}`, href: "/escalations" })));
 
-  return groups;
+  // Alarms, incidents, changes, runbooks, knowledge base (role-checked inside). A failure here never breaks the rest.
+  groups.push(...(await searchMore(q, me).catch(() => [])));
+
+  // A page that is hidden / disabled / locked for this person must not leak its records through search either.
+  // Each group's page is the path of its links ("/tickets?ticket=5" -> "/tickets").
+  const isCloudAdmin = role === "superadmin";
+  const open: Group[] = [];
+  for (const g of groups) {
+    const page = (g.items[0]?.href ?? "").split("?")[0] ?? "";
+    if (page && (await canOpenPage(page, { isCloudAdmin, memberId: me.id }))) open.push(g);
+  }
+  return open;
 }
 
 router.get("/v1/search", async (req: Request, res): Promise<void> => {

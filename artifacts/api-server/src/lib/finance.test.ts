@@ -21,17 +21,17 @@ test("expense life cycle: only legal moves", () => {
   assert.equal(validateExpenseDecision({ action: "delete" }).ok, false);
 });
 
-test("maker-checker: nobody approves their own expense, and a Finance Manager never approves", () => {
-  assert.equal(mayDecideExpense("approve", { id: 5, role: "director" }, 9).ok, true);
+test("maker-checker: nobody approves their own expense, and the maker (Cloud Administrator) never approves", () => {
+  assert.equal(mayDecideExpense("approve", { id: 5, role: "director" }, 9).ok, false); // Director no longer sees Finance
   assert.equal(mayDecideExpense("approve", { id: 1, role: "ceo" }, 9).ok, true);
   assert.equal(mayDecideExpense("approve", { id: 9, role: "ceo" }, 9).ok, false); // the same person
-  assert.equal(mayDecideExpense("approve", { id: 9, role: "finance_manager" }, 9).ok, false);
-  assert.equal(mayDecideExpense("reject", { id: 9, role: "finance_manager" }, 2).ok, false);
-  for (const role of ["superadmin", "super_admin", "admin", "member", "hr_manager"]) assert.equal(mayDecideExpense("approve", { id: 3, role }, 9).ok, false, role);
-  assert.equal(mayDecideExpense("paid", { id: 9, role: "finance_manager" }, 9).ok, true);
+  assert.equal(mayDecideExpense("approve", { id: 9, role: "superadmin" }, 9).ok, false);
+  assert.equal(mayDecideExpense("reject", { id: 9, role: "superadmin" }, 2).ok, false);
+  for (const role of ["superadmin", "super_admin", "admin", "member", "hr_manager", "finance_manager", "director"]) assert.equal(mayDecideExpense("approve", { id: 3, role }, 9).ok, false, role);
+  assert.equal(mayDecideExpense("paid", { id: 9, role: "superadmin" }, 9).ok, true);
   assert.equal(mayDecideExpense("paid", { id: 1, role: "ceo" }, 9).ok, false);
-  assert.equal(mayDecideExpense("cancel", { id: 9, role: "finance_manager" }, 9).ok, true);
-  assert.equal(mayDecideExpense("cancel", { id: 4, role: "finance_manager" }, 9).ok, false);
+  assert.equal(mayDecideExpense("cancel", { id: 9, role: "superadmin" }, 9).ok, true);
+  assert.equal(mayDecideExpense("cancel", { id: 4, role: "superadmin" }, 9).ok, false);
 });
 
 test("budget validation and budget versus actual (only approved and paid money counts)", () => {

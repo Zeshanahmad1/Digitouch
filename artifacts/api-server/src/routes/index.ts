@@ -24,8 +24,17 @@ import telemetryRouter, { telemetryMiddleware } from "./telemetry";
 import layerRouter from "./layer";
 import tasksRouter from "./tasks";
 import assistantRouter from "./assistant";
+import webSearchRouter from "./web-search";
 import opsCenterRouter from "./ops-center";
 import connectorsRouter from "./connectors";
+import webhookSetupRouter from "./webhook-setup";
+import assuranceRouter from "./assurance";
+import assuranceCampaignsRouter from "./assurance-campaigns";
+import assuranceNodesRouter from "./assurance-nodes";
+import assuranceConnectionsRouter from "./assurance-connections";
+import { publicAssuranceConnRouter } from "./assurance-conn-hooks";
+import { publicAssuranceNodeRouter } from "./assurance-node-agent";
+import { publicAssuranceRouter } from "./assurance-hooks";
 import connectionsRouter from "./connections";
 import myLinksRouter from "./my-links";
 import recruitmentRouter from "./recruitment";
@@ -43,6 +52,7 @@ import trafficRouter, { publicTrafficRouter } from "./traffic";
 import handoverRouter from "./handover";
 import playbookRouter from "./playbook";
 import supportHubRouter, { publicSupportHubRouter } from "./support-hub";
+import kbStarterRouter from "./kb-starter";
 import opsInsightsRouter from "./ops-insights";
 import devicesRouter from "./devices";
 import trainingRouter from "./training";
@@ -53,6 +63,7 @@ import bonusRouter from "./bonus";
 import performanceRouter from "./performance";
 import alarisRouter from "./alaris";
 import warRoomRouter from "./war-room";
+import runbookSuggestRouter from "./runbook-suggest";
 import changeMgmtRouter from "./change-mgmt";
 import financePlusRouter from "./finance-plus";
 import hrPlusRouter from "./hr-plus";
@@ -76,6 +87,12 @@ router.use(publicAssessmentRouter);
 router.use(publicOfferRouter);
 // Token-protected NMS webhook: mounted before the authenticated routers (it has no sign-in).
 router.use(publicNmsRouter);
+// Delivery-receipt webhooks for Messaging Assurance (provider signature or shared secret; no sign-in).
+router.use(publicAssuranceRouter);
+// Delivery receipts for a person's own saved provider (own address + own secret; no sign-in).
+router.use(publicAssuranceConnRouter);
+// Android SIM test nodes talk here with signed requests (no sign-in).
+router.use(publicAssuranceNodeRouter);
 // Token-protected network ingest (route samples, syslog, node heartbeats): also before sign-in.
 router.use(publicNetworkRouter);
 // Token-protected gateway feed (CDR/DLR batches, heartbeats, block list): also before sign-in.
@@ -106,8 +123,14 @@ router.use(telemetryRouter);
 router.use(layerRouter);
 router.use(tasksRouter);
 router.use(assistantRouter);
+router.use(webSearchRouter);
 router.use(opsCenterRouter);
 router.use(connectorsRouter);
+router.use(webhookSetupRouter);
+router.use(assuranceRouter);
+router.use(assuranceCampaignsRouter);
+router.use(assuranceNodesRouter);
+router.use(assuranceConnectionsRouter);
 router.use(connectionsRouter);
 router.use(myLinksRouter);
 router.use(recruitmentRouter);
@@ -125,6 +148,7 @@ router.use(organizationsRouter);
 router.use(networkGuardRouter);
 router.use(playbookRouter);
 router.use(supportHubRouter);
+router.use(kbStarterRouter);
 router.use(opsInsightsRouter);
 router.use(trainingRouter);
 router.use(financeRouter);
@@ -136,6 +160,7 @@ router.use(performanceRouter);
 router.use(alarisRouter);
 // Phase 12: Incident War Room (NOC desk and managers; the CEO reads only).
 router.use(warRoomRouter);
+router.use(runbookSuggestRouter);
 // Phase 13: Change Management (NOC desk and managers; the CEO reads only).
 router.use(changeMgmtRouter);
 // Phase 8: vendor bills, payroll, payslips, P&L / HR appraisals and roster / Direction Center. Each guards its own routes.

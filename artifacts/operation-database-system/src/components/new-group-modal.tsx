@@ -1,6 +1,7 @@
 // @ts-nocheck -- see the note at the top of src/App.tsx
-import { useRef, useState } from "react";
-import { ImagePlus, Loader2, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ImagePlus, Loader2, Users, Check } from "lucide-react";
+import { usePeople, type Person } from "@/hooks/use-people";
 import {
   Dialog,
   DialogContent,
@@ -17,29 +18,48 @@ import { useQueryClient } from "@tanstack/react-query";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
+const ROOM_META: Record<string, { title: string; hint: string; defaultName: string }> = {
+  leaders: { title: "Leaders room", hint: "Only CEO, Director Operations, Admins and Cloud Admins can be added here.", defaultName: "Leaders room" },
+  noc: { title: "NOC room", hint: "Only NOC agents (with a NOC level) can be added here.", defaultName: "NOC room" },
+  managers: { title: "Managers room", hint: "Only Finance / HR / other managers can be added here.", defaultName: "Managers room" },
+};
+
 export function NewGroupModal({
   open,
   onOpenChange,
   onCreated,
+  category,
+  eligible,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (conversationId: number) => void;
+  /** When set, this creates a standing Leaders / NOC / Managers room instead of an ad-hoc group. */
+  category?: "leaders" | "noc" | "managers" | null;
+  /** Restricts who can be added when `category` is set. */
+  eligible?: (p: Person) => boolean;
 }) {
   const qc = useQueryClient();
   const create = useCreateConversation();
+  const people = usePeople(open);
+  const meta = category ? ROOM_META[category] : null;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<number[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => { if (open && meta) setName(meta.defaultName); }, [open, category]);
 
   const reset = () => {
     setName("");
     setDescription("");
     setAvatarUrl(null);
     setError(null);
+    setPicked([]);
   };
+  const choices = (people.data ?? []).filter((p) => !eligible || eligible(p));
 
   const handleAvatar = (file?: File) => {
     if (!file) return;
@@ -67,9 +87,10 @@ export function NewGroupModal({
         data: {
           name: name.trim(),
           kind: "group",
-          memberIds: [],
+          memberIds: picked,
           description: description.trim() || undefined,
           avatarUrl: avatarUrl ?? undefined,
+          ...(category ? { category } : {}),
         } as never,
       },
       {
@@ -98,10 +119,9 @@ export function NewGroupModal({
     >
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Create new group / channel</DialogTitle>
+          <DialogTitle>{meta ? `Start a ${meta.title}` : "Create new group / channel"}</DialogTitle>
           <DialogDescription>
-            Give the channel a name and icon so the team can recognize it at a
-            glance.
+            {meta ? meta.hint : "Give the channel a name and icon so the team can recognize it at a glance."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
@@ -167,6 +187,31 @@ export function NewGroupModal({
               className="min-h-[80px] w-full resize-none rounded-md border border-input bg-background p-3 text-xs leading-5 outline-none focus:border-primary"
             />
           </div>
+          {category && (
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold text-muted-foreground">Add members ({picked.length} selected)</label>
+              <div className="max-h-48 overflow-y-auto rounded-md border border-input">
+                {choices.length === 0 && <p className="p-3 text-[11px] text-muted-foreground">No one eligible for this room yet.</p>}
+                {choices.map((p) => {
+                  const on = picked.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPicked((cur) => (on ? cur.filter((id) => id !== p.id) : [...cur, p.id]))}
+                      className="flex w-full items-center justify-between gap-2 border-b border-input/60 px-3 py-2 text-left text-xs last:border-b-0 hover:bg-muted/60"
+                      aria-pressed={on}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-bold">{p.name}</span>
+                        <span className="block truncate text-[11px] text-muted-foreground">{p.jobTitle || p.role}</span>
+                      </span>
+                      {on && <Check size={14} className="shrink-0 text-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>)}
           {error && (
             <p className="text-[11px] font-bold text-destructive">{error}</p>
           )}

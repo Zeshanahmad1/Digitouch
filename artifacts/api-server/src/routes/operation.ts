@@ -155,6 +155,7 @@ router.use(async (req, res, next) => {
       isCloudAdmin: member.payload.role === "superadmin",
       method: req.method,
       apiPath,
+      memberId: member.id,
     });
     if (!decision.allowed) {
       res.status(decision.status).json(decision.body);
@@ -2585,9 +2586,32 @@ router.get("/chat/conversations", async (req, res): Promise<void> => {
             ).length
           : 0;
 
-      return { ...withDates(item), unreadCount };
+      const archivedMap = (item.payload.archivedAt ?? {}) as Record<string, unknown>;
+      const archivedAt = memberId > 0 ? (archivedMap[String(memberId)] ?? null) : null;
+
+      return { ...withDates(item), unreadCount, archivedAt };
     }),
   );
+});
+
+router.post("/chat/conversations/:conversationId/archive", async (req, res): Promise<void> => {
+  const conversationId = asId(req.params.conversationId);
+  const member = (req as Request & { member?: Stored }).member;
+  const memberId = Number(member?.id ?? 0);
+  if (!Number.isInteger(conversationId) || conversationId <= 0 || memberId <= 0) {
+    res.status(400).json({ error: "Invalid conversation" });
+    return;
+  }
+  const conversation = await one("conversation", conversationId);
+  if (!conversation || !member || !canViewConversation(conversation, member)) {
+    res.status(404).json({ error: "Conversation not found" });
+    return;
+  }
+  const archived = Boolean((req.body as Record<string, unknown>)?.archived);
+  const archivedMap = { ...(conversation.payload.archivedAt as Record<string, unknown> ?? {}) };
+  archivedMap[String(memberId)] = archived ? new Date().toISOString() : null;
+  await update("conversation", conversationId, { ...conversation.payload, archivedAt: archivedMap });
+  res.json({ archived });
 });
 
 router.post("/chat/conversations", async (req, res): Promise<void> => {
@@ -2612,6 +2636,14 @@ router.post("/chat/conversations", async (req, res): Promise<void> => {
       .json({ error: "Group icon is missing or too large (max 15MB)." });
     return;
   }
+  // `category` tags a group as one of the organization's standing rooms (Leaders / NOC / Managers)
+  // instead of an ad-hoc group, so Team chat can show it under the right room. Only a leader
+  // (Admin / Super Admin / Cloud Admin / Director / CEO) may start one of those three; anyone
+  // who can create a group at all may still make an ordinary ad-hoc one (category left out).
+  const ROOM_CATEGORIES = ["leaders", "noc", "managers"] as const;
+  const rawCategory = (req.body as Record<string, unknown>)?.category;
+  const category = typeof rawCategory === "string" && (ROOM_CATEGORIES as readonly string[]).includes(rawCategory) ? rawCategory : null;
+  if (category && !isAdminRole(req)) { res.status(403).json({ error: "Only a leader can start a Leaders, NOC or Managers room." }); return; }
   const item = await create("conversation", {
     name: parsed.data.name,
     kind: parsed.data.kind,
@@ -2621,6 +2653,7 @@ router.post("/chat/conversations", async (req, res): Promise<void> => {
         ? rawDescription.trim()
         : null,
     avatarUrl: typeof rawAvatarUrl === "string" ? rawAvatarUrl : null,
+    category,
     createdById: ((req as Request & { member?: Stored }).member)?.id ?? null,
   });
   await activity("Conversation created", "chat", parsed.data.name);
@@ -2702,11 +2735,21 @@ router.get(
     // "Clear chat" hides the history for the person who cleared it only; the other people still see it.
     const clearedMap = (conversation.payload.clearedAt ?? {}) as Record<string, unknown>;
     const clearedAt = Date.parse(String(clearedMap[String(memberId)] ?? ""));
+    // "Remove for me" (hide-for-me) hides one specific message for the viewer only; everyone else still sees it.
+    const hiddenIds = new Set(
+      (await records("chat-message-hide"))
+        .filter((row) => Number(row.payload.memberId) === memberId)
+        .map((row) => Number(row.payload.messageId)),
+    );
     const filtered = items.filter(
       (item) =>
         item.payload.conversationId === parsed.data.conversationId &&
-        (!Number.isFinite(clearedAt) || item.createdAt.getTime() > clearedAt),
+        (!Number.isFinite(clearedAt) || item.createdAt.getTime() > clearedAt) &&
+        !hiddenIds.has(item.id),
     );
+
+    // Oldest first (like WhatsApp): the newest message is always at the bottom. records() returns newest first.
+    filtered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id);
 
     const result = [];
     for (const item of filtered) {
@@ -2843,8 +2886,120 @@ router.post("/chat/messages/:messageId/reactions", async (req, res): Promise<voi
   res.json({ changed: true, active: !existing });
 });
 
+router.patch("/chat/messages/:messageId", async (req, res): Promise<void> => {
+  const messageId = asId(req.params.messageId);
+  const member = (req as Request & { member?: Stored }).member;
+  if (!Number.isInteger(messageId) || !member) {
+    res.status(400).json({ error: "Invalid message" });
+    return;
+  }
+  const message = await one("chat-message", messageId);
+  if (!message) {
+    res.status(404).json({ error: "Message not found" });
+    return;
+  }
+  const isOwner = Number(message.payload.senderId ?? 0) === member.id;
+  if (!isOwner && !isAdminRole(req)) {
+    res.status(403).json({ error: "You can only edit your own messages." });
+    return;
+  }
+  const body = String((req.body as Record<string, unknown>)?.body ?? "").trim();
+  if (!body) {
+    res.status(400).json({ error: "Message text cannot be empty." });
+    return;
+  }
+  if (body.length > 4000) {
+    res.status(400).json({ error: "Message is too long (max 4000 characters)." });
+    return;
+  }
+  const saved = await update("chat-message", messageId, {
+    ...message.payload,
+    body,
+    editedAt: new Date().toISOString(),
+  });
+  await activity("Chat message edited", "chat", `Message #${messageId}`);
+  publish({ type: "chat", conversationId: Number(message.payload.conversationId), messageId, senderId: 0, senderName: "System" });
+  res.json(saved ? withDates(saved) : { id: messageId, body });
+});
+
+router.post("/chat/messages/:messageId/hide-for-me", async (req, res): Promise<void> => {
+  const messageId = asId(req.params.messageId);
+  const member = (req as Request & { member?: Stored }).member;
+  if (!Number.isInteger(messageId) || !member) {
+    res.status(400).json({ error: "Invalid message" });
+    return;
+  }
+  const message = await one("chat-message", messageId);
+  if (!message) {
+    res.status(404).json({ error: "Message not found" });
+    return;
+  }
+  const existing = (await records("chat-message-hide")).find(
+    (row) => Number(row.payload.messageId) === messageId && Number(row.payload.memberId) === member.id,
+  );
+  if (!existing) {
+    await create("chat-message-hide", { messageId, memberId: member.id, at: new Date().toISOString() });
+  }
+  res.sendStatus(204);
+});
+
+router.post("/chat/messages/:messageId/forward", async (req, res): Promise<void> => {
+  const messageId = asId(req.params.messageId);
+  const member = (req as Request & { member?: Stored }).member;
+  if (!Number.isInteger(messageId) || !member) {
+    res.status(400).json({ error: "Invalid message" });
+    return;
+  }
+  const message = await one("chat-message", messageId);
+  if (!message) {
+    res.status(404).json({ error: "Message not found" });
+    return;
+  }
+  const sourceConversation = await one("conversation", Number(message.payload.conversationId));
+  if (!sourceConversation || !canViewConversation(sourceConversation, member)) {
+    res.status(404).json({ error: "Message not found" });
+    return;
+  }
+  const rawTargets = (req.body as Record<string, unknown>)?.toConversationIds;
+  const targetIds = Array.isArray(rawTargets)
+    ? Array.from(new Set(rawTargets.map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0)))
+    : [];
+  if (targetIds.length === 0) {
+    res.status(400).json({ error: "Choose at least one conversation to forward to." });
+    return;
+  }
+  if (targetIds.length > 10) {
+    res.status(400).json({ error: "You can forward to at most 10 conversations at once." });
+    return;
+  }
+  const createdIds: number[] = [];
+  for (const targetId of targetIds) {
+    const target = await one("conversation", targetId);
+    if (!target || !canViewConversation(target, member)) continue;
+    const forwarded = await create("chat-message", {
+      conversationId: targetId,
+      senderId: member.id,
+      senderName: displayName(member.payload.name, member.payload.email),
+      senderEmail: member.payload.email ?? null,
+      senderRole: member.payload.role ?? "member",
+      body: String(message.payload.body ?? ""),
+      attachmentName: message.payload.attachmentName ?? null,
+      attachmentUrl: message.payload.attachmentUrl ?? null,
+      forwardedFromId: messageId,
+      forwardedFromName: String(message.payload.senderName ?? "someone"),
+    });
+    createdIds.push(forwarded.id);
+    publish({ type: "chat", conversationId: targetId, messageId: forwarded.id, senderId: member.id, senderName: displayName(member.payload.name, member.payload.email) });
+  }
+  if (createdIds.length === 0) {
+    res.status(403).json({ error: "You don't have access to any of the chosen conversations." });
+    return;
+  }
+  await activity("Chat message forwarded", "chat", `Message #${messageId} to ${createdIds.length} conversation(s)`);
+  res.status(201).json({ forwarded: createdIds.length });
+});
+
 router.delete("/chat/messages/:messageId", async (req, res): Promise<void> => {
-  if (!requireLeader(req, res)) return;
   const parsed = DeleteMessageParams.safeParse({
     messageId: asId(req.params.messageId),
   });
@@ -2852,8 +3007,20 @@ router.delete("/chat/messages/:messageId", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const member = (req as Request & { member?: Stored }).member;
+  const message = await one("chat-message", parsed.data.messageId);
+  if (!message) {
+    res.status(404).json({ error: "Message not found" });
+    return;
+  }
+  const isOwner = !!member && Number(message.payload.senderId ?? 0) === member.id;
+  if (!isOwner && !isAdminRole(req)) {
+    res.status(403).json({ error: "Leader access required" });
+    return;
+  }
   await remove("chat-message", parsed.data.messageId);
   await activity("Chat message deleted", "chat");
+  publish({ type: "chat", conversationId: Number(message.payload.conversationId), messageId: parsed.data.messageId, senderId: 0, senderName: "System" });
   res.sendStatus(204);
 });
 
@@ -3603,7 +3770,7 @@ router.get("/meetings", async (req, res): Promise<void> => {
   const member = (req as Request & { member?: Stored }).member;
   if (!member) { res.status(401).json({ error: "Unauthorized" }); return; }
   const role = String(member.payload.role ?? "member");
-  const items = (await records("meeting")).filter((item) => ["superadmin", "super_admin", "admin"].includes(role) || meetingVisibleToMember(item.payload, member));
+  const items = (await records("meeting")).filter((item) => ["superadmin", "super_admin", "admin"].includes(role) || Number(item.payload.createdById) === member.id || meetingVisibleToMember(item.payload, member)); // the organiser always sees their own meeting
   const rsvps = await records("meeting-rsvp");
   res.json(items.map((item) => ({ ...withDates(item), rsvpStatus: String(rsvps.find((r) => Number(r.payload.meetingId) === item.id && Number(r.payload.memberId) === member.id)?.payload.status ?? "none") })));
 });

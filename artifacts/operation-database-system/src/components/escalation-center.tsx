@@ -8,6 +8,7 @@ import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { canDeleteEscalation, deliveryView, escalationStats, escalationsRows, matchesFilter, minutesText, statusText } from "@/lib/escalation-ui";
 import { poll } from "@/lib/poll";
+import { NoticeBanner } from "@/components/notice-banner";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—");
 const TONE: Record<string, string> = {
@@ -272,14 +273,7 @@ export default function EscalationCenter() {
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">NOC governance</p>
-          <h1 className="text-xl font-extrabold">Escalations</h1>
-          <p className="max-w-2xl text-xs text-muted-foreground">Hand a ticket you cannot resolve to a named person on a higher layer. They are alerted in the app and by e-mail, and every escalation shows whether that alert really arrived.</p>
-        </div>
-        <button type="button" className={toolbarButtonClass} onClick={refreshAll}><RefreshCw size={12} /> Refresh all</button>
-      </header>
+      <NoticeBanner level={1} eyebrow="NOC governance" title="Escalations" detail="Hand a ticket you cannot resolve to a named person on a higher layer. They are alerted in the app and by e-mail, and every escalation shows whether that alert really arrived." action={<button type="button" className={toolbarButtonClass} onClick={refreshAll}><RefreshCw size={12} /> Refresh all</button>} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" aria-label="Escalation numbers">
         {[

@@ -12,18 +12,23 @@
  *     GET  /cloud/overview            page controls + maintenance (+ history)
  *     PUT  /cloud/pages               set enabled / locked / readOnly for one page
  *     PUT  /cloud/maintenance         master toggle, note, optional schedule
+ *     GET  /cloud/user-pages          per-user hidden / disabled pages (?memberId=)
+ *     PUT  /cloud/user-pages          hide or disable one page for one chosen user
  */
 import { Router, type IRouter, type Request } from "express";
 import { applyNameUpdate, viewName } from "../lib/person-name";
 import {
   getMaintenance,
   isRestrictablePageId,
+  isUserControllablePageId,
   listPageControls,
+  listUserPageControls,
   publicAccessView,
   publicMaintenanceView,
   sanitizePageId,
   saveMaintenance,
   savePageControl,
+  saveUserPageControl,
 } from "../lib/access-control";
 import { activity, one, update, type Stored } from "./operation";
 
@@ -53,7 +58,7 @@ function requireCloudAdmin(req: Request, res: any): boolean {
 
 router.get("/access/state", async (req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json({ ...(await publicAccessView()), cloudAdmin: isCloudAdmin(req) });
+  res.json({ ...(await publicAccessView(isCloudAdmin(req) ? null : memberOf(req)?.id)), cloudAdmin: isCloudAdmin(req) });
 });
 
 /* ------------------------------ profile ------------------------------ */
@@ -139,6 +144,31 @@ router.put("/cloud/pages", async (req, res) => {
     `${pageId}: ${control.enabled ? "on" : "off"}, ${control.locked ? "locked" : "unlocked"}, ${control.readOnly ? "read-only" : "read-write"}`,
   ).catch(() => undefined);
   res.json(control);
+});
+
+router.get("/cloud/user-pages", async (req, res) => {
+  if (!requireCloudAdmin(req, res)) return;
+  res.set("Cache-Control", "no-store");
+  const memberId = Number(Array.isArray(req.query.memberId) ? req.query.memberId[0] : req.query.memberId);
+  res.json({ controls: await listUserPageControls(Number.isInteger(memberId) && memberId > 0 ? memberId : undefined) });
+});
+
+router.put("/cloud/user-pages", async (req, res) => {
+  if (!requireCloudAdmin(req, res)) return;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const memberId = Number(body.memberId);
+  const pageId = sanitizePageId(body.pageId);
+  if (!Number.isInteger(memberId) || memberId <= 0) { res.status(400).json({ error: "Choose a user." }); return; }
+  if (!pageId || !isUserControllablePageId(pageId)) { res.status(400).json({ error: "This page cannot be hidden or disabled for a user (the dashboard, profile and Cloud Administrator always stay available)." }); return; }
+  const target = await one("team-member", memberId);
+  if (!target) { res.status(404).json({ error: "User not found." }); return; }
+  if (clean(target.payload.role) === "superadmin") { res.status(400).json({ error: "The Cloud Administrator can never be restricted." }); return; }
+  const patch: { hidden?: boolean; disabled?: boolean } = {};
+  for (const key of ["hidden", "disabled"] as const) if (body[key] !== undefined) patch[key] = body[key] === true;
+  const by = clean(memberOf(req)?.payload.name) || "Cloud Administrator";
+  const control = await saveUserPageControl(memberId, pageId, patch, by);
+  await activity("User page control changed", "security", `${clean(target.payload.name) || `member ${memberId}`} · ${pageId}: ${control?.hidden ? "hidden" : "visible"}, ${control?.disabled ? "disabled" : "enabled"}`).catch(() => undefined);
+  res.json({ memberId, pageId, hidden: control?.hidden ?? false, disabled: control?.disabled ?? false });
 });
 
 router.put("/cloud/maintenance", async (req, res) => {

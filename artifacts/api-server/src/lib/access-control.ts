@@ -19,6 +19,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db, operationRecordsTable } from "@workspace/db";
 import { publish } from "./realtime";
+import { USER_PAGE_ENTITY, isUserControllablePageId, mergeUserControl, toUserControl, userControlKey, userFlags, userPageDecision, type UserPageControl } from "./user-page-access";
+
+export { isUserControllablePageId };
 
 export const PAGE_ENTITY = "access-page";
 export const MAINTENANCE_ENTITY = "access-maintenance";
@@ -38,7 +41,7 @@ export const PAGE_API_PREFIXES: Record<string, string[]> = {
   "/duplicates": ["/duplicate-analyses"],
   "/translator": ["/translations"],
   "/tickets": ["/support", "/tickets"],
-  "/live-support": ["/support/chat"],
+  "/live-support": ["/support/chat", "/support/brain"],
   "/chat": ["/chat"],
   "/notices": ["/notices"],
   "/monitoring": ["/operations", "/monitoring", "/support/management/live", "/monitoring/health", "/monitoring/alerts"],
@@ -48,6 +51,18 @@ export const PAGE_API_PREFIXES: Record<string, string[]> = {
   "/complaints": ["/complaints"],
   "/noc-operations": ["/noc"],
   "/noc-setup": ["/org", "/shifts"],
+  "/hr": ["/hr"],
+  "/finance": ["/finance"],
+  "/direction-center": ["/direction"],
+  "/messaging-assurance": ["/assurance"],
+  // Alaris Telecom group: the Cloud Administrator can now lock these per page / per user and the API enforces it (the public token gateways live under /v1 and are not affected).
+  "/alaris": ["/alaris"],
+  "/traffic-money": ["/traffic"],
+  "/billing-routing": ["/billing"],
+  "/network-guard": ["/network"],
+  "/war-room": ["/war-room"],
+  "/change-management": ["/changes"],
+  "/web-search": ["/web-search"],
 };
 
 /** Only application routes may be controlled. This is not a role-grant mechanism. */
@@ -134,6 +149,7 @@ function toMaintenance(row: Row | undefined): MaintenanceState {
 type Snapshot = {
   at: number;
   pages: Map<string, PageControl>;
+  users: Map<string, UserPageControl>;
   maintenance: MaintenanceState;
 };
 let cache: Snapshot | null = null;
@@ -145,16 +161,29 @@ export function invalidateAccessCache() {
 
 export async function loadSnapshot(): Promise<Snapshot> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache;
-  const [pageRows, maintRows] = await Promise.all([
+  const [pageRows, maintRows, userRows] = await Promise.all([
     rows(PAGE_ENTITY),
     rows(MAINTENANCE_ENTITY),
+    rows(USER_PAGE_ENTITY),
   ]);
   const pages = new Map<string, PageControl>();
   for (const row of pageRows) {
     const control = toControl(row);
     if (control && !pages.has(control.pageId)) pages.set(control.pageId, control);
   }
-  cache = { at: Date.now(), pages, maintenance: toMaintenance(maintRows[0]) };
+  const users = new Map<string, UserPageControl>();
+  const seenUser = new Set<string>();
+  for (const row of [...userRows].sort((a, b) => b.id - a.id)) {
+    const memberId = Number(row.payload.memberId);
+    const pageId = sanitizePageId(row.payload.pageId);
+    if (!Number.isInteger(memberId) || memberId <= 0 || !pageId) continue;
+    const key = userControlKey(memberId, pageId);
+    if (seenUser.has(key)) continue;
+    seenUser.add(key);
+    const control = toUserControl(row.payload);
+    if (control) users.set(key, control);
+  }
+  cache = { at: Date.now(), pages, users, maintenance: toMaintenance(maintRows[0]) };
   return cache;
 }
 
@@ -169,6 +198,7 @@ export function maintenanceActive(state: MaintenanceState, now = Date.now()): bo
 
 /** Which page does this API path belong to? Longest matching prefix wins. */
 export function pageForApiPath(path: string): string | null {
+  if (startsWithPath(path, "/hr/my")) return null; // own leave / attendance: every employee
   if (ALWAYS_ALLOWED.some((p) => startsWithPath(path, p))) return null;
   let best: { id: string; len: number } | null = null;
   for (const [id, prefixes] of Object.entries(PAGE_API_PREFIXES)) {
@@ -190,6 +220,7 @@ export async function decideAccess(args: {
   isCloudAdmin: boolean;
   method: string;
   apiPath: string;
+  memberId?: number;
 }): Promise<AccessDecision> {
   if (args.isCloudAdmin) return { allowed: true };
   const snap = await loadSnapshot();
@@ -204,6 +235,8 @@ export async function decideAccess(args: {
   }
   const page = pageForApiPath(args.apiPath);
   const control = page ? snap.pages.get(page) : undefined;
+  const mine = page && args.memberId ? userPageDecision(snap.users.get(userControlKey(args.memberId, page))) : null;
+  if (mine) return { allowed: false, status: mine.status, body: mine.body };
   if (!page || !control) return { allowed: true };
 
   if (!control.enabled) {
@@ -230,8 +263,20 @@ export async function decideAccess(args: {
   return { allowed: true };
 }
 
+/**
+ * May this person open this page right now? Used by the search (Ctrl+K, assistant) so it never lists records
+ * from a page the Cloud Administrator has hidden, disabled, switched off or locked for them. Read-only is fine (reading).
+ */
+export async function canOpenPage(pageId: string, args: { isCloudAdmin: boolean; memberId?: number }): Promise<boolean> {
+  if (args.isCloudAdmin) return true;
+  const snap = await loadSnapshot();
+  if (args.memberId && userPageDecision(snap.users.get(userControlKey(args.memberId, pageId)))) return false;
+  const control = snap.pages.get(pageId);
+  return !control || (control.enabled && !control.locked);
+}
+
 /** Minimal view for the browser: only pages that deviate from the defaults. */
-export async function publicAccessView() {
+export async function publicAccessView(memberId?: number | null) {
   const snap = await loadSnapshot();
   const pages: Record<string, { enabled?: false; locked?: true; readOnly?: true }> = {};
   for (const control of snap.pages.values()) {
@@ -247,6 +292,7 @@ export async function publicAccessView() {
       note: snap.maintenance.note,
     },
     pages,
+    userPages: userFlags(snap.users.values(), memberId),
   };
 }
 
@@ -289,6 +335,30 @@ export async function savePageControl(
   } else {
     await db.insert(operationRecordsTable).values({ entity: PAGE_ENTITY, payload });
   }
+  invalidateAccessCache();
+  publish({ type: "access-changed" });
+  return next;
+}
+
+export async function listUserPageControls(memberId?: number): Promise<UserPageControl[]> {
+  const snap = await loadSnapshot();
+  return [...snap.users.values()].filter((c) => !memberId || c.memberId === memberId);
+}
+
+/** Append-only: every change is a new record, the newest per person + page is current (a record with no flag is a reset). */
+export async function saveUserPageControl(
+  memberId: number,
+  pageId: string,
+  patch: { hidden?: boolean; disabled?: boolean },
+  by: string,
+): Promise<UserPageControl | null> {
+  invalidateAccessCache();
+  const snap = await loadSnapshot();
+  const next = mergeUserControl(snap.users.get(userControlKey(memberId, pageId)), memberId, pageId, patch);
+  await db.insert(operationRecordsTable).values({
+    entity: USER_PAGE_ENTITY,
+    payload: { memberId, pageId, hidden: next?.hidden ?? false, disabled: next?.disabled ?? false, updatedBy: by, updatedAt: new Date().toISOString() },
+  });
   invalidateAccessCache();
   publish({ type: "access-changed" });
   return next;

@@ -11,6 +11,9 @@ import { poll } from "@/lib/poll";
  *   locked === true    → page shows the 🔐 icon and cannot be opened
  *   readOnly === true  → page opens but every change is refused
  *
+ * Per-user rules (userPages) are folded into the same flags: "hidden" behaves like
+ * switched OFF for that person only, "disabled" behaves like locked for that person only.
+ *
  * The server only returns pages that differ from the defaults, and nothing is
  * ever hard-coded here — so no lock icon can appear unless it was set.
  */
@@ -18,6 +21,8 @@ export type PageFlags = { enabled?: false; locked?: true; readOnly?: true };
 export type AccessState = {
   maintenance: { enabled: boolean; note: string };
   pages: Record<string, PageFlags>;
+  /** This person's own pages hidden / disabled by the Cloud Administrator (set per user). */
+  userPages?: Record<string, { hidden?: true; disabled?: true }>;
   cloudAdmin: boolean;
 };
 
@@ -50,7 +55,12 @@ export function useAccessState(enabled = true) {
   }, [enabled, qc]);
 
   const pages = query.data?.pages ?? {};
-  const flagsFor = (location: string): PageFlags => pages[pageIdFor(location)] ?? {};
+  const userPages = query.data?.userPages ?? {};
+  const flagsFor = (location: string): PageFlags => {
+    const id = pageIdFor(location);
+    const mine = userPages[id];
+    return { ...(pages[id] ?? {}), ...(mine?.hidden ? { enabled: false as const } : {}), ...(mine?.disabled ? { locked: true as const } : {}) };
+  };
   return {
     state: query.data,
     flagsFor,

@@ -253,6 +253,22 @@ export const useDeleteMessage = createMutation(
   "DELETE",
   "/chat/messages/:messageId",
 );
+export const useUpdateMessage = createMutation(
+  "PATCH",
+  "/chat/messages/:messageId",
+);
+export const useHideMessage = createMutation(
+  "POST",
+  "/chat/messages/:messageId/hide-for-me",
+);
+export const useForwardMessage = createMutation(
+  "POST",
+  "/chat/messages/:messageId/forward",
+);
+export const useArchiveConversation = createMutation(
+  "POST",
+  "/chat/conversations/:conversationId/archive",
+);
 
 // ---------------------------------------------------------------------
 // Notice board

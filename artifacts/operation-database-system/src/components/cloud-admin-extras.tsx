@@ -199,12 +199,35 @@ export function SecurityAccess() {
   );
 }
 
+/** The automatically created webhook token (Cloud Administrator only). */
+function WebhookToken() {
+  const qc = useQueryClient();
+  const [show, setShow] = useState(false);
+  const q = useQuery({ queryKey: ["webhook-setup"], queryFn: () => apiFetch<any>("/integrations/webhook-setup") });
+  const rotate = useMutation({ mutationFn: () => apiFetch<any>("/integrations/webhook-setup/rotate", { method: "POST" }), onSuccess: (d) => qc.setQueryData(["webhook-setup"], d) });
+  if (!q.data) return null;
+  return (
+    <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
+      <p><strong>Token:</strong> {q.data.automatic ? "created automatically, already switched on" : "set in the server secrets (not shown)"}</p>
+      {q.data.automatic && (
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="min-w-0 flex-1 truncate font-mono text-[11px]">{show ? q.data.token : "•".repeat(24)}</code>
+          <button type="button" className={toolbarButtonClass} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
+          <CopyButton text={q.data.token} />
+          <button type="button" className={toolbarButtonClass} disabled={rotate.isPending} onClick={() => { if (window.confirm("Create a new token? The old one stops working immediately, so update your monitoring tools.")) rotate.mutate(); }}>New token</button>
+        </div>
+      )}
+      <p className="text-muted-foreground">Send it in the header <code>x-webhook-token</code>. Example: <code>curl -X POST -H "x-webhook-token: TOKEN" -H "content-type: application/json" -d @alarm.json URL</code></p>
+    </div>
+  );
+}
+
 /** Which integrations and secrets are configured (never their values), plus ready-to-copy webhook URLs. */
 export function Integrations() {
   const d = useAdminData();
   const base = `${window.location.origin}/api/v1/alarms/webhook`;
   const rows = [
-    ["Alarm webhook (NMS)", d.integ.data ? (d.integ.data.webhookConfigured ? "Configured" : "Off: set NMS_WEBHOOK_SECRET (16+ characters)") : "…", d.integ.data?.webhookConfigured],
+    ["Alarm webhook (NMS)", d.integ.data ? (d.integ.data.webhookConfigured ? "Configured" : "Starting up (automatic): restart the server once") : "…", d.integ.data?.webhookConfigured],
     ["Support inbox (IMAP/SMTP)", d.inbox.data ? (d.inbox.data.connected ? `${d.inbox.data.provider ?? "Mailbox"} connected` : "Not connected") : "…", d.inbox.data?.connected],
     ["Cloud Administrator email", d.integ.data ? `${d.integ.data.ownerEmail}${d.integ.data.ownerEmailFromSecret ? " (from SUPERADMIN_EMAIL)" : " (built-in default)"}` : "…", true],
     ["NOC agents may edit the shared mailbox", d.integ.data ? "Yes (setup allowed; only admins can disconnect)" : "…", true],
@@ -223,6 +246,7 @@ export function Integrations() {
         <h3 className="border-b border-border px-4 py-3 text-sm font-extrabold">Webhook addresses</h3>
         <ul className="divide-y divide-border">{["zabbix", "grafana", "alertmanager", "prtg", "solarwinds", "generic"].map((s) => (
           <li key={s} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-xs"><span className="w-28 font-bold capitalize">{s}</span><code className="min-w-0 flex-1 truncate font-mono text-[11px]">{`${base}/${s}`}</code><CopyButton text={`${base}/${s}`} /></li>))}</ul>
+        <WebhookToken />
         <p className="px-4 py-2 text-[11px] text-muted-foreground">Send the header <code>x-webhook-token: &lt;your secret&gt;</code> with each request. Full steps: docs/NOC-PLATFORM-BLUEPRINT.md, section 3.</p>
       </section>
     </div>

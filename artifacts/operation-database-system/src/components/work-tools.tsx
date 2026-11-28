@@ -17,6 +17,8 @@ import { AlertTriangle, CalendarDays, CheckCircle2, Download, Inbox, Loader2, Ma
 import { apiFetch } from "@/lib/api-fetch";
 import { CopyButton } from "@/components/toolbar-bits";
 import { poll } from "@/lib/poll";
+import { NoticeBanner } from "@/components/notice-banner";
+import { useCurrentMember } from "@/hooks/use-current-member";
 
 const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-extrabold hover:bg-muted disabled:opacity-50";
 const primary = "inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-extrabold text-primary-foreground hover:opacity-90 disabled:opacity-50";
@@ -28,16 +30,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : "That did not 
 function Page({ title, intro, icon: Icon, actions, children }) {
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><Icon size={20} aria-hidden="true" /></span>
-          <div>
-            <h1 className="text-xl font-black tracking-tight">{title}</h1>
-            {intro && <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground">{intro}</p>}
-          </div>
-        </div>
-        {actions}
-      </header>
+      <NoticeBanner level={1} title={title} detail={intro} icon={Icon} action={actions} />
       {children}
     </div>
   );
@@ -162,7 +155,10 @@ function Problems({ errors }) {
 /* -------------------------------- connections -------------------------------- */
 function Connections() {
   const qc = useQueryClient();
+  const isCloud = useCurrentMember()?.role === "superadmin";
   const q = useQuery({ queryKey: ["my-connections"], queryFn: () => apiFetch("/connections") });
+  // Accounts nobody has switched on cannot be connected, so they are only useful to the Cloud Administrator who sets them up.
+  const shown = (q.data?.providers ?? []).filter((p) => isCloud || p.available || p.connection);
   const [flash, setFlash] = useState(null);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -185,9 +181,10 @@ function Connections() {
       {flash && <Note tone={flash.tone}>{flash.text}</Note>}
       {q.isLoading && <Spin />}
       {q.error && <Note tone="red">{errText(q.error)}</Note>}
-      {q.data && !q.data.encryptionReady && <Note tone="amber">Account connections are not switched on for this server yet. The Cloud Administrator needs to finish the setup (Connections Admin).</Note>}
+      {isCloud && q.data && !q.data.encryptionReady && <Note tone="amber">Account connections are not switched on for this server yet. The Cloud Administrator needs to finish the setup (Connections Admin).</Note>}
+      {q.data && !shown.length && <Empty>No accounts can be connected yet. When the Cloud Administrator switches one on (Google, Microsoft or Slack), it will appear here.</Empty>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {q.data?.providers.map((p) => {
+        {shown.map((p) => {
           const c = p.connection;
           const broken = c?.status === "needs_reconnect";
           return (
@@ -209,7 +206,10 @@ function Connections() {
           );
         })}
       </div>
-      <SocialLinks />
+      <details className="group rounded-2xl border border-border bg-card">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-black">Saved profile links (optional)</summary>
+        <div className="px-1 pb-1"><SocialLinks /></div>
+      </details>
       <Note>We only ask for what each feature needs. Mail is read only when you open a screen here, and messages are sent only when you press Send.</Note>
     </Page>
   );

@@ -11,7 +11,7 @@ export type SoundPrefs = {
   mood: Mood;
   source: "built-in" | "mine" | "library";
   trackId: number | null;
-  libraryFolder: string; // folder id from public/music/manifest.json (vita-mahjong, dopamine, serotonin)
+  libraryFolder: string; // folder id from public/music/manifest.json (vita-mahjong, pressure-relief, serotonin)
   libraryTrack: string; // track src inside that folder
   muted: Record<string, boolean>; // alert sound id -> true when switched off
 };

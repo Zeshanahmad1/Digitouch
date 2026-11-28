@@ -370,6 +370,92 @@ function PageControls({ pages }: { pages: PanelPage[] }) {
   );
 }
 
+/** Hide or disable pages for ONE chosen person. Everyone else keeps normal access; the Cloud Administrator is never restricted. */
+function UserPageControls({ pages }: { pages: PanelPage[] }) {
+  const qc = useQueryClient();
+  const members = useListTeamMembers({ query: { queryKey: getListTeamMembersQueryKey() } });
+  const people = (members.data ?? []).filter((m: any) => m.role !== "superadmin");
+  const [memberId, setMemberId] = useState(0);
+  const [filter, setFilter] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rules = useQuery({
+    queryKey: ["cloud-user-pages", memberId],
+    enabled: memberId > 0,
+    queryFn: () => apiFetch<{ controls: { pageId: string; hidden: boolean; disabled: boolean }[] }>(`/cloud/user-pages?memberId=${memberId}`),
+    refetchInterval: poll(15000),
+  });
+  const byPage = new Map((rules.data?.controls ?? []).map((c) => [c.pageId, c]));
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ["cloud-user-pages"] });
+    await qc.invalidateQueries({ queryKey: ["access-state"] });
+  };
+  const apply = async (changes: { pageId: string; hidden?: boolean; disabled?: boolean }[]) => {
+    setBusy(true); setMessage("");
+    try {
+      for (const change of changes) await apiFetch("/cloud/user-pages", { method: "PUT", body: JSON.stringify({ memberId, ...change }) });
+      setMessage("Saved. The change reaches this user within a few seconds.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save. Some earlier changes may have saved.");
+    } finally { setBusy(false); await refresh(); }
+  };
+  const eligible = pages.filter((p) => !["/cloud-administrator", "/customers", "/profile", "/"].includes(p.href));
+  const shown = eligible.filter((p) => `${p.label} ${p.href}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const person = people.find((m: any) => m.id === memberId);
+  const hrFin = eligible.filter((p) => ["/hr", "/finance"].includes(p.href)).map((p) => p.href);
+  const hiddenCount = [...byPage.values()].filter((c) => c.hidden).length;
+  const disabledCount = [...byPage.values()].filter((c) => c.disabled).length;
+
+  return (
+    <section className="ca-card">
+      <header className="ca-head">
+        <Layers size={16} className="text-primary" />
+        <div>
+          <h3>Page controls by user</h3>
+          <p>Pick one person, then hide or disable any page just for them. Hidden: gone from their menu and blocked. Disabled: shown with a lock and blocked. Nobody else is affected.</p>
+        </div>
+      </header>
+      <div className="ca-body">
+        <label className="ca-label" htmlFor="ca-user-select">User</label>
+        <select id="ca-user-select" className="ca-select" value={memberId} onChange={(e) => { setMemberId(Number(e.target.value)); setMessage(""); }}>
+          <option value={0}>Choose a user…</option>
+          {people.map((m: any) => <option key={m.id} value={m.id}>{m.name} — {roleLabel(m.role)}</option>)}
+        </select>
+        {!memberId && <p className="ca-hint">Choose a user to see and change their page access.</p>}
+        {memberId > 0 && (
+          <>
+            <p className="ca-hint">{person ? `${person.name}: ` : ""}{hiddenCount} hidden, {disabledCount} disabled.</p>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <input className="ca-select" style={{ maxWidth: 220 }} placeholder="Find a page…" aria-label="Find a page" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              {hrFin.length > 0 && <button type="button" disabled={busy} onClick={() => void apply(hrFin.map((pageId) => ({ pageId, hidden: true })))} className="rounded-md border border-border px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50">Hide HR &amp; Finance</button>}
+              <button type="button" disabled={busy || !byPage.size} onClick={() => void apply([...byPage.keys()].map((pageId) => ({ pageId, hidden: false, disabled: false })))} className="rounded-md border border-border px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50">Reset all for this user</button>
+            </div>
+            {message && <p role="status" className="mb-2 text-[11px] font-semibold">{message}</p>}
+            <div className="ca-table-wrap" aria-busy={busy || rules.isFetching}>
+              <table className="ca-table">
+                <thead><tr><th>Page</th><th>Hide</th><th>Disable</th></tr></thead>
+                <tbody>
+                  {shown.map((p) => {
+                    const c = byPage.get(p.href);
+                    return (
+                      <tr key={p.href}>
+                        <td>{p.label} <span className="text-muted-foreground">({p.href})</span></td>
+                        <td><Toggle label={`Hide ${p.label}`} checked={Boolean(c?.hidden)} disabled={busy} onChange={(v) => void apply([{ pageId: p.href, hidden: v }])} /></td>
+                        <td><Toggle label={`Disable ${p.label}`} checked={Boolean(c?.disabled)} disabled={busy} onChange={(v) => void apply([{ pageId: p.href, disabled: v }])} /></td>
+                      </tr>
+                    );
+                  })}
+                  {!shown.length && <tr><td colSpan={3}>No page matches.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 const toLocalInput = (iso: string | null) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -548,7 +634,7 @@ export default function CloudAdministratorPanel({ pages }: { pages: PanelPage[] 
       </div>
       {tab === "overview" && <CommandCenter />}
       {tab === "people" && <PeopleWithLayer />}
-      {tab === "controls" && <PageControls pages={pages} />}
+      {tab === "controls" && <><PageControls pages={pages} /><UserPageControls pages={pages} /></>}
       {tab === "maintenance" && <MaintenanceControls />}
       {tab === "portal" && <PortalSharing />}
       {tab === "devices" && <DeviceAdmin />}

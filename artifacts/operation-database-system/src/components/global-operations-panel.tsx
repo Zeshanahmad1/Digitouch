@@ -128,7 +128,7 @@ function CityCard({ city, now, removable, onRemove }: { city: ClockCity; now: Da
   const dn = dayOrNight(city.tz, now);
   const statusTone = status === "OPEN" ? "text-emerald-600 dark:text-emerald-400" : status === "WEEKEND" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
   return (
-    <div className={`${cardCls} min-w-[210px] flex-1`} data-testid={`world-clock-${city.tz}`}>
+    <div className={`${cardCls} min-w-[210px] flex-1 ${city.pinned ? "gop-pk" : ""}`} data-testid={`world-clock-${city.tz}`}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-sm font-black leading-tight">
@@ -160,7 +160,7 @@ function TimeConverter() {
   const zones = useMemo(() => SEARCHABLE_ZONES.filter((z, i, arr) => arr.findIndex((x) => x.tz === z.tz && x.city === z.city) === i), []);
   const [from, setFrom] = useState(SEARCHABLE_ZONES[0]); // Islamabad
   const [to, setTo] = useState(SEARCHABLE_ZONES[3]); // New York
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   const [time, setTime] = useState("09:00");
   const result = useMemo(() => {
     const [hh, mm] = time.split(":").map(Number);
@@ -382,10 +382,10 @@ function GlobalMoneySection() {
   const reset = () => { setAmount("100"); setFrom("USD"); setTo("PKR"); setHistory(null); setHistoryUnavailable(false); };
 
   useEffect(() => {
-    if (from === to) return;
     let cancelled = false;
     setHistory(null);
     setHistoryUnavailable(false);
+    if (from === to) return;
     if (!PROVIDERS[provider].historical) { setHistoryUnavailable(true); return; }
     setHistoryLoading(true);
     fetchHistory(provider, from, to)
@@ -454,7 +454,7 @@ function GlobalMoneySection() {
               {Object.values(PROVIDERS).map((p) => <option key={p.id} value={p.id}>{p.label}{p.historical ? " · history" : " · latest only"}</option>)}
             </select>
           </label>
-          <span className="text-[11px] text-muted-foreground">File: informational only — never changes invoices, Traffic &amp; Money records or locked transaction rates.</span>
+          <span className="text-[11px] text-muted-foreground">Note: informational only — never changes invoices, Traffic &amp; Money records or locked transaction rates.</span>
         </div>
       </div>
 
@@ -524,6 +524,8 @@ function loadTab(): TabId {
 export default function GlobalOperationsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<TabId>(loadTab);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const pick = (id: TabId) => { setTab(id); try { localStorage.setItem(TAB_KEY, id); } catch { /* optional */ } };
   const onTabKey = (e: React.KeyboardEvent, id: TabId) => {
     const i = TABS.findIndex((t) => t.id === id);
@@ -537,7 +539,7 @@ export default function GlobalOperationsPanel({ open, onClose }: { open: boolean
     if (!open) return;
     const before = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { onClose(); return; }
+      if (e.key === "Escape") { closeRef.current(); return; }
       if (e.key !== "Tab" || !dialogRef.current) return;
       // Keep keyboard focus inside the dialog.
       const items = [...dialogRef.current.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
@@ -552,7 +554,7 @@ export default function GlobalOperationsPanel({ open, onClose }: { open: boolean
     window.setTimeout(() => document.getElementById(`gop-tab-${tab}`)?.focus(), 0);
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prevOverflow; before?.focus?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div
@@ -563,14 +565,14 @@ export default function GlobalOperationsPanel({ open, onClose }: { open: boolean
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div ref={dialogRef} className="min-h-full w-full max-w-4xl overflow-hidden border-border bg-card shadow-2xl sm:min-h-0 sm:rounded-2xl sm:border">
-        <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div>
+        <header className="flex items-center justify-between gap-2 px-4 py-3">
+          <div className="gop-head"><span className="gop-badge" aria-hidden="true"><Globe2 size={19} /></span><div>
             <h2 className="text-sm font-black tracking-tight">Global Operations &amp; Tools</h2>
             <p className="text-[11px] text-muted-foreground">Pakistan time first · real exchange-rate providers only · browser tools · no financial records are modified</p>
-          </div>
+          </div></div>
           <button type="button" aria-label="Close global operations panel" onClick={onClose} className="rounded-lg border border-border p-1.5 hover:bg-muted"><X size={14} /></button>
         </header>
-        <div className="flex gap-1 overflow-x-auto border-b border-border px-3 pt-2" role="tablist" aria-label="Global operations sections">
+        <div className="gop-tabs" role="tablist" aria-label="Global operations sections">
           {TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -582,7 +584,7 @@ export default function GlobalOperationsPanel({ open, onClose }: { open: boolean
               tabIndex={tab === id ? 0 : -1}
               onClick={() => pick(id)}
               onKeyDown={(e) => onTabKey(e, id)}
-              className={`flex items-center gap-1.5 rounded-t-lg px-3 py-2 text-xs font-extrabold ${tab === id ? "border-b-2 border-primary text-primary" : "text-muted-foreground hover:text-foreground"}`}
+              className="gop-tab"
             >
               <Icon size={13} aria-hidden="true" /> {label}
             </button>

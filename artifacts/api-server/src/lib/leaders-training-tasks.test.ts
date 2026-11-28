@@ -21,7 +21,10 @@ test("the leader check allows exactly Admin up to the CEO plus the Cloud Adminis
 test("anyone who can collaborate may create meetings, chat groups and notices; leaders moderate other people's", () => {
   for (const h of ['router.post("/chat/conversations"', 'router.post("/notices"', 'router.post("/meetings"']) assert.match(after(h), /requireCollab\(req, res\)/, h);
   assert.match(op, /function requireCollab[\s\S]{0,260}read_only_member/); // the only role blocked from creating
-  for (const h of ['router.post("/chat/messages/:messageId/pin"', 'router.delete("/chat/messages/:messageId"', 'router.get("/notices/history"']) { assert.match(after(h), /requireLeader\(req, res\)/, h); assert.doesNotMatch(after(h), /requireAdmin/, h); }
+  for (const h of ['router.post("/chat/messages/:messageId/pin"', 'router.get("/notices/history"']) { assert.match(after(h), /requireLeader\(req, res\)/, h); assert.doesNotMatch(after(h), /requireAdmin/, h); }
+  // Deleting a chat message is now also open to the message's own sender (not just a leader) — e.g. "unsend" your own text.
+  assert.match(after('router.delete("/chat/messages/:messageId"', 700), /const isOwner = !!member && Number\(message\.payload\.senderId \?\? 0\) === member\.id;/);
+  assert.match(after('router.delete("/chat/messages/:messageId"', 700), /if \(!isOwner && !isAdminRole\(req\)\)/);
   assert.match(op, /if \(!ownDirect && !ownGroup && !requireLeader\(req, res\)\) return;/);
   assert.match(op, /if \(!ownsOrAdmin\(req, current\.payload\)\)/); // editing / deleting others' notices still goes through the owner-or-leader check
   assert.match(op, /if \(!ownsOrAdmin\(req, meeting\.payload\)\)/);

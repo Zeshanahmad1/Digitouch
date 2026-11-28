@@ -75,14 +75,14 @@ test("payroll: run validation, maker-checker (CEO approves, never the preparer),
   assert.equal(validateRun({ period: "2026-10", currency: "PKR", adjustments: [{ memberId: 1, kind: "bonus", label: "Extra", amount: 5 }] }, NOW).ok, false);
   assert.equal(validateRunDecision({ action: "paid", note: "" }, NOW).ok, false);
   assert.equal(validateRunDecision({ action: "paid", note: "BATCH-77" }, NOW).ok, true);
-  assert.equal(mayDecideRun("approve", { id: 2, role: "finance_manager" }, 2).ok, false);
+  assert.equal(mayDecideRun("approve", { id: 2, role: "superadmin" }, 2).ok, false);
   assert.equal(mayDecideRun("approve", { id: 1, role: "ceo" }, 2).ok, true);
   assert.equal(mayDecideRun("approve", { id: 3, role: "director" }, 2).ok, false);
   assert.equal(mayDecideRun("paid", { id: 1, role: "ceo" }, 2).ok, false);
-  assert.equal(mayDecideRun("paid", { id: 2, role: "finance_manager" }, 2).ok, true);
+  assert.equal(mayDecideRun("paid", { id: 2, role: "superadmin" }, 2).ok, true);
   assert.equal(nextRunStatus("submitted", "paid"), null); assert.equal(nextRunStatus("approved", "paid"), "paid"); assert.equal(nextRunStatus("approved", "cancel"), null);
   assert.equal(payslipVisible("submitted"), false); assert.equal(payslipVisible("approved"), true); assert.equal(payslipVisible("rejected"), false);
-  assert.deepEqual([...PAYROLL_LINE_ROLES].sort(), ["ceo", "finance_manager"]); assert.deepEqual([...PAYROLL_APPROVER_ROLES], ["ceo"]);
+  assert.deepEqual([...PAYROLL_LINE_ROLES].sort(), ["ceo", "superadmin"]); assert.deepEqual([...PAYROLL_APPROVER_ROLES], ["ceo"]);
 });
 
 test("profit & loss and cash movement: per currency, accrual vs cash, no conversion, only approved items", () => {

@@ -47,7 +47,11 @@ async function myAgent(req: Request) {
 }
 /** Management or anyone holding a NOC level may use the NOC pages. */
 async function requireDesk(req: Request, res: Response) {
-  if (isMgmt(req)) return { agent: await myAgent(req), mgmt: true };
+  if (isMgmt(req)) {
+    const agent = await myAgent(req);
+    if (!agent) { res.status(403).json({ error: "Your account has no NOC profile yet. Ask an administrator to add you to the team." }); return null; }
+    return { agent, mgmt: true };
+  }
   const a = await myAgent(req);
   if (a?.levelKey) return { agent: a, mgmt: false };
   const m = memberOf(req);
@@ -152,12 +156,11 @@ router.get("/noc/chase/preview", async (req, res) => {
 router.get("/noc/ai-triage/recent", async (req, res) => {
   if (!requireMgmt(req, res)) return;
   res.set("Cache-Control", "no-store");
-  res.json({ configured: triageEnabled(), items: await recentAiTriage(25) });
+  res.json({ configured: true, paidAi: triageEnabled(), items: await recentAiTriage(25) });
 });
 
 router.post("/noc/ai-triage/run-recent", async (req, res) => {
   if (!requireMgmt(req, res)) return;
-  if (!triageEnabled()) return void res.status(503).json({ error: "The AI key (ANTHROPIC_API_KEY) is not set on the server." });
   res.json(await runRecentAiTriage(5));
 });
 
@@ -249,6 +252,7 @@ router.put("/noc/settings", async (req, res) => {
     autoChase: b.autoChase === undefined ? cur?.payload.autoChase === true : b.autoChase === true,
     aiTriage: b.aiTriage === undefined ? cur?.payload.aiTriage === true : b.aiTriage === true,
     aiTriageAutoApply: b.aiTriageAutoApply === undefined ? cur?.payload.aiTriageAutoApply === true : b.aiTriageAutoApply === true,
+    supportBotAuto: b.supportBotAuto === undefined ? cur?.payload.supportBotAuto === true : b.supportBotAuto === true,
     chaseFirstHours: Math.max(1, Math.min(2160, Math.round(Number(b.chaseFirstHours ?? cur?.payload.chaseFirstHours) || 48))),
     chaseSecondHours: Math.max(2, Math.min(2160, Math.round(Number(b.chaseSecondHours ?? cur?.payload.chaseSecondHours) || 96))),
     chaseCloseHours: Math.max(3, Math.min(2160, Math.round(Number(b.chaseCloseHours ?? cur?.payload.chaseCloseHours) || 168))),

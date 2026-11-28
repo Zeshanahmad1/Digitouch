@@ -1,6 +1,8 @@
 // @ts-nocheck -- this file uses generated API-client response shapes.
 import { downloadStyledRows } from "@/lib/styled-export";
 import SettingsCenter from "./components/settings-center";
+import { NoticeBanner } from "@/components/notice-banner";
+import { meetingInView, sortMeetings, viewForNewMeeting } from "@/lib/meeting-window";
 import { PeopleSidebar } from "./components/people-sidebar";
 import { CommunicationsDock } from "./components/comm-dock";
 import ManagementCenter from "./components/management-center";
@@ -36,12 +38,16 @@ import { shadcn } from "@clerk/themes";
 import {
   Activity,
   AlertTriangle,
+  Archive,
   ArrowDownUp,
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   Bell,
   CalendarDays,
+  Forward,
   ListChecks,
+  Briefcase,
   Crown,
   Star,
   GraduationCap,
@@ -97,6 +103,8 @@ import {
   Upload,
   UserRound,
   Users,
+  User,
+  Radio,
   Video,
   Wifi,
   X,
@@ -155,6 +163,8 @@ const FinancePage = lazy(() => import("@/components/finance-page"));
 const AlarisHubPage = lazy(() => import("@/components/alaris-hub"));
 const WarRoomPage = lazy(() => import("@/components/war-room"));
 const ChangeManagementPage = lazy(() => import("@/components/change-management"));
+const MessagingAssurancePage = lazy(() => import("@/components/messaging-assurance"));
+const WebSearchPage = lazy(() => import("@/components/web-search"));
 const DirectionCenterPage = lazy(() => import("@/components/direction-center"));
 const MyPayPage = lazy(() => import("@/components/my-pay"));
 const HrPage = lazy(() => import("@/components/hr-page"));
@@ -172,7 +182,7 @@ import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { LampGlow } from "@/components/lamp-glow";
-import { usePeople } from "@/hooks/use-people";
+import { usePeople, isLeaderPerson, isNocPerson, isManagerPerson } from "@/hooks/use-people";
 import { displayName as chatName } from "@/lib/display-name";
 import { AuthLampScene } from "@/components/auth-lamp-scene";
 import { LandingScreen } from "@/components/landing-card";
@@ -187,9 +197,13 @@ import { toCsv } from "@/lib/admin-insights";
 import { GoShortcuts, OnboardingTour, PageSkeleton, PageTransitionStyles, ShortcutsHelp } from "@/components/shell-extras";
 import UtilityQuickAccess from "@/components/utility-quick-access";
 import { goTitle } from "@/lib/go-shortcuts";
+import { SearchLauncher } from "@/components/search-launcher";
+import { flattenResults, moveIndex, targetAt } from "@/lib/search-nav";
 
 /** CEO and Director Operations share the executive layer: same sidebar, same read-only view of everything. */
 const isExecViewer = (role: unknown) => role === "ceo" || role === "director";
+/** NOC pages the CEO and Director may open read-only (their route guard is NocViewOnly), so the sidebar must show them too. */
+const EXEC_NOC_VIEW_PAGES = ["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights", "/messaging-assurance", "/war-room", "/change-management"];
 import { pushRecent } from "@/lib/recent-pages";
 import { findSimilarOpenTickets } from "@/lib/similar-ticket";
 import { meetingIcs } from "@/lib/ics";
@@ -260,9 +274,12 @@ import {
   useCreateTicket,
   useDeleteDatabase,
   useDeleteDatabaseRow,
+  useArchiveConversation,
   useDeleteConversation,
   useDeleteMessage,
   useDeleteNotice,
+  useForwardMessage,
+  useHideMessage,
   useGetActivity,
   useGetDashboardSummary,
   useGetDatabase,
@@ -285,6 +302,7 @@ import {
   useTranslateText,
   useUpdateDatabase,
   useUpdateDatabaseRow,
+  useUpdateMessage,
   useUpdateNotice,
   useUpdateTicket,
 } from "@workspace/api-client-react";
@@ -405,6 +423,7 @@ const nav = [
   { href: "/notices", label: "Notice board", icon: Bell },
   { href: "/meetings", label: "Meetings", icon: CalendarDays },
   { href: "/translator", label: "Translator", icon: Globe2 },
+  { href: "/web-search", label: "Search", icon: Search },
   { href: "/utility-center", label: "Utility Center", icon: Wrench },
   { href: "/my-connections", label: "My Connections", icon: Zap },
   { href: "/my-interviews", label: "My Interviews", icon: UserRound },
@@ -428,12 +447,13 @@ const nav = [
   { href: "/duplicates", label: "Duplicate engine", icon: Copy, nocToolOnly: true },
   { href: "/customers", label: "Customers", icon: Contact, cloudOnly: true },
   { href: "/organizations", label: "Organizations", icon: Building2, cloudOnly: true },
-  { href: "/billing-routing", label: "Billing & Routing", icon: Table2 },
+  { href: "/billing-routing", label: "Rates & Routing", icon: Table2 },
   { href: "/alarms", label: "Alarms", icon: Bell },
   { href: "/war-room", label: "Incident War Room", icon: AlertTriangle, nocOnly: true },
   { href: "/change-management", label: "Change Management", icon: ListChecks, nocOnly: true },
+  { href: "/messaging-assurance", label: "Messaging Assurance", icon: ShieldCheck, nocOnly: true },
   { href: "/handover", label: "Shift Handover", icon: ClipboardList },
-  { href: "/traffic-money", label: "Traffic & Money", icon: BarChart3 },
+  { href: "/traffic-money", label: "Live Traffic Billing", icon: BarChart3 },
   { href: "/alaris", label: "Alaris Labs", icon: Zap },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
@@ -458,31 +478,31 @@ function legacyNavGroups(role: string) {
   // Every role gets the same six working tabs the team asked for; only the pages inside differ by role.
   const support = ["/complaints", "/tickets", "/escalations", "/customer-mail", "/live-support", "/support-hub"];
   const communication = { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] };
-  const translation = { id: "translation", label: "Translation", icon: Globe2, items: ["/translator"] };
+  const translation = { id: "translation", label: "Translation & Search", icon: Globe2, items: ["/translator", "/web-search"] };
   const workspace = { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/alaris", "/utility-center", "/dt-generator", "/email-settings", "/training", "/leave", "/my-pay", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/app-requests", "/share-with-ceo", "/profile", "/settings"] };
   // CEO: executive approver. Approves App Requests and reads Insights; has no queue or settings powers.
   if (role === "ceo" || role === "director") {
     return [
       { id: "executive", label: "Executive", icon: LayoutDashboard, items: ["/executive", "/executive-insights", "/direction-center", "/ceo-desk", "/performance", "/finance", "/hr", "/app-requests", "/insights"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/support-hub"] },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/messaging-assurance", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "System & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+      { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
 
   if (role === "superadmin") {
     return [
-      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights"] },
+      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights", "/ceo-desk", "/direction-center", "/finance", "/hr"] },
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
-      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/customers", "/organizations"] },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: [...support, "/customers", "/organizations"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+      { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -492,10 +512,10 @@ function legacyNavGroups(role: string) {
       { id: "executive-overview", label: "Executive Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+      { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -505,10 +525,10 @@ function legacyNavGroups(role: string) {
       { id: "admin-overview", label: "Admin Overview", icon: LayoutDashboard, items: ["/"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+      { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
       { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-      { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+      { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -517,7 +537,7 @@ function legacyNavGroups(role: string) {
   if (role === "finance_manager") {
     return [
       { id: "finance", label: "Finance", icon: BarChart3, items: ["/finance"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
       translation, communication, workspace,
     ];
   }
@@ -533,15 +553,15 @@ function legacyNavGroups(role: string) {
   return [
     { id: "noc-desk", label: "NOC Desk", icon: Server, items: ["/noc-operations", "/handover", "/operations-center"] },
     { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: support },
-    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
+    { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
     { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
-    { id: "billing-routing", label: "Billing & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Traffic & Money", icon: BarChart3, items: ["/traffic-money"] },
+    { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
+      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
     translation, communication, workspace,
   ];
 }
 
-const NAV_GROUP_ICONS: Record<string, any> = { home: LayoutDashboard, telecom: Zap, support: LifeBuoy, noc: Activity, insights: BarChart3, communication: MessageSquare, people: UserRound, admin: ShieldCheck, me: UserRound };
+const NAV_GROUP_ICONS: Record<string, any> = { alaris: Zap, noc: Activity, support: LifeBuoy, management: BarChart3, admin: ShieldCheck, me: UserRound };
 
 /** Same pages per role as before (legacyNavGroups decides access); only the grouping and order are new and identical for everyone. */
 function buildNavGroups(role: string) {
@@ -963,7 +983,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const allowedItems = nav.filter(
     (item) =>
       navGroups.some((group) => group.items.includes(item.href)) &&
-      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && isExecViewer(me?.role))) &&
+      (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (EXEC_NOC_VIEW_PAGES.includes(item.href) && isExecViewer(me?.role))) &&
       (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
       (!item.cloudOnly || isCloudAdmin) &&
       (!item.adminOnly || me?.isAdmin) &&
@@ -972,8 +992,8 @@ function Shell({ children }: { children: React.ReactNode }) {
       !(item.notForRoles ?? []).includes(String(me?.role)) &&
       (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
-      (!item.financeOnly || ["finance_manager", "ceo", "director"].includes(me?.role)) &&
-      (!item.hrOnly || ["hr_manager", "ceo", "director"].includes(me?.role)) &&
+      (!item.financeOnly || ["ceo", "superadmin"].includes(me?.role)) &&
+      (!item.hrOnly || ["ceo", "superadmin"].includes(me?.role)) &&
       (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
       (isCloudAdmin || !access.isDisabled(item.href)),
   );
@@ -998,6 +1018,9 @@ function Shell({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, [location]);
+  // Pages and record results form one list, so the arrow keys and Enter work across both.
+  const recordItems = flattenResults(searchGroups);
+  const totalRows = quickItems.length + recordItems.length;
   const goQuick = (href: string) => {
     setPaletteOpen(false);
     setMobileOpen(false);
@@ -1155,7 +1178,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             const items = nav.filter(
               (item) =>
                 group.items.includes(item.href) &&
-                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights"].includes(item.href) && isExecViewer(me?.role))) &&
+                (!item.nocOnly || me?.isAdmin || Boolean(noc.data) || (["/escalations", "/noc-operations", "/customer-mail"].includes(item.href) && me?.role === "member") || (EXEC_NOC_VIEW_PAGES.includes(item.href) && isExecViewer(me?.role))) &&
                 (!item.managementOnly || isCloudAdmin || me?.role === "super_admin") &&
                 (!item.cloudOnly || isCloudAdmin) &&
                 (!item.adminOnly || me?.isAdmin) &&
@@ -1164,8 +1187,8 @@ function Shell({ children }: { children: React.ReactNode }) {
                 !(item.notForRoles ?? []).includes(String(me?.role)) &&
                 (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
-      (!item.financeOnly || ["finance_manager", "ceo", "director"].includes(me?.role)) &&
-      (!item.hrOnly || ["hr_manager", "ceo", "director"].includes(me?.role)) &&
+      (!item.financeOnly || ["ceo", "superadmin"].includes(me?.role)) &&
+      (!item.hrOnly || ["ceo", "superadmin"].includes(me?.role)) &&
                 (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
@@ -1281,6 +1304,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             {pageIsReadOnly && <Eye size={14} className="sb-lock-icon" aria-label="Read-only" />}
           </div>
           <div className="sb-header-actions">
+            {me && <SearchLauncher onOpen={() => setPaletteOpen(true)} />}
             <HeaderGlobalClock onOpen={() => setGlobalPanelOpen(true)} />
             {me && <UtilityQuickAccess role={me.role} isDesk={Boolean(me.isAdmin || noc.data || me.nocLevel)} userId={String(me.id ?? "")} go={setLocation} />}
             {quickActionItems.length > 0 && (
@@ -1341,7 +1365,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 p-4 pt-[15vh]"
             onMouseDown={(event) => { if (event.target === event.currentTarget) setPaletteOpen(false); }}
           >
-            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+            <div className="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
               <input
                 autoFocus
                 aria-label="Jump to a page"
@@ -1349,11 +1373,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 onChange={(event) => { setPaletteQuery(event.target.value); setPaletteIndex(0); }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") setPaletteOpen(false);
-                  else if (event.key === "ArrowDown") { event.preventDefault(); setPaletteIndex((i) => Math.min(i + 1, Math.max(quickItems.length - 1, 0))); }
-                  else if (event.key === "ArrowUp") { event.preventDefault(); setPaletteIndex((i) => Math.max(i - 1, 0)); }
-                  else if (event.key === "Enter" && quickItems[paletteIndex]) { event.preventDefault(); goQuick(quickItems[paletteIndex].href); }
+                  else if (event.key === "ArrowDown") { event.preventDefault(); setPaletteIndex((i) => moveIndex(i, 1, totalRows)); }
+                  else if (event.key === "ArrowUp") { event.preventDefault(); setPaletteIndex((i) => moveIndex(i, -1, totalRows)); }
+                  else if (event.key === "Enter") { const to = targetAt(paletteIndex, quickItems, recordItems); if (to) { event.preventDefault(); goQuick(to); } }
                 }}
-                placeholder="Jump to a page or search records…  (Esc to close)"
+                placeholder="Search pages, tickets, alarms, customers, incidents, articles…"
                 className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none"
               />
               <ul className="max-h-72 overflow-auto p-1" role="listbox">
@@ -1376,17 +1400,18 @@ function Shell({ children }: { children: React.ReactNode }) {
               {paletteQuery.trim().length >= 2 && (
                 <div className="max-h-64 overflow-auto border-t border-border p-1" aria-label="Record results" aria-live="polite">
                   {searching && <p className="px-3 py-2 text-[11px] text-muted-foreground">Searching…</p>}
-                  {searchGroups.map((group) => (
-                    <div key={group.kind}>
-                      <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[.14em] text-muted-foreground">{group.label}</p>
-                      {group.items.map((item) => (
-                        <button key={`${group.kind}-${item.id}`} type="button" onClick={() => goQuick(item.href)} className="flex w-full flex-col rounded-md px-3 py-1.5 text-left text-xs hover:bg-muted">
-                          <strong className="truncate">{item.title}</strong>
-                          {item.subtitle && <span className="truncate text-[11px] text-muted-foreground">{item.subtitle}</span>}
+                  {recordItems.map((item, n) => {
+                    const row = quickItems.length + n;
+                    return (
+                      <div key={`${item.kind}-${item.id}`}>
+                        {item.first && <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[.14em] text-muted-foreground">{item.label}</p>}
+                        <button type="button" role="option" aria-selected={row === paletteIndex} onClick={() => goQuick(item.href)} onMouseEnter={() => setPaletteIndex(row)} className="gs-row">
+                          <span className="gs-chip">{item.kind}</span>
+                          <span className="gs-main"><strong>{item.title}</strong>{item.subtitle && <span>{item.subtitle}</span>}</span>
                         </button>
-                      ))}
-                    </div>
-                  ))}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1482,28 +1507,8 @@ function PageIntro({
   detail: string;
   action?: React.ReactNode;
 }) {
-  return (
-    <div className="premium-page-intro animate-rise mb-7 flex flex-col justify-between gap-5 rounded-[28px] border border-border/70 bg-card/80 p-5 shadow-[0_18px_60px_hsl(222_40%_10%/.06)] backdrop-blur-xl sm:p-6 lg:flex-row lg:items-end">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full border border-primary/20 bg-primary/8 px-2.5 py-1 font-mono text-[9px] font-bold uppercase tracking-[.2em] text-primary">
-            {eyebrow}
-          </span>
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          <span className="text-[10px] font-semibold uppercase tracking-[.15em] text-muted-foreground">
-            Live workspace
-          </span>
-        </div>
-        <h2 className="mt-3 text-2xl font-extrabold tracking-[-.04em] sm:text-3xl lg:text-4xl">
-          {title}
-        </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {detail}
-        </p>
-      </div>
-      {action && <div className="shrink-0">{action}</div>}
-    </div>
-  );
+  // One small notice-board note with a paper clip on every module page (see components/notice-banner.tsx).
+  return <NoticeBanner level={1} eyebrow={eyebrow} title={title} detail={detail} action={action} />;
 }
 
 function Button({
@@ -4145,6 +4150,38 @@ function MessageTicks({ status }: { status?: string }) {
   );
 }
 
+type Room = "personal" | "group" | "leaders" | "noc" | "managers";
+const ROOM_CATEGORIES: Room[] = ["leaders", "noc", "managers"];
+const ROOMS: { id: Room; label: string; hint: string; icon: typeof Users }[] = [
+  { id: "personal", label: "Personal chat", hint: "One-to-one, with anyone on the team", icon: User },
+  { id: "group", label: "Group chat", hint: "Any ad-hoc group you create", icon: Users },
+  { id: "leaders", label: "Leaders room", hint: "CEO, Director Operations, Admins, Cloud Admins", icon: Crown },
+  { id: "noc", label: "NOC room", hint: "NOC agents (L1 / L2 / L3)", icon: Radio },
+  { id: "managers", label: "Managers room", hint: "Finance, HR and other managers", icon: Briefcase },
+];
+function RoomLobby({ counts, onPick }: { counts: Record<Room, number>; onPick: (r: Room) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      {ROOMS.map((r) => {
+        const Icon = r.icon;
+        return (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => onPick(r.id)}
+            className="flex flex-col items-start gap-2 rounded-xl border border-input bg-card p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-lg hover:ring-1 hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/20"><Icon size={19} /></span>
+            <span className="text-sm font-extrabold">{r.label}</span>
+            <span className="text-[11px] leading-snug text-muted-foreground">{r.hint}</span>
+            <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-extrabold text-primary">{counts[r.id] ?? 0} conversation{(counts[r.id] ?? 0) === 1 ? "" : "s"}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Chat() {
   const chatPeople = usePeople();
   const confirmDelete = useConfirmDelete();
@@ -4158,6 +4195,8 @@ function Chat() {
   const [conversationSearch, setConversationSearch] = useState("");
   const [messageSearch, setMessageSearch] = useState("");
   const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const archiveConversation = useArchiveConversation();
   const [chatTargetLanguage, setChatTargetLanguage] = useState("ur");
   const [translatedChatMessages, setTranslatedChatMessages] = useState<Record<number, string>>({});
   const presence = useQuery({
@@ -4165,9 +4204,33 @@ function Chat() {
     queryFn: () => apiFetch<any[]>("/chat/presence"),
     refetchInterval: 15000,
   });
+  // Rooms: when Team chat opens, it starts on this picker instead of dumping every conversation
+  // at once. "Personal" is every direct chat; "Group" is an ad-hoc group with no fixed category;
+  // "Leaders" / "NOC" / "Managers" are standing rooms tagged with that category on the server.
+  const [room, setRoom] = useState<Room | null>(null);
+  const roomOf = (item: any): Room => (item.kind === "direct" ? "personal" : ROOM_CATEGORIES.includes(item.category) ? item.category : "group");
+  const roomCounts = ROOMS.reduce<Record<Room, number>>((acc, r) => {
+    acc[r.id] = (conversations.data ?? []).filter((item: any) => roomOf(item) === r.id).length;
+    return acc;
+  }, {} as Record<Room, number>);
   const filteredConversations = (conversations.data ?? []).filter((item: any) =>
+    (!room || roomOf(item) === room) &&
+    Boolean(item.archivedAt) === showArchived &&
     String(item.name ?? "").toLowerCase().includes(conversationSearch.toLowerCase()),
   );
+  const toggleArchiveConversation = (conversationId: number, archived: boolean) => {
+    archiveConversation.mutate(
+      { conversationId, data: { archived } },
+      {
+        onSuccess: () => {
+          if (active?.id === conversationId && archived) setSelected(null);
+          void conversations.refetch();
+        },
+        onError: (error) =>
+          window.alert(error instanceof Error ? error.message : "Could not update archive state."),
+      },
+    );
+  };
   const active =
     filteredConversations.find((item) => item.id === selected) ??
     filteredConversations[0];
@@ -4213,12 +4276,7 @@ function Chat() {
   const handleDeleteConversation = async () => {
     if (!active || (active.kind !== "group" && active.kind !== "direct") || deleteConversation.isPending)
       return;
-    const confirmed = await confirmDelete({
-      detail: active.kind === "direct"
-        ? `this private chat and all its messages, for both of you.`
-        : `"${active.name}" and all its messages.`,
-    });
-    if (!confirmed) return;
+    // Direct action, no confirm dialog — matches the direct delete/archive/unarchive behavior elsewhere in Team chat.
     deleteConversation.mutate(
       { conversationId: active.id },
       {
@@ -4254,9 +4312,54 @@ function Chat() {
     }
   };
   const remove = useDeleteMessage();
+  const updateMessage = useUpdateMessage();
+  const hideMessage = useHideMessage();
+  const forwardMessage = useForwardMessage();
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editText, setEditText] = useState("");
+  const [forwardOpenId, setForwardOpenId] = useState<number | null>(null);
+  const [forwardTargets, setForwardTargets] = useState<number[]>([]);
   const refresh = () =>
     active &&
     void qc.invalidateQueries({ queryKey: getListMessagesQueryKey(active.id) });
+  const startEdit = (msg: any) => {
+    setEditingId(msg.id);
+    setEditText(String(msg.body ?? ""));
+  };
+  const saveEdit = () => {
+    if (!editingId || !editText.trim() || updateMessage.isPending) return;
+    updateMessage.mutate(
+      { messageId: editingId, data: { body: editText.trim() } },
+      {
+        onSuccess: () => { setEditingId(null); setEditText(""); refresh(); },
+        onError: (error) => setSendError(error instanceof Error ? error.message : "Could not edit message."),
+      },
+    );
+  };
+  const hideForMe = (messageId: number) => {
+    hideMessage.mutate(
+      { messageId },
+      {
+        onSuccess: refresh,
+        onError: (error) => setSendError(error instanceof Error ? error.message : "Could not hide message."),
+      },
+    );
+  };
+  const sendForward = (messageId: number) => {
+    if (forwardTargets.length === 0 || forwardMessage.isPending) return;
+    forwardMessage.mutate(
+      { messageId, data: { toConversationIds: forwardTargets } },
+      {
+        onSuccess: () => {
+          setForwardOpenId(null);
+          setForwardTargets([]);
+          void conversations.refetch();
+          void qc.invalidateQueries();
+        },
+        onError: (error) => setSendError(error instanceof Error ? error.message : "Could not forward message."),
+      },
+    );
+  };
 
   const translateChatMessage = async (messageId: number, text: string) => {
     try {
@@ -4334,10 +4437,17 @@ function Chat() {
     <>
       <PageIntro
         eyebrow="Collaboration · live threads"
-        title="Team chat"
-        detail="Direct, group, and broadcast conversations for the work that moves between systems."
+        title={room ? ROOMS.find((r) => r.id === room)!.label : "Team chat"}
+        detail={room ? ROOMS.find((r) => r.id === room)!.hint : "Pick a room: personal, group, Leaders, NOC or Managers."}
         action={
           <div className="flex gap-2">
+            {room && (
+              <Button variant="quiet" onClick={() => { setRoom(null); setSelected(null); setConversationSearch(""); }}>
+                <ArrowLeft size={14} />
+                Rooms
+              </Button>
+            )}
+            {room && (<>
             <Button
               variant="quiet"
               onClick={() => {
@@ -4362,18 +4472,29 @@ function Chat() {
             <Button variant="quiet" onClick={toggleChatSound} aria-pressed={soundMuted} title="Mute or unmute the new-message sound on this device">
               {soundMuted ? "Unmute sound" : "Mute sound"}
             </Button>
-            {(isAdmin || me?.canCollaborate) && (
+            {room === "group" && (isAdmin || me?.canCollaborate) && (
               <Button onClick={() => setShowNewGroup(true)}>
                 <Plus size={14} />
                 New group
               </Button>
             )}
+            {(room === "leaders" || room === "noc" || room === "managers") && isAdmin && (
+              <Button onClick={() => setShowNewGroup(true)}>
+                <Plus size={14} />
+                New {ROOMS.find((r) => r.id === room)!.label}
+              </Button>
+            )}
+            </>)}
           </div>
         }
       />
+      {room === null ? (
+        <RoomLobby counts={roomCounts} onPick={setRoom} />
+      ) : (
       <div className="grid min-h-[610px] gap-5 xl:grid-cols-[300px_1fr]">
         <div className="min-w-0 space-y-5">
         {/* People, my status and channels live here, inside Team chat (not in the sidebar). */}
+        {room === "personal" ? (
         <Panel className="pp-page overflow-hidden">
           <PanelHead title="People & channels" detail="Click a name to chat · channels below" />
           <PeopleSidebar
@@ -4387,6 +4508,14 @@ function Chat() {
             }}
           />
         </Panel>
+        ) : (
+        <Panel className="pp-page overflow-hidden">
+          <PanelHead title={ROOMS.find((r) => r.id === room)!.label} detail={ROOMS.find((r) => r.id === room)!.hint} />
+          <div className="p-3 text-[11px] text-muted-foreground">
+            {room === "group" ? "Use \"New group\" above to start one." : isAdmin ? `Use "New ${ROOMS.find((r) => r.id === room)!.label}" above to start one and add members.` : "Only a leader can start this room. Ask one to add you."}
+          </div>
+        </Panel>
+        )}
         <Panel className="overflow-hidden">
           <PanelHead
             title="Conversations"
@@ -4446,7 +4575,18 @@ function Chat() {
           ) : (
             <>
             <div className="border-b border-border p-3">
-              <input aria-label="Search conversations" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="Search conversations…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+              <div className="flex gap-1.5">
+                <input aria-label="Search conversations" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="Search conversations…" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary" />
+                <button
+                  type="button"
+                  aria-pressed={showArchived}
+                  title={showArchived ? "Showing archived chats" : "Show archived chats"}
+                  onClick={() => { setShowArchived((value) => !value); setSelected(null); }}
+                  className={`shrink-0 rounded-lg border px-2 py-2 text-[10px] font-bold ${showArchived ? "border-primary bg-primary/10 text-primary" : "border-input text-muted-foreground hover:bg-muted"}`}
+                >
+                  <Archive size={13} />
+                </button>
+              </div>
               <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Team online presence">
                 <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Team presence</span>
                 {(presence.data ?? []).filter((person: any) => person.online).slice(0, 6).map((person: any) => <span key={person.id} title={`${person.name} is online`} className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-[10px]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{person.name}</span>)}
@@ -4460,8 +4600,11 @@ function Chat() {
                   conversation as unknown as { avatarUrl?: string | null }
                 ).avatarUrl;
                 return (
-                  <button
+                  <div
                     key={conversation.id}
+                    className={`flex w-full items-center gap-1 px-2 ${active?.id === conversation.id ? "bg-primary/[.07] shadow-[inset_3px_0_0_hsl(var(--primary))]" : "hover:bg-muted/40"}`}
+                  >
+                  <button
                     onClick={() => {
                       setSelected(conversation.id);
                       void apiFetch(
@@ -4471,7 +4614,7 @@ function Chat() {
                         },
                       );
                     }}
-                    className={`flex w-full items-center gap-3 px-4 py-4 text-left ${active?.id === conversation.id ? "bg-primary/[.05]" : "hover:bg-muted/40"}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 px-2 py-4 text-left"
                   >
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-secondary-foreground">
                       {avatarUrl ? (
@@ -4519,6 +4662,16 @@ function Chat() {
                     )}
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                   </button>
+                  <button
+                    type="button"
+                    aria-label={showArchived ? "Unarchive conversation" : "Archive conversation"}
+                    title={showArchived ? "Move back to active chats" : "Archive (hide from the main list, only for you)"}
+                    onClick={() => toggleArchiveConversation(conversation.id, !showArchived)}
+                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-primary"
+                  >
+                    <Archive size={13} />
+                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -4604,9 +4757,12 @@ function Chat() {
                     const meta = (
                       <span className="chat-meta">
                         <span>{chatTime(m.createdAt)}</span>
+                        {m.editedAt && <span className="ml-1 text-[9px] opacity-70">(edited)</span>}
                         {isMine && <MessageTicks status={m.deliveryStatus} />}
                       </span>
                     );
+                    const isEditing = editingId === message.id;
+                    const isForwarding = forwardOpenId === message.id;
                     return (
                       <div key={message.id}>
                         {newDay && (
@@ -4635,11 +4791,32 @@ function Chat() {
                               </div>
                             )}
                             {message.quotedBody && <div className="chat-quote">{message.quotedBody}</div>}
+                            {m.forwardedFromName && <div className="chat-quote">↪ Forwarded from {m.forwardedFromName}</div>}
                             {m.pinnedAt && <div className="chat-pin">📌 Pinned</div>}
-                            <div className="chat-text">
-                              {message.body}
-                              {inlineMeta && meta}
-                            </div>
+                            {isEditing ? (
+                              <div className="mt-1 space-y-1.5">
+                                <textarea
+                                  aria-label="Edit message"
+                                  value={editText}
+                                  onChange={(event) => setEditText(event.target.value)}
+                                  rows={2}
+                                  className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs outline-none focus:border-primary"
+                                />
+                                <div className="flex gap-2">
+                                  <button type="button" disabled={!editText.trim() || updateMessage.isPending} onClick={saveEdit} className="text-[10px] font-bold text-primary disabled:opacity-50">
+                                    Save
+                                  </button>
+                                  <button type="button" onClick={() => { setEditingId(null); setEditText(""); }} className="text-[10px] text-muted-foreground">
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="chat-text">
+                                {message.body}
+                                {inlineMeta && meta}
+                              </div>
+                            )}
                             {translated && (
                               <div className="chat-translation">
                                 <div className="chat-translation-label">Translation · {chatTargetLanguage.toUpperCase()}</div>
@@ -4694,11 +4871,29 @@ function Chat() {
                               >
                                 Copy
                               </button>
-                              {isAdmin && (
-                                <button type="button" aria-label="Quote message" onClick={() => setQuote({ id: message.id, body: message.body })}>
-                                  Quote
+                              <button type="button" aria-label="Quote message" onClick={() => setQuote({ id: message.id, body: message.body })}>
+                                Quote
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Forward message"
+                                onClick={() => { setForwardOpenId(isForwarding ? null : message.id); setForwardTargets([]); }}
+                              >
+                                Forward
+                              </button>
+                              {isMine && (
+                                <button type="button" aria-label="Edit message" onClick={() => startEdit(message)}>
+                                  Edit
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                aria-label="Remove for me"
+                                title="Hide this message from your own view only"
+                                onClick={() => hideForMe(Number(message.id))}
+                              >
+                                Remove for me
+                              </button>
                               {isAdmin && (
                                 <button
                                   type="button"
@@ -4714,20 +4909,66 @@ function Chat() {
                                   {m.pinnedAt ? "Unpin" : "Pin"}
                                 </button>
                               )}
-                              {isAdmin && (
+                              {(isAdmin || isMine) && (
                                 <button
                                   type="button"
                                   aria-label={`Delete message from ${message.senderName}`}
                                   className="hover:!text-destructive"
-                                  onClick={async () =>
-                                    (await confirmDelete({ detail: "This message." })) &&
-                                    remove.mutate({ messageId: message.id }, { onSuccess: refresh })
-                                  }
+                                  onClick={() => remove.mutate({ messageId: message.id }, { onSuccess: refresh })}
                                 >
                                   Delete
                                 </button>
                               )}
                             </div>
+                            {isForwarding && (
+                              <div
+                                role="dialog"
+                                aria-label="Forward message to…"
+                                className={`absolute top-1 z-30 w-64 max-w-[85vw] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl ${isMine ? "right-0" : "left-0"}`}
+                              >
+                                <div className="mb-2 flex items-center justify-between">
+                                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">Forward to…</p>
+                                  <button
+                                    type="button"
+                                    aria-label="Close forward panel"
+                                    onClick={() => { setForwardOpenId(null); setForwardTargets([]); }}
+                                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                </div>
+                                <div className="max-h-40 space-y-0.5 overflow-y-auto">
+                                  {(conversations.data ?? []).filter((c: any) => c.id !== active?.id).map((c: any) => (
+                                    <label key={c.id} className="flex items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-muted">
+                                      <input
+                                        type="checkbox"
+                                        checked={forwardTargets.includes(c.id)}
+                                        onChange={(event) =>
+                                          setForwardTargets((list) =>
+                                            event.target.checked ? [...list, c.id] : list.filter((id) => id !== c.id),
+                                          )
+                                        }
+                                      />
+                                      <span className="truncate">{c.name}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                                <div className="mt-2 flex gap-2 border-t border-border pt-2">
+                                  <button
+                                    type="button"
+                                    disabled={forwardTargets.length === 0 || forwardMessage.isPending}
+                                    onClick={() => sendForward(Number(message.id))}
+                                    className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground disabled:opacity-40"
+                                  >
+                                    Send
+                                    {forwardTargets.length > 0 ? ` (${forwardTargets.length})` : ""}
+                                  </button>
+                                  <button type="button" onClick={() => { setForwardOpenId(null); setForwardTargets([]); }} className="text-[10px] text-muted-foreground">
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -4832,10 +5073,13 @@ function Chat() {
           )}
         </Panel>
       </div>
+      )}
       <NewGroupModal
         open={showNewGroup}
         onOpenChange={setShowNewGroup}
         onCreated={(id) => setSelected(id)}
+        category={room === "leaders" || room === "noc" || room === "managers" ? room : null}
+        eligible={room === "leaders" ? isLeaderPerson : room === "noc" ? isNocPerson : room === "managers" ? isManagerPerson : undefined}
       />
       {call && me && (
         <JitsiCallModal
@@ -5766,11 +6010,13 @@ function Meetings() {
   const [meetingView, setMeetingView] = useState("upcoming");
   const [meetingSearch, setMeetingSearch] = useState("");
   const needsLink = provider !== "internal";
-  const visibleMeetings = (list.data ?? []).filter((meeting: any) => {
-    if (meetingSearch.trim() && !String(meeting.title ?? "").toLowerCase().includes(meetingSearch.trim().toLowerCase())) return false;
-    const scheduled = Date.parse(String(meeting.scheduledAt ?? ""));
-    return meetingView === "all" || (meetingView === "upcoming" ? !Number.isFinite(scheduled) || scheduled >= Date.now() : Number.isFinite(scheduled) && scheduled < Date.now());
-  });
+  const visibleMeetings = sortMeetings(
+    (list.data ?? []).filter((meeting: any) => {
+      if (meetingSearch.trim() && !String(meeting.title ?? "").toLowerCase().includes(meetingSearch.trim().toLowerCase())) return false;
+      return meetingInView(meeting.scheduledAt, meetingView);
+    }),
+    meetingView,
+  );
   const setMeetingRsvp = async (meetingId: number, status: string) => {
     try { await apiFetch(`/meetings/${meetingId}/rsvp`, { method: "POST", body: JSON.stringify({ status }) }); await qc.invalidateQueries({ queryKey: getListMeetingsQueryKey() }); }
     catch (error) { setFormError(error instanceof Error ? error.message : "Meeting RSVP could not be saved."); }
@@ -5806,6 +6052,8 @@ function Meetings() {
       },
       {
         onSuccess: () => {
+          setMeetingSearch("");
+          setMeetingView(viewForNewMeeting(scheduledAt));
           setTitle("");
           setScheduledAt("");
           setProvider("internal");
@@ -6267,17 +6515,18 @@ function PerformanceOnly({ children }: { children: React.ReactNode }) {
 }
 
 /** Finance workspace: the Finance Manager, the CEO and Director Operations (the API enforces the same rule). */
+/** Finance workspace: the CEO (plus the Cloud Administrator who runs the desk). The API enforces the same rule. */
 function FinanceOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "finance_manager" || isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
+  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
 }
 
-/** HR workspace: the HR Manager, the CEO and Director Operations (the API enforces the same rule). */
+/** HR workspace: the CEO (plus the Cloud Administrator who runs the desk). The API enforces the same rule. */
 function HrOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "hr_manager" || isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
+  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
 }
 
 function ManagementOnly({ children }: { children: React.ReactNode }) {
@@ -6635,34 +6884,8 @@ function AppRouter() {
             <ProtectedPage><Suspense fallback={<AuthLoading />}><TrainingLibrary /></Suspense></ProtectedPage>
           )}
         />
-        <Route
-          path="/email-settings"
-          component={() => (
-            <ProtectedPage>
-              <PageIntro
-                eyebrow="Open to every account"
-                title="Email settings"
-                detail="Your own e-mail preferences and the shared support mailbox. Only administrators can disconnect the shared mailbox."
-              />
-              <Suspense fallback={<AuthLoading />}>
-                <EmailSetupPanel />
-              </Suspense>
-            </ProtectedPage>
-          )}
-        />
-        <Route
-          path="/dt-generator"
-          component={() => (
-            <ProtectedPage>
-              <PageIntro
-                eyebrow="Open to every role"
-                title="DT Generator"
-                detail="Create DTI (incoming) and DTO (outgoing) ticket references and look up the register. Read-only accounts can view the register but cannot create references."
-              />
-              <TicketIdGeneratorPanel />
-            </ProtectedPage>
-          )}
-        />
+        <Route path="/email-settings" component={() => <Redirect to="/tickets" />} />
+        <Route path="/dt-generator" component={() => <Redirect to="/tickets" />} />
         <Route
           path="/support-hub"
           component={() => (
@@ -6948,6 +7171,28 @@ function AppRouter() {
               <NocViewOnly>
                 <Suspense fallback={<AuthLoading />}>
                   <ChangeManagementPage />
+                </Suspense>
+              </NocViewOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/web-search"
+          component={() => (
+            <ProtectedPage>
+              <Suspense fallback={<AuthLoading />}>
+                <WebSearchPage />
+              </Suspense>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/messaging-assurance"
+          component={() => (
+            <ProtectedPage>
+              <NocViewOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <MessagingAssurancePage />
                 </Suspense>
               </NocViewOnly>
             </ProtectedPage>

@@ -2,6 +2,8 @@
  * In-app assistant: understands short commands in English and Roman Urdu without any AI service,
  * so it always works. Pure (no database, no express) so it is unit-tested; routes/assistant.ts runs the data side.
  */
+import { NOC_HELP } from "./assistant-noc";
+
 export type Intent =
   | { kind: "help" }
   | { kind: "greet" }
@@ -214,6 +216,7 @@ export const HELP_TEXT = [
   "• “open tickets page”, “go to monitoring”, “where is billing” to jump to a page (I also tell you its keyboard shortcut)",
   "• “keyboard shortcuts” lists the G-then-letter jump keys; “I am new here” gives a quick start",
   "• “training” opens the Training Library (videos, PDFs, notes and news)",
+  ...NOC_HELP,
   "Roman Urdu works too (for example “mere tickets”, “task banao: vendor ko call”).",
 ].join("\n");
 

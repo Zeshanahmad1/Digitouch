@@ -59,6 +59,12 @@ function Knowledge({ data }: any) {
   });
   const del = useMutation({ mutationFn: (id: number) => apiFetch(`/support-hub/articles/${id}`, { method: "DELETE" }), onSuccess: refresh });
   const [search, setSearch] = useState("");
+  const [note, setNote] = useState("");
+  const starter = useMutation({
+    mutationFn: (publish: boolean) => apiFetch<{ added: number; skipped: number }>("/support-hub/starter", { method: "POST", body: JSON.stringify({ publish }) }),
+    onSuccess: (r) => { setNote(`${r.added} starter article(s) added, ${r.skipped} were already there.`); refresh(); },
+    onError: (e) => setNote((e as Error).message),
+  });
   const list = data.articles.filter((a: any) => !search || `${a.title} ${a.category} ${(a.keywords ?? []).join(" ")}`.toLowerCase().includes(search.toLowerCase()));
   const set = (k: string) => (e: any) => setEdit((x: any) => ({ ...x, [k]: e.target.value }));
   if (edit) {
@@ -84,8 +90,11 @@ function Knowledge({ data }: any) {
       <div style={{ display: "flex", gap: 8 }}>
         <input aria-label="Search articles" placeholder="Search articles…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ flex: 1 }} />
         {data.canWrite && <button className="tk-btn tk-btn-primary" onClick={() => setEdit({ ...blank })}><Plus size={14} /> New article</button>}
+        {data.canManage && <button className="tk-btn" disabled={starter.isPending} onClick={() => starter.mutate(false)} title="Adds ready-made SMS, voice, billing and account articles as drafts. Nothing goes public until you publish.">Starter articles (drafts)</button>}
+        {data.canManage && <button className="tk-btn" disabled={starter.isPending} onClick={() => { if (window.confirm("Add the starter articles and publish them now?\n\nThe Support Brain and the public help centre will use them. Read them first if you are not sure.")) starter.mutate(true); }}>Starter articles (publish)</button>}
         <a className="tk-btn" href="/help" target="_blank" rel="noreferrer"><ExternalLink size={14} /> Public help center</a>
       </div>
+      {note && <p className="tk-muted" role="status">{note}</p>}
       {!list.length && <p className="tk-muted">No articles yet.</p>}
       {list.map((a: any) => {
         const canEdit = data.canManage || (a.mine && !a.published);

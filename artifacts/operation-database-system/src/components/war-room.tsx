@@ -81,6 +81,49 @@ function OpenForm({ onOpen }: any) {
   );
 }
 
+const RB_MARK = /^Runbook step done: “(.+)” · step (\d+): /;
+
+/** The runbook for this incident: steps can be ticked, and every tick is written into the incident timeline. */
+function RunbookPanel({ id, d, refresh }: any) {
+  const text = `${d.title} ${d.summary} ${(d.links ?? []).map((l: any) => l.label).join(" ")}`.slice(0, 2500);
+  const q = useQuery({ queryKey: ["war-runbooks", id, text], queryFn: () => apiFetch<any>(`/runbook-suggest?text=${encodeURIComponent(text)}`), staleTime: 60_000 });
+  const tick = useMutation({
+    mutationFn: (v: { title: string; n: number; step: string }) => post(`/war-room/${id}/post`, { type: "action", text: `Runbook step done: “${v.title}” · step ${v.n}: ${v.step}`.slice(0, 1000) }),
+    onSuccess: refresh,
+  });
+  const done = new Set<string>();
+  for (const e of d.events ?? []) { const m = RB_MARK.exec(String(e.text ?? "")); if (m) done.add(`${m[1]}#${Number(m[2])}`); }
+  const list: any[] = q.data?.runbooks ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
+      <h3 style={{ margin: 0, fontSize: 15 }}>Runbook: what to do</h3>
+      {list.map((rb, i) => {
+        const finished = rb.steps.filter((_: string, k: number) => done.has(`${rb.title}#${k + 1}`)).length;
+        return (
+          <details key={rb.id ?? rb.title} open={i === 0}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>{rb.title} <span className="tk-muted" style={{ fontWeight: 400, fontSize: 12 }}>({finished}/{rb.steps.length} done)</span></summary>
+            <ol style={{ margin: "6px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 4 }}>
+              {rb.steps.map((s: string, k: number) => {
+                const isDone = done.has(`${rb.title}#${k + 1}`);
+                return (
+                  <li key={k} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
+                    <input type="checkbox" aria-label={`Step ${k + 1} done`} checked={isDone} disabled={isDone || !d.can.post || tick.isPending} onChange={() => tick.mutate({ title: rb.title, n: k + 1, step: s })} style={{ marginTop: 3 }} />
+                    <span style={isDone ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{k + 1}. {s}</span>
+                  </li>
+                );
+              })}
+            </ol>
+            {rb.notes && <p className="tk-muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{rb.notes}</p>}
+          </details>
+        );
+      })}
+      <p className="tk-muted" style={{ margin: 0, fontSize: 12 }}>Ticking a step is recorded in the timeline with your name and the time. It cannot be undone.</p>
+      {err(tick)}
+    </div>
+  );
+}
+
 function Room({ id, back }: any) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["war-room", id], queryFn: () => apiFetch<any>(`/war-room/${id}`), refetchInterval: 8_000 });
@@ -115,6 +158,7 @@ function Room({ id, back }: any) {
           <h3 style={{ margin: 0, fontSize: 15 }}>Linked alarms and tickets</h3>
           {d.links.map((l: any) => <div key={`${l.kind}${l.id}`} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}><span className="tk-muted">{l.kind}</span><Link href={l.href}>{l.label}</Link>{l.state && <Pill c="#6b7280">{l.state}</Pill>}{l.severity && <Pill c={SEV[l.severity] ?? "#6b7280"}>{l.severity}</Pill>}</div>)}
         </div>)}
+      <RunbookPanel id={id} d={d} refresh={refresh} />
       <div className="tk-card tk-detail" style={{ display: "grid", gap: 6 }}>
         <h3 style={{ margin: 0, fontSize: 15 }}>Timeline</h3>
         {d.events.length === 0 && <p className="tk-muted" style={{ margin: 0 }}>No messages yet.</p>}

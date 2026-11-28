@@ -16,8 +16,8 @@ import { centsOf, clean, daysInclusive, fail, isDate, monthOf, toMinor, today, v
 export const FP = { bill: "fin-bill", billEvent: "fin-bill-event", run: "fin-payroll-run", runEvent: "fin-payroll-event" } as const;
 
 /** Per-person salary lines: the Finance Manager prepares the run and the CEO approves it (the existing salary rule is HR Manager and CEO only). */
-export const PAYROLL_LINE_ROLES = new Set(["finance_manager", "ceo"]);
-export const PAYROLL_TOTAL_ROLES = new Set(["finance_manager", "ceo", "director"]);
+export const PAYROLL_LINE_ROLES = new Set(["superadmin", "ceo"]);
+export const PAYROLL_TOTAL_ROLES = new Set(["superadmin", "ceo"]);
 export const PAYROLL_APPROVER_ROLES = new Set(["ceo"]);
 
 /* ------------------------------ vendor bills (payables) ------------------------------ */
