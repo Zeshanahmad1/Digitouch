@@ -34,7 +34,7 @@ function actorOf(req: Request, res: Response, write = false): Actor | null {
   if (!m) { res.status(401).json({ error: "Sign in required." }); return null; }
   const a: Actor = { id: m.id, name: clean(m.payload.name) || clean(m.payload.email) || "User", role: clean(m.payload.role) || "member" };
   if (!FIN_VIEW_ROLES.has(a.role)) { res.status(404).json({ error: "Not found" }); return null; }
-  if (write && !FIN_WRITE_ROLES.has(a.role)) { res.status(403).json({ error: "Only the Cloud Administrator can change finance records." }); return null; }
+  if (write && !FIN_WRITE_ROLES.has(a.role)) { res.status(403).json({ error: "Only the Finance Manager or the Cloud Administrator can change finance records." }); return null; }
   res.set("Cache-Control", "no-store");
   return a;
 }

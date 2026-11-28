@@ -16,14 +16,16 @@ const handlers = (src: string) => {
   return ms.map((m, i) => ({ method: m[1]!, path: m[2]!, body: src.slice(m.index!, i + 1 < ms.length ? ms[i + 1]!.index! : src.length) }));
 };
 
-test("role sets: HR and Finance are visible to the CEO only; the Cloud Administrator runs the desk; nobody else gets in", () => {
-  assert.deepEqual([...FIN_VIEW_ROLES].sort(), ["ceo", "superadmin"]);
-  assert.deepEqual([...FIN_WRITE_ROLES], ["superadmin"]);
-  assert.deepEqual([...FIN_APPROVER_ROLES], ["ceo"]); // the maker (Cloud Administrator) is never the checker
-  assert.deepEqual([...HR_VIEW_ROLES].sort(), ["ceo", "superadmin"]);
-  assert.deepEqual([...HR_WRITE_ROLES], ["superadmin"]);
-  assert.deepEqual([...LEAVE_DECIDERS].sort(), ["ceo", "superadmin"]);
-  for (const set of [FIN_VIEW_ROLES, HR_VIEW_ROLES]) for (const r of ["director", "finance_manager", "hr_manager", "super_admin", "admin", "member", "read_only_member"]) assert.equal(set.has(r), false, r);
+test("role sets: the Finance Manager works Finance, the HR Manager works HR; the CEO and the Cloud Administrator see and change both; nobody else gets in", () => {
+  assert.deepEqual([...FIN_VIEW_ROLES].sort(), ["ceo", "finance_manager", "superadmin"]);
+  assert.deepEqual([...FIN_WRITE_ROLES].sort(), ["finance_manager", "superadmin"]);
+  assert.deepEqual([...FIN_APPROVER_ROLES], ["ceo"]); // the maker (Finance Manager or Cloud Administrator) is never the checker
+  assert.deepEqual([...HR_VIEW_ROLES].sort(), ["ceo", "hr_manager", "superadmin"]);
+  assert.deepEqual([...HR_WRITE_ROLES].sort(), ["hr_manager", "superadmin"]);
+  assert.deepEqual([...LEAVE_DECIDERS].sort(), ["ceo", "hr_manager", "superadmin"]);
+  for (const set of [FIN_VIEW_ROLES, HR_VIEW_ROLES]) for (const r of ["director", "super_admin", "admin", "member", "read_only_member"]) assert.equal(set.has(r), false, r);
+  assert.equal(FIN_VIEW_ROLES.has("hr_manager"), false, "Finance does not see HR");
+  assert.equal(HR_VIEW_ROLES.has("finance_manager"), false, "HR does not see Finance");
 });
 
 test("finance routes: every route authenticates first; writes need the Finance Manager; no PUT, PATCH or DELETE", () => {
@@ -87,10 +89,12 @@ test("the routers are mounted after sign-in", () => {
 test("the sidebar and pages are limited to the right roles", () => {
   const app = readFileSync(new URL("../../../operation-database-system/src/App.tsx", import.meta.url), "utf8");
   assert.match(app, /financeOnly: true/); assert.match(app, /hrOnly: true/);
-  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \? <>\{children\}<\/> : <NotFound \/>;/); // FinanceOnly and HrOnly: CEO only (plus the Cloud Administrator who runs the desk)
-  assert.doesNotMatch(app, /financeOnly \|\| \["finance_manager"/); assert.doesNotMatch(app, /"director"\]\.includes\(me\?\.role\)\) &&\n\s*\(!item\.hrOnly/);
+  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "finance_manager" \? <>\{children\}<\/> : <NotFound \/>;/); // FinanceOnly
+  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "hr_manager" \? <>\{children\}<\/> : <NotFound \/>;/); // HrOnly
+  assert.match(app, /financeOnly \|\| \["ceo", "superadmin", "finance_manager"\]\.includes\(me\?\.role\)/);
+  assert.match(app, /hrOnly \|\| \["ceo", "superadmin", "hr_manager"\]\.includes\(me\?\.role\)/);
   const fp = readFileSync(new URL("../../../operation-database-system/src/components/finance-page.tsx", import.meta.url), "utf8");
   const hp = readFileSync(new URL("../../../operation-database-system/src/components/hr-page.tsx", import.meta.url), "utf8");
-  assert.match(fp, /role !== "ceo" && role !== "superadmin"\) return null/);
-  assert.match(hp, /role !== "ceo" && role !== "superadmin"\) return null/);
+  assert.match(fp, /role !== "ceo" && role !== "superadmin" && role !== "finance_manager"\) return null/);
+  assert.match(hp, /role !== "ceo" && role !== "superadmin" && role !== "hr_manager"\) return null/);
 });

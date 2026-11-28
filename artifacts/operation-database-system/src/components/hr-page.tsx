@@ -31,8 +31,8 @@ const STANDARD = {
 export default function HrPage() {
   const { member } = useCurrentMemberState();
   const role = member?.role;
-  if (role !== "ceo" && role !== "superadmin") return null;
-  return <Inner write={role === "superadmin"} showReason={role === "superadmin"} role={role} me={member?.id} />;
+  if (role !== "ceo" && role !== "superadmin" && role !== "hr_manager") return null;
+  return <Inner write={role === "superadmin" || role === "hr_manager"} showReason={role === "superadmin" || role === "hr_manager"} role={role} me={member?.id} />;
 }
 
 function Inner({ write, role, me }: any) {

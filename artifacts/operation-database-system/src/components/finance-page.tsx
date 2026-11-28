@@ -26,8 +26,8 @@ const err = (m: any) => (m?.error ? <p className="tk-error" role="alert">{m.erro
 export default function FinancePage() {
   const { member } = useCurrentMemberState();
   const role = member?.role;
-  if (role !== "ceo" && role !== "superadmin") return null;
-  const write = role === "superadmin", approve = role === "ceo";
+  if (role !== "ceo" && role !== "superadmin" && role !== "finance_manager") return null;
+  const write = role === "superadmin" || role === "finance_manager", approve = role === "ceo";
   return <Inner write={write} approve={approve} />;
 }
 

@@ -992,8 +992,8 @@ function Shell({ children }: { children: React.ReactNode }) {
       !(item.notForRoles ?? []).includes(String(me?.role)) &&
       (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
-      (!item.financeOnly || ["ceo", "superadmin"].includes(me?.role)) &&
-      (!item.hrOnly || ["ceo", "superadmin"].includes(me?.role)) &&
+      (!item.financeOnly || ["ceo", "superadmin", "finance_manager"].includes(me?.role)) &&
+      (!item.hrOnly || ["ceo", "superadmin", "hr_manager"].includes(me?.role)) &&
       (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
       (isCloudAdmin || !access.isDisabled(item.href)),
   );
@@ -1187,8 +1187,8 @@ function Shell({ children }: { children: React.ReactNode }) {
                 !(item.notForRoles ?? []).includes(String(me?.role)) &&
                 (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
-      (!item.financeOnly || ["ceo", "superadmin"].includes(me?.role)) &&
-      (!item.hrOnly || ["ceo", "superadmin"].includes(me?.role)) &&
+      (!item.financeOnly || ["ceo", "superadmin", "finance_manager"].includes(me?.role)) &&
+      (!item.hrOnly || ["ceo", "superadmin", "hr_manager"].includes(me?.role)) &&
                 (!item.minLevel || me?.role !== "member" || Number(noc.data?.me?.levelRank ?? 0) >= item.minLevel) &&
                 (isCloudAdmin || !access.isDisabled(item.href)),
             );
@@ -6514,19 +6514,18 @@ function PerformanceOnly({ children }: { children: React.ReactNode }) {
   return isExecViewer(member?.role) || member?.role === "hr_manager" ? <>{children}</> : <NotFound />;
 }
 
-/** Finance workspace: the Finance Manager, the CEO and Director Operations (the API enforces the same rule). */
-/** Finance workspace: the CEO (plus the Cloud Administrator who runs the desk). The API enforces the same rule. */
+/** Finance workspace: the Finance Manager works it; the CEO and the Cloud Administrator see it too. The API enforces the same rule. */
 function FinanceOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
+  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "finance_manager" ? <>{children}</> : <NotFound />;
 }
 
-/** HR workspace: the CEO (plus the Cloud Administrator who runs the desk). The API enforces the same rule. */
+/** HR workspace: the HR Manager works it; the CEO and the Cloud Administrator see it too. The API enforces the same rule. */
 function HrOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
+  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "hr_manager" ? <>{children}</> : <NotFound />;
 }
 
 function ManagementOnly({ children }: { children: React.ReactNode }) {

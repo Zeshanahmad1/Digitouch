@@ -11,9 +11,9 @@ import { centsOf, clean, dayOf, fail, isDate, monthOf, toMinor, today, validCurr
 export const FINANCE_ENTITIES = { budget: "finance-budget", expense: "finance-expense", event: "finance-event", audit: "finance-audit" } as const;
 
 /** Who may do what. Finance Manager works the desk; CEO and Director Operations oversee and approve. */
-// Finance is visible to the CEO only. The Cloud Administrator (who manages access) runs the desk; the CEO approves.
-export const FIN_WRITE_ROLES = new Set(["superadmin"]);
-export const FIN_VIEW_ROLES = new Set(["ceo", "superadmin"]);
+// The Finance Manager works the desk; the Cloud Administrator (who manages access) can too; only the CEO approves.
+export const FIN_WRITE_ROLES = new Set(["finance_manager", "superadmin"]);
+export const FIN_VIEW_ROLES = new Set(["finance_manager", "ceo", "superadmin"]);
 export const FIN_APPROVER_ROLES = new Set(["ceo"]);
 
 /* ------------------------------ expenses ------------------------------ */

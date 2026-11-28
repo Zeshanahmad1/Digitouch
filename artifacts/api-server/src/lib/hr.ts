@@ -14,10 +14,10 @@ import { clean, daysInclusive, fail, isDate, type Res } from "./records-util";
 
 export const HR_ENTITIES = { department: "hr-department", profile: "hr-profile", checklist: "hr-checklist", leave: "hr-leave", training: "hr-training", event: "hr-event", audit: "hr-audit", entitlement: "hr-entitlement", attendance: "hr-attendance" } as const;
 
-// HR is visible to the CEO only. The Cloud Administrator (who manages access) runs the desk.
-export const HR_WRITE_ROLES = new Set(["superadmin"]);
-export const HR_VIEW_ROLES = new Set(["ceo", "superadmin"]);
-export const LEAVE_DECIDERS = new Set(["ceo", "superadmin"]);
+// The HR Manager works the desk; the CEO and the Cloud Administrator (who manages access) see and change everything too.
+export const HR_WRITE_ROLES = new Set(["hr_manager", "superadmin"]);
+export const HR_VIEW_ROLES = new Set(["hr_manager", "ceo", "superadmin"]);
+export const LEAVE_DECIDERS = new Set(["hr_manager", "ceo", "superadmin"]);
 
 /* ------------------------------ departments ------------------------------ */
 export type DepartmentIn = { key: number | null; name: string; headMemberId: number | null; active: boolean };
@@ -107,7 +107,7 @@ export function validateLeaveDecision(body: unknown): Res<{ action: LeaveAction;
 /** Nobody decides their own leave: HR Manager, CEO and Director Operations decide others'. The requester may cancel their own request. */
 export function mayDecideLeave(action: LeaveAction, actor: { id: number; role: string }, requesterId: number): { ok: true } | { ok: false; reason: string } {
   if (action === "cancel") return actor.id === requesterId || LEAVE_DECIDERS.has(actor.role) ? { ok: true } : { ok: false, reason: "You cannot cancel someone else's leave." };
-  if (!LEAVE_DECIDERS.has(actor.role)) return { ok: false, reason: "Only the CEO or the Cloud Administrator can decide leave." };
+  if (!LEAVE_DECIDERS.has(actor.role)) return { ok: false, reason: "Only the HR Manager, the CEO or the Cloud Administrator can decide leave." };
   if (actor.id === requesterId) return { ok: false, reason: "You cannot decide your own leave request." };
   return { ok: true };
 }

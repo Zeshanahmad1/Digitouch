@@ -9,6 +9,7 @@ import {
   getClerkProxyHost,
 } from "./middlewares/clerkProxyMiddleware";
 import router from "./routes";
+import { gzipJson } from "./lib/gzip-json";
 import { logger } from "./lib/logger";
 import {
   clientIp,
@@ -167,6 +168,7 @@ app.use(
   }),
 );
 
+app.use("/api", gzipJson()); // smaller JSON answers (gzip) + ETag/304; live streams and downloads are untouched
 app.use("/api", router);
 
 // Keep API failures JSON even when a route is missing. This prevents the

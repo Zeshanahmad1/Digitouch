@@ -25,9 +25,9 @@ test("the per-user rule reaches the API gate and the browser view", () => {
   assert.match(AC, /startsWithPath\(path, "\/hr\/my"\)\) return null/);
 });
 
-test("Finance and HR menu and pages: the CEO (and the Cloud Administrator) only", () => {
-  assert.equal((APP.match(/\(!item\.financeOnly \|\| \["ceo", "superadmin"\]\.includes\(me\?\.role\)\)/g) ?? []).length, 2);
-  assert.equal((APP.match(/\(!item\.hrOnly \|\| \["ceo", "superadmin"\]\.includes\(me\?\.role\)\)/g) ?? []).length, 2);
+test("Finance and HR menu and pages: Finance for the Finance Manager, CEO and Cloud Administrator; HR for the HR Manager, CEO and Cloud Administrator", () => {
+  assert.equal((APP.match(/\(!item\.financeOnly \|\| \["ceo", "superadmin", "finance_manager"\]\.includes\(me\?\.role\)\)/g) ?? []).length, 2);
+  assert.equal((APP.match(/\(!item\.hrOnly \|\| \["ceo", "superadmin", "hr_manager"\]\.includes\(me\?\.role\)\)/g) ?? []).length, 2);
   assert.doesNotMatch(APP, /member\?\.role === "(finance|hr)_manager" \|\| isExecViewer/);
 });
 

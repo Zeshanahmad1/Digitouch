@@ -43,15 +43,17 @@ test("leave validation", () => {
   assert.equal(validateLeave({ type: "sick", from: "2026-10-27", to: "2026-10-29" }, NOW).ok, true); // already started or recent sick leave is fine
 });
 
-test("leave decisions: nobody decides their own, and only the CEO and the Cloud Administrator decide", () => {
+test("leave decisions: nobody decides their own, and only the HR Manager, the CEO and the Cloud Administrator decide", () => {
   assert.equal(nextLeaveStatus("submitted", "approve"), "approved"); assert.equal(nextLeaveStatus("approved", "cancel"), "cancelled");
   assert.equal(nextLeaveStatus("approved", "approve"), null); assert.equal(nextLeaveStatus("rejected", "cancel"), null); assert.equal(nextLeaveStatus("cancelled", "approve"), null);
   assert.equal(validateLeaveDecision({ action: "reject", note: "no" }).ok, false); assert.equal(validateLeaveDecision({ action: "approve" }).ok, true); assert.equal(validateLeaveDecision({ action: "x" }).ok, false);
   assert.equal(mayDecideLeave("approve", { id: 1, role: "superadmin" }, 9).ok, true);
   assert.equal(mayDecideLeave("approve", { id: 1, role: "ceo" }, 9).ok, true);
+  assert.equal(mayDecideLeave("approve", { id: 1, role: "hr_manager" }, 9).ok, true);
   assert.equal(mayDecideLeave("approve", { id: 9, role: "superadmin" }, 9).ok, false); // nobody decides their own leave
   assert.equal(mayDecideLeave("reject", { id: 9, role: "ceo" }, 9).ok, false);
-  for (const role of ["member", "admin", "super_admin", "director", "hr_manager", "finance_manager"]) assert.equal(mayDecideLeave("approve", { id: 2, role }, 9).ok, false, role);
+  assert.equal(mayDecideLeave("reject", { id: 9, role: "hr_manager" }, 9).ok, false);
+  for (const role of ["member", "admin", "super_admin", "director", "finance_manager"]) assert.equal(mayDecideLeave("approve", { id: 2, role }, 9).ok, false, role);
   assert.equal(mayDecideLeave("cancel", { id: 9, role: "member" }, 9).ok, true);
   assert.equal(mayDecideLeave("cancel", { id: 2, role: "member" }, 9).ok, false);
 });
