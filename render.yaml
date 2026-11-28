@@ -1,0 +1,51 @@
+services:
+  # Backend API (Express 5 + drizzle, talks to Postgres)
+  - type: web
+    name: digitouch-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: pnpm install --frozen-lockfile=false && pnpm --filter @workspace/api-server run build
+    startCommand: pnpm --filter @workspace/api-server run start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: SUPERADMIN_EMAIL
+        sync: false
+      - key: SUPERADMIN_BOOTSTRAP_KEY
+        generateValue: true
+
+  # Frontend (Vite build, served as a static site)
+  - type: web
+    name: digitouch-app
+    runtime: static
+    buildCommand: pnpm install --frozen-lockfile=false && pnpm --filter @workspace/operation-database-system run build
+    staticPublishPath: artifacts/operation-database-system/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: digitouch-api
+          property: hostport
+      - key: VITE_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: VITE_CLERK_PROXY_URL
+        sync: false
+      - key: VITE_JITSI_DOMAIN
+        value: meet.jit.si
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
