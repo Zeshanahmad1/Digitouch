@@ -273,6 +273,7 @@ import {
   useCreateNotice,
   useCreateReplyTemplate,
   useCreateTicket,
+  useCompanyName,
   useDeleteDatabase,
   useDeleteDatabaseRow,
   useArchiveConversation,
@@ -890,6 +891,7 @@ function ticketRefs(t: any) {
 function Shell({ children }: { children: React.ReactNode }) {
   useLiveSync();
   useBadgeSeenWatcher();
+  const companyName = useCompanyName();
   const [location, setLocation] = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -1136,7 +1138,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <BrandLogo size={34} radius={8} />
           </div>
           <div className="sb-brand-copy">
-            <strong>Digi-Touch Operations</strong>
+            <strong>{companyName} Operations</strong>
             <span>{me?.platformOwner ? "Platform Owner Console" : me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "director" ? "Director Operations Workspace" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
           </div>
         </div>
@@ -2168,6 +2170,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
   const qc = useQueryClient();
   const me = useCurrentMember();
   const isAdmin = useIsAdmin();
+  const companyName = useCompanyName();
 
   const list = useListTickets({
     query: {
@@ -3334,7 +3337,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                         (me as any)?.designation ?? "NOC Engineer",
                       ),
                       department: String(
-                        (me as any)?.department ?? "Digi-Touch NOC Department",
+                        (me as any)?.department ?? `${companyName} NOC Department`,
                       ),
                       email: String(me?.email ?? ""),
                       logoUrl: `${window.location.origin}${basePath}/digi-touch-logo.jpg`,
@@ -6637,6 +6640,7 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
   const { isSignedIn } = useAuth();
   const { signOut } = useClerk();
   const { member } = useCurrentMemberState();
+  const companyName = useCompanyName();
   const blocked = Boolean(isSignedIn && member && member.role !== "superadmin" && ["suspended", "disabled"].includes(member.status ?? ""));
   const [accessBlocked, setAccessBlocked] = useState(false);
   useEffect(() => {
@@ -6649,7 +6653,7 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
       <div className="mt-screen" role="alert">
         <div className="mt-card">
           <BrandLogo size={56} radius={14} />
-          <p className="mt-eyebrow">Digi-Touch Operations</p>
+          <p className="mt-eyebrow">{companyName} Operations</p>
           <h1 className="mt-title">Access Blocked</h1>
           <div className="mt-banner">Your access to this workspace has been blocked by the Cloud Administrator. If you think this is a mistake, please contact them.</div>
           <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* sign-out must still complete */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>
@@ -6662,7 +6666,7 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
     <div className="mt-screen" role="alert">
       <div className="mt-card">
         <BrandLogo size={56} radius={14} />
-        <p className="mt-eyebrow">Digi-Touch Operations</p>
+        <p className="mt-eyebrow">{companyName} Operations</p>
         <h1 className="mt-title">Account {member?.status}</h1>
         <div className="mt-banner">Your account is currently {member?.status}. Please contact the Cloud Administrator or your Super Admin to restore access.</div>
         <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>

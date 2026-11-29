@@ -17,9 +17,12 @@ import { mailApplicationReceived } from "../lib/offers";
 import { signForm, verifyForm } from "../lib/interviews";
 import { jobGroup, validateBackground, type JobGroup } from "../lib/assessments";
 import { RC, FIRST_STAGE, STAGES, decodeCv, findDuplicates, isPublic, validateCandidate, type CandidateData, type JobData } from "../lib/recruitment";
+import { orgSettings } from "./org-settings";
 
 export const publicCareersRouter: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+// COMPANY_NAME env var still wins if set (back-compat); otherwise this deployment's own Organization Settings (Cloud Admin > Organization Settings).
+const COMPANY = async () => process.env.COMPANY_NAME?.trim() || (await orgSettings()).companyName;
 const hits = new Map<string, number[]>();
 function limited(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
@@ -58,7 +61,7 @@ publicCareersRouter.get("/public/careers/overview", async (req, res): Promise<vo
   const all = (await shown()).sort((a, b) => b.s.id - a.s.id);
   const pick = (g: JobGroup) => all.filter((x) => x.group === g).map((x) => brief(x.j, g));
   const open = pick("open"), closed = pick("closed"), previous = pick("previous");
-  res.json({ company: process.env.COMPANY_NAME?.trim() || "Digi-Touch", open, closed, previous, counts: { open: open.length, closed: closed.length, previous: previous.length }, departments: [...new Set(all.map((x) => x.j.department).filter(Boolean))].sort(), locations: [...new Set(all.map((x) => x.j.location).filter(Boolean))].sort() });
+  res.json({ company: await COMPANY(), open, closed, previous, counts: { open: open.length, closed: closed.length, previous: previous.length }, departments: [...new Set(all.map((x) => x.j.department).filter(Boolean))].sort(), locations: [...new Set(all.map((x) => x.j.location).filter(Boolean))].sort() });
 });
 publicCareersRouter.get("/public/careers/jobs/:slug", async (req, res): Promise<void> => {
   if (limited(`cd:${clientIp(req)}`, 120, 60_000)) { res.status(429).json({ error: "Too many requests. Please wait a moment." }); return; }
@@ -120,6 +123,6 @@ publicCareersRouter.post("/public/careers/apply", async (req, res): Promise<void
   for (const p of (await getAgents()).filter((x) => x.role === "hr_manager" && x.active !== false)) void notifyMember(p.id, "New job application", `${v.value.name} applied for ${title}`, "/hr");
   accepted();
   // Confirmation to the applicant, logged with its delivery status (a failed send shows up in HR's email history with a retry button).
-  void sendCandidateMail({ to: v.value.email, mail: mailApplicationReceived({ name: v.value.name, job: title, reference: ref(app.id), company: process.env.COMPANY_NAME?.trim() || "Digi-Touch" }), kind: "application_received", candidateId, applicationId: app.id, by: "Careers page", retry: { type: "received", id: app.id } }).catch(() => undefined);
+  void sendCandidateMail({ to: v.value.email, mail: mailApplicationReceived({ name: v.value.name, job: title, reference: ref(app.id), company: await COMPANY() }), kind: "application_received", candidateId, applicationId: app.id, by: "Careers page", retry: { type: "received", id: app.id } }).catch(() => undefined);
   res.status(201).json({ ok: true, reference: ref(app.id) });
 });

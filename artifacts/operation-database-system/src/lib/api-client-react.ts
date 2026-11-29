@@ -312,3 +312,31 @@ export const useDeleteMeeting = createMutation(
   "DELETE",
   "/meetings/:meetingId",
 );
+
+// ---------------------------------------------------------------------
+// Organization identity (Phase 1/2 of white-label support): company name,
+// support e-mail, ticket prefix, e-mail signature, brand color, logo.
+// Anyone signed in may read it; only the Cloud Administrator may change it
+// (see org-settings-page.tsx for the editor, routes/org-settings.ts for the API).
+// ---------------------------------------------------------------------
+export type OrgSettings = {
+  companyName: string;
+  supportEmail: string;
+  ticketPrefix: string;
+  emailSignature: string;
+  primaryColor: string;
+  logoUrl: string;
+};
+const orgSettings = createNoParamQuery<OrgSettings>(
+  "org-settings",
+  "/org-settings",
+);
+export const useGetOrgSettings = orgSettings.useHook;
+export const getGetOrgSettingsQueryKey = orgSettings.getQueryKey;
+export const useUpdateOrgSettings = createMutation("PUT", "/org-settings");
+
+/** This deployment's company name, falling back to "Digi-Touch" while it loads or if it was never set. Use anywhere a page shows the company name in UI text. */
+export function useCompanyName(): string {
+  const { data } = useGetOrgSettings();
+  return data?.companyName || "Digi-Touch";
+}

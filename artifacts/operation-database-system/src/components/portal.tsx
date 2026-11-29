@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { BrandLogo } from "@/components/brand-logo";
 import { AttachmentPicker, PRIORITY_LABEL, StatusPill, Thread, type Attachment } from "@/components/ticket-shared";
 import { poll } from "@/lib/poll";
+import { useCompanyName } from "@/lib/api-client-react";
 
 const basePath = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
 const TYPE_OPTIONS = [
@@ -16,18 +17,19 @@ const TYPE_OPTIONS = [
 ];
 
 export function PortalShell({ children, embed }: { children: React.ReactNode; embed: boolean }) {
+  const companyName = useCompanyName();
   return (
     <div className={`pt-screen ${embed ? "is-embed" : ""}`}>
       <div className="pt-card">
         {!embed && (
           <header className="pt-brand">
             <BrandLogo size={36} radius={10} />
-            <div><strong>Digi-Touch Support</strong><span>Complaint & help portal</span></div>
+            <div><strong>{companyName} Support</strong><span>Complaint & help portal</span></div>
           </header>
         )}
         {children}
       </div>
-      {!embed && <p className="pt-foot">Digi-Touch Operations · <a href="/help">Help center</a> · <a href="/status">Service status</a></p>}
+      {!embed && <p className="pt-foot">{companyName} Operations · <a href="/help">Help center</a> · <a href="/status">Service status</a></p>}
     </div>
   );
 }

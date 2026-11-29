@@ -39,13 +39,15 @@ import {
   makePdf, money, newToken, renderTemplate, unresolved, validateExpiry, validateResponse, validateRule, validateSelectionInput, validateTemplate,
   type Approval, type DocKind, type DocStatus, type Mail, type SelectionInput, type SelectionRule, type SelStatus,
 } from "../lib/offers";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 export const publicOfferRouter: IRouter = Router();
 type Actor = { id: number; name: string; role: string };
 const clean = (v: unknown) => String(v ?? "").trim();
 const idParam = (v: unknown) => { const n = Number(Array.isArray(v) ? v[0] : v); return Number.isInteger(n) && n > 0 ? n : 0; };
-const COMPANY = () => process.env.COMPANY_NAME?.trim() || "Digi-Touch";
+// COMPANY_NAME env var still wins if set (back-compat); otherwise this deployment's own Organization Settings (Cloud Admin > Organization Settings).
+const COMPANY = async () => process.env.COMPANY_NAME?.trim() || (await orgSettings()).companyName;
 const me = (req: Request): Actor | null => { const m = (req as Request & { member?: Stored }).member; return m ? { id: m.id, name: clean(m.payload.name) || clean(m.payload.email) || "User", role: clean(m.payload.role) || "member" } : null; };
 function desk(req: Request, res: Response, write = false): Actor | null {
   const a = me(req);
@@ -82,7 +84,7 @@ const docEvent = (documentId: number, by: string, action: string, extra: Record<
 /** Send a candidate e-mail through the company mailbox and keep the delivery record (sent or failed, with the reason). */
 export async function sendCandidateMail(o: { to: string; mail: Mail; kind: string; candidateId: number; applicationId?: number | null; documentId?: number | null; by: string; retry?: Record<string, unknown> | null }) {
   let ok = false, message = "No email address on file.";
-  if (o.to) { const r = await sendSupportAlertEmail({ to: [o.to], subject: o.mail.subject, text: o.mail.text, html: o.mail.html, fromName: `${COMPANY()} HR` }).catch((e) => ({ ok: false, message: String(e?.message ?? e) })); ok = r.ok; message = r.message; }
+  if (o.to) { const r = await sendSupportAlertEmail({ to: [o.to], subject: o.mail.subject, text: o.mail.text, html: o.mail.html, fromName: `${(await COMPANY())} HR` }).catch((e) => ({ ok: false, message: String(e?.message ?? e) })); ok = r.ok; message = r.message; }
   const rec = await create(OF.comm, { at: now(), kind: o.kind, to: o.to, subject: o.mail.subject, status: ok ? "sent" : "failed", error: ok ? "" : message, candidateId: o.candidateId, applicationId: o.applicationId ?? null, documentId: o.documentId ?? null, by: o.by, retry: o.retry ?? null });
   return { ok, message, commId: rec.id };
 }
@@ -269,7 +271,7 @@ router.post("/recruitment/documents", async (req, res): Promise<void> => {
   const r = renderTemplate(tpl.body, {
     candidate_name: cand(c).name, job_title: s?.title ?? job(j).title, department: job(j).department, location: job(j).location, employment_type: ({ full_time: "Full time", part_time: "Part time", contract: "Contract", internship: "Internship", temporary: "Temporary" } as Record<string, string>)[job(j).employmentType] ?? "",
     start_date: s ? dateText(s.startDate) : "", salary: s ? money(s.salaryAmount, s.currency, s.payPeriod) : "", benefits: s?.benefits || "As described in the Company policy.", offer_expiry_date: "{{offer_expiry_date}}",
-    company_name: COMPANY(), hr_name: a.name, today: dateText(new Date().toISOString().slice(0, 10)),
+    company_name: (await COMPANY()), hr_name: a.name, today: dateText(new Date().toISOString().slice(0, 10)),
   });
   const saved = await create(OF.document, { applicationId: app.id, candidateId: Number(app.payload.candidateId), jobId: Number(app.payload.jobId), selectionId: selection?.id ?? null, kind, title: `${KIND_LABEL[kind]}: ${cand(c).name}`, body: r.text, version: 1, status: "draft", expiresAt: null, tokenHash: null, createdByName: a.name, sentAt: null, viewedAt: null, respondedAt: null, response: null, deliveredBy: null } as never);
   await docEvent(saved.id, a.name, `Draft created from "${tpl.name}"`, { version: 1 });
@@ -307,7 +309,7 @@ router.get("/recruitment/documents/:id/pdf", async (req, res): Promise<void> => 
   if (!cur) { res.status(404).json({ error: "Document not found." }); return; }
   await audit(a, "document-pdf", { documentId: cur.id });
   const d = doc(cur);
-  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${d.kind}-${cur.id}-v${d.version}.pdf"`, "X-Content-Type-Options": "nosniff" }).send(makePdf(`${d.title}  (version ${d.version}, ${d.status})`, d.body, `${COMPANY()} - Confidential`));
+  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${d.kind}-${cur.id}-v${d.version}.pdf"`, "X-Content-Type-Options": "nosniff" }).send(makePdf(`${d.title}  (version ${d.version}, ${d.status})`, d.body, `${(await COMPANY())} - Confidential`));
 });
 router.post("/recruitment/documents/:id/send", async (req, res): Promise<void> => {
   const a = desk(req, res, true); if (!a) return;
@@ -338,7 +340,7 @@ router.post("/recruitment/documents/:id/send", async (req, res): Promise<void> =
   if (deliver === "email") {
     const to = cand(c).email;
     if (!to) { res.status(400).json({ error: "This candidate has no email address. Add one, or choose to hand over the link yourself." }); return; }
-    const r = await sendCandidateMail({ to, mail: mailDocumentLink({ name: cand(c).name, kindLabel: KIND_LABEL[d.kind]!, job: job(j).title, link, expires: expiryText, company: COMPANY() }), kind: d.kind, candidateId: d.candidateId, applicationId: d.applicationId, documentId: cur.id, by: a.name });
+    const r = await sendCandidateMail({ to, mail: mailDocumentLink({ name: cand(c).name, kindLabel: KIND_LABEL[d.kind]!, job: job(j).title, link, expires: expiryText, company: (await COMPANY()) }), kind: d.kind, candidateId: d.candidateId, applicationId: d.applicationId, documentId: cur.id, by: a.name });
     if (!r.ok) { res.status(502).json({ error: `The email could not be sent: ${r.message} Nothing was marked as sent. Fix the email settings and try again, or hand over the link yourself.` }); return; }
   }
   await update(OF.document, cur.id, { ...cur.payload, body, version, status: "sent", tokenHash: hashToken(token), expiresAt, sentAt: now(), viewedAt: null, deliveredBy: deliver === "email" ? "email" : "link handed over by HR" } as never);
@@ -368,7 +370,7 @@ router.post("/recruitment/applications/:id/email", async (req, res): Promise<voi
   if (!app || (kind !== "shortlisted" && kind !== "rejection")) { res.status(400).json({ error: "Application or email type not valid." }); return; }
   const [c, j] = await Promise.all([one(RC.candidate, Number(app.payload.candidateId)), one(RC.job, Number(app.payload.jobId))]);
   if (!c || !j) { res.status(404).json({ error: "Candidate or vacancy not found." }); return; }
-  const r = await sendCandidateMail({ to: cand(c).email, mail: mailStatus({ kind, name: cand(c).name, job: job(j).title, company: COMPANY() }), kind, candidateId: c.id, applicationId: app.id, by: a.name, retry: { type: "status", id: app.id, kind } });
+  const r = await sendCandidateMail({ to: cand(c).email, mail: mailStatus({ kind, name: cand(c).name, job: job(j).title, company: (await COMPANY()) }), kind, candidateId: c.id, applicationId: app.id, by: a.name, retry: { type: "status", id: app.id, kind } });
   await event("email", a, { candidateId: c.id, applicationId: app.id, action: `${kind === "rejection" ? "Rejection" : "Shortlisted"} email ${r.ok ? "sent" : "failed"}` });
   res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true } : { error: `The email could not be sent: ${r.message}` });
 });
@@ -386,7 +388,7 @@ async function interviewInvite(id: number, by: string): Promise<{ ok: true } | {
   if (!c || !j) return { ok: false, status: 404, error: "Candidate or vacancy not found." };
   const round = ({ hr_interview: "HR interview", technical_interview: "Technical interview", management_interview: "Management interview", other: "Interview" } as Record<string, string>)[i.round] ?? "Interview";
   const when = new Date(i.startsAt).toLocaleString("en-GB", { timeZone: i.timeZone, dateStyle: "full", timeStyle: "short" });
-  const r = await sendCandidateMail({ to: cand(c).email, mail: mailInterview({ name: cand(c).name, job: job(j).title, round, when, zone: i.timeZone, mode: i.mode, joinUrl: i.mode === "online" ? i.meetingUrl : "", location: i.location, notes: i.notes, company: COMPANY() }), kind: "interview", candidateId: c.id, applicationId: i.applicationId, by, retry: { type: "interview", id } });
+  const r = await sendCandidateMail({ to: cand(c).email, mail: mailInterview({ name: cand(c).name, job: job(j).title, round, when, zone: i.timeZone, mode: i.mode, joinUrl: i.mode === "online" ? i.meetingUrl : "", location: i.location, notes: i.notes, company: (await COMPANY()) }), kind: "interview", candidateId: c.id, applicationId: i.applicationId, by, retry: { type: "interview", id } });
   await create(RC.event, { type: "email", at: now(), byId: 0, byName: by, candidateId: c.id, applicationId: i.applicationId, action: `Interview invitation email ${r.ok ? "sent" : "failed"}` });
   return r.ok ? { ok: true } : { ok: false, status: 502, error: `The email could not be sent: ${r.message}` };
 }
@@ -408,7 +410,7 @@ router.post("/recruitment/comms/:id/retry", async (req, res): Promise<void> => {
     const app = await one(RC.application, Number(rt.id));
     const [c, j] = app ? await Promise.all([one(RC.candidate, Number(app.payload.candidateId)), one(RC.job, Number(app.payload.jobId))]) : [null, null];
     if (!app || !c || !j) { res.status(404).json({ error: "Application not found." }); return; }
-    const mail = rt.type === "received" ? mailApplicationReceived({ name: cand(c).name, job: job(j).title, reference: refOf(app.id), company: COMPANY() }) : mailStatus({ kind: rt.kind === "shortlisted" ? "shortlisted" : "rejection", name: cand(c).name, job: job(j).title, company: COMPANY() });
+    const mail = rt.type === "received" ? mailApplicationReceived({ name: cand(c).name, job: job(j).title, reference: refOf(app.id), company: (await COMPANY()) }) : mailStatus({ kind: rt.kind === "shortlisted" ? "shortlisted" : "rejection", name: cand(c).name, job: job(j).title, company: (await COMPANY()) });
     const r = await sendCandidateMail({ to: cand(c).email, mail, kind: clean(cur.payload.kind), candidateId: c.id, applicationId: app.id, by: a.name, retry: rt as Record<string, unknown> });
     ok = r.ok; error = r.ok ? "" : `The email could not be sent: ${r.message}`;
   }
@@ -433,7 +435,7 @@ publicOfferRouter.get("/public/offer/:token", async (req, res): Promise<void> =>
   const d = doc(cur), eff = effectiveStatus(d, Date.now());
   if (eff === "sent") { await update(OF.document, cur.id, { ...cur.payload, status: "viewed", viewedAt: now() } as never); await docEvent(cur.id, "Candidate", "Opened the secure link", { version: d.version }); }
   const [c, j] = await Promise.all([one(RC.candidate, d.candidateId), one(RC.job, d.jobId)]);
-  res.json({ kind: d.kind, kindLabel: KIND_LABEL[d.kind], title: d.title, body: d.body, version: d.version, company: COMPANY(), candidateName: c ? cand(c).name : "", job: j ? job(j).title : "", status: eff === "sent" ? "viewed" : eff, expiresAt: d.expiresAt, respondedAt: d.respondedAt, response: d.response ? { action: d.response.action, typedName: d.response.typedName } : null, canRespond: eff === "sent" || eff === "viewed" });
+  res.json({ kind: d.kind, kindLabel: KIND_LABEL[d.kind], title: d.title, body: d.body, version: d.version, company: (await COMPANY()), candidateName: c ? cand(c).name : "", job: j ? job(j).title : "", status: eff === "sent" ? "viewed" : eff, expiresAt: d.expiresAt, respondedAt: d.respondedAt, response: d.response ? { action: d.response.action, typedName: d.response.typedName } : null, canRespond: eff === "sent" || eff === "viewed" });
 });
 publicOfferRouter.get("/public/offer/:token/pdf", async (req, res): Promise<void> => {
   res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
@@ -441,7 +443,7 @@ publicOfferRouter.get("/public/offer/:token/pdf", async (req, res): Promise<void
   const cur = await byToken(clean(req.params.token));
   if (!cur || doc(cur).status === "withdrawn" || effectiveStatus(doc(cur), Date.now()) === "expired") { res.status(404).json(GONE); return; }
   const d = doc(cur);
-  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${d.kind}.pdf"`, "X-Content-Type-Options": "nosniff" }).send(makePdf(d.title, d.body, `${COMPANY()} - Confidential`));
+  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${d.kind}.pdf"`, "X-Content-Type-Options": "nosniff" }).send(makePdf(d.title, d.body, `${(await COMPANY())} - Confidential`));
 });
 publicOfferRouter.post("/public/offer/:token/respond", async (req, res): Promise<void> => {
   res.set("Cache-Control", "no-store");

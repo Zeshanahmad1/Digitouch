@@ -49,9 +49,13 @@ test("parseOrgSettings: validates every field, rejects junk, blank optional fiel
   assert.equal(parseOrgSettings({ companyName: "Acme", logoUrl: "not a url" }).ok, false);
 });
 
-test("the Settings route: anyone signed in reads, only the Cloud Administrator writes", () => {
+test("the Settings route: GET is public (no sign-in gate), only the Cloud Administrator can PUT", () => {
   const src = readFileSync(new URL("../routes/org-settings.ts", import.meta.url), "utf8");
   assert.match(src, /router\.get\("\/org-settings"/);
   assert.match(src, /router\.put\("\/org-settings"/);
   assert.match(src, /if \(a\.role !== "superadmin"\)/);
+  // GET must stay public: the sign-in/sign-up screen and other public pages read it before
+  // anyone has a session. Guard against a future edit accidentally re-adding a sign-in check.
+  const getHandler = src.slice(src.indexOf('router.get("/org-settings"'), src.indexOf('router.put("/org-settings"'));
+  assert.ok(!/401/.test(getHandler), "GET /org-settings must not require sign-in");
 });

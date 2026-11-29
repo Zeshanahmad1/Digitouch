@@ -11,14 +11,16 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { BrandLogo } from "@/components/brand-logo";
+import { useCompanyName } from "@/lib/api-client-react";
 
 const fmt = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 const send = (path: string, body: any) => apiFetch<any>(path, { method: "POST", body: JSON.stringify(body) });
 
 function Shell({ children }: any) {
+  const companyName = useCompanyName();
   return (
     <div className="cr-page">
-      <header className="cr-hero" style={{ padding: "18px 16px" }}><div className="cr-wrap"><div className="cr-brand"><BrandLogo size={34} radius={9} /><div><strong>Online assessment</strong><span>Digi-Touch recruitment</span></div></div></div></header>
+      <header className="cr-hero" style={{ padding: "18px 16px" }}><div className="cr-wrap"><div className="cr-brand"><BrandLogo size={34} radius={9} /><div><strong>Online assessment</strong><span>{companyName} recruitment</span></div></div></div></header>
       <main className="cr-wrap cr-body" style={{ maxWidth: 860 }}>{children}</main>
     </div>
   );

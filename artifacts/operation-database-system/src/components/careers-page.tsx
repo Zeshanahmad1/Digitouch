@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Briefcase, CheckCircle2, Clock, Loader2, MapPin, Plus, Search, Send, Trash2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
 import { BrandLogo } from "@/components/brand-logo";
+import { useCompanyName } from "@/lib/api-client-react";
 
 const TYPE = { full_time: "Full time", part_time: "Part time", contract: "Contract", internship: "Internship", temporary: "Temporary" };
 const LEVEL = { matric: "Matric / O-level", intermediate: "Intermediate / A-level", diploma: "Diploma", bachelors: "Bachelor's", masters: "Master's", phd: "PhD", other: "Other" };
@@ -236,9 +237,10 @@ function Apply({ job }: any) {
 function Detail({ slug }: any) {
   const one = useQuery({ queryKey: ["careers-job", slug], queryFn: () => apiFetch<any>(`/public/careers/jobs/${slug}`), retry: 0 });
   const j = one.data;
+  const companyName = useCompanyName();
   return (
     <div className="cr-page">
-      <Header company="Digi-Touch" />
+      <Header company={companyName} />
       <main className="cr-wrap cr-body">
         <Link href="/careers" className="cr-muted"><ArrowLeft size={13} style={{ verticalAlign: "-2px" }} /> All positions</Link>
         {one.isLoading && <p style={{ textAlign: "center" }}><Loader2 className="animate-spin" size={20} /></p>}
@@ -252,7 +254,7 @@ function Detail({ slug }: any) {
               <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{j.description}</div>
               {j.requirements && <><strong>Requirements</strong><div style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{j.requirements}</div></>}
             </article>
-            {j.applyOpen ? <Apply job={{ ...j, company: "Digi-Touch" }} /> : <aside className="cr-panel"><strong>This position is no longer taking applications.</strong><p className="cr-muted">You can see our open positions instead.</p><Link href="/careers" className="cr-btn is-primary">See open positions</Link></aside>}
+            {j.applyOpen ? <Apply job={{ ...j, company: companyName }} /> : <aside className="cr-panel"><strong>This position is no longer taking applications.</strong><p className="cr-muted">You can see our open positions instead.</p><Link href="/careers" className="cr-btn is-primary">See open positions</Link></aside>}
           </div>
         )}
       </main>

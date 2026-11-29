@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { LifeBuoy, Radar, ShieldCheck, Ticket } from "lucide-react";
 import { LegalNotice, OWNER_NAME } from "@/components/legal";
+import { useCompanyName } from "@/lib/api-client-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -38,11 +39,12 @@ const LANDING_CSS = `
 
 /** Landing-page card shown inside <AuthLampScene>: same dark glass look as the Clerk sign-in card. */
 export function LandingCard() {
+  const companyName = useCompanyName();
   return (
     <section className="dt-land" aria-labelledby="dt-land-title">
       <style>{LANDING_CSS}</style>
-      <p className="dt-land-kicker">Digi-Touch operations</p>
-      <h1 className="dt-land-title" id="dt-land-title">Welcome to Digi-Touch Operations</h1>
+      <p className="dt-land-kicker">{companyName} operations</p>
+      <h1 className="dt-land-title" id="dt-land-title">Welcome to {companyName} Operations</h1>
       <p className="dt-land-text">
         A secure control room for tickets, support, monitoring, collaboration and meetings.
       </p>
@@ -61,12 +63,13 @@ export function LandingCard() {
   );
 }
 
-/** Start page: Digi-Touch brand backdrop (same as the public portals), no lamp. Sign-in / sign-up keep their own lamp scene. */
+/** Start page: brand backdrop (same as the public portals), no lamp. Sign-in / sign-up keep their own lamp scene. */
 export function LandingScreen() {
+  const companyName = useCompanyName();
   return (
     <div className="dt-land-screen">
       <div className="dt-land-col">
-        <img className="dt-land-logo" src={`${BASE}/digi-touch-logo.jpg`} alt="Digi-Touch" />
+        <img className="dt-land-logo" src={`${BASE}/digi-touch-logo.jpg`} alt={companyName} />
         <LandingCard />
         <p className="dt-land-legal"><LegalNotice /></p>
       </div>

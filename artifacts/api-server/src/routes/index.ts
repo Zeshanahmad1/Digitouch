@@ -100,6 +100,10 @@ router.use(publicNetworkRouter);
 router.use(publicTrafficRouter);
 // Public status page and knowledge base (read only, rate-limited).
 router.use(publicSupportHubRouter);
+// Organization identity (company name, logo, brand color, ticket prefix): GET is public
+// (no sign-in) so the sign-in/sign-up screen and other public pages can read it; PUT is
+// still Cloud-Administrator-only (checked inside the router itself).
+router.use(orgSettingsRouter);
 router.use(operationRouter);
 router.use(devicesRouter);
 router.use(ticketAutomationRouter);
@@ -154,7 +158,6 @@ router.use(opsInsightsRouter);
 router.use(trainingRouter);
 router.use(financeRouter);
 router.use(hrRouter);
-router.use(orgSettingsRouter);
 router.use(complianceRouter);
 router.use(bonusRouter);
 router.use(performanceRouter);

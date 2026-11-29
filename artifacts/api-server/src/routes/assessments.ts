@@ -29,6 +29,7 @@ import {
 } from "../lib/assessments";
 import type { Assessment } from "../lib/assessment-bank";
 import { sendCandidateMail } from "./offers";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 export const publicAssessmentRouter: IRouter = Router();
@@ -36,7 +37,8 @@ type Actor = { id: number; name: string; role: string };
 const clean = (v: unknown) => String(v ?? "").trim();
 const idParam = (v: unknown) => { const n = Number(Array.isArray(v) ? v[0] : v); return Number.isInteger(n) && n > 0 ? n : 0; };
 const now = () => new Date().toISOString();
-const COMPANY = () => process.env.COMPANY_NAME?.trim() || "Digi-Touch";
+// COMPANY_NAME env var still wins if set (back-compat); otherwise this deployment's own Organization Settings (Cloud Admin > Organization Settings).
+const COMPANY = async () => process.env.COMPANY_NAME?.trim() || (await orgSettings()).companyName;
 const me = (req: Request): Actor | null => { const m = (req as Request & { member?: Stored }).member; return m ? { id: m.id, name: clean(m.payload.name) || clean(m.payload.email) || "User", role: clean(m.payload.role) || "member" } : null; };
 function desk(req: Request, res: Response, write = false): Actor | null {
   const a = me(req);
@@ -118,7 +120,7 @@ async function issue(o: { app: Stored; assessment: Assessment; hours: number; de
   if (o.deliver === "email") {
     if (!c.email) message = "No email address on file. Copy the link and send it yourself.";
     else {
-      const mail = mailAssessmentInvite({ name: c.name, job: jd(o.job).title, title: o.assessment.title, durationMin: o.assessment.durationMin, link, expires: new Date(row.expiresAt).toUTCString(), company: COMPANY() });
+      const mail = mailAssessmentInvite({ name: c.name, job: jd(o.job).title, title: o.assessment.title, durationMin: o.assessment.durationMin, link, expires: new Date(row.expiresAt).toUTCString(), company: (await COMPANY()) });
       const r = await sendCandidateMail({ to: c.email, mail, kind: "assessment_invite", candidateId: row.candidateId, applicationId: o.app.id, by: o.by.name });
       emailed = r.ok; message = r.ok ? "Invitation emailed." : `The email could not be sent (${r.message}). Copy the link and send it yourself.`;
     }
@@ -355,7 +357,7 @@ publicAssessmentRouter.get("/public/assessment/:token", async (req, res): Promis
   const p = at(s), d = derive({ expiresAt: p.expiresAt, durationMin: p.durationMin }, await eventsFor(s), Date.now());
   const as = (await library()).find((x) => x.key === p.assessmentKey) ?? builtIn(p.assessmentKey);
   const job = await one(RC.job, p.jobId);
-  res.json({ state: d.state, label: STATE_LABEL[d.state], title: p.title, job: job ? jd(job).title : "", company: COMPANY(), durationMin: p.durationMin, questions: as?.questions.length ?? 0, instructions: as?.instructions ?? "", expiresAt: p.expiresAt, secondsLeft: secondsLeft(d.deadline, Date.now()) });
+  res.json({ state: d.state, label: STATE_LABEL[d.state], title: p.title, job: job ? jd(job).title : "", company: (await COMPANY()), durationMin: p.durationMin, questions: as?.questions.length ?? 0, instructions: as?.instructions ?? "", expiresAt: p.expiresAt, secondsLeft: secondsLeft(d.deadline, Date.now()) });
 });
 
 publicAssessmentRouter.post("/public/assessment/:token/start", async (req, res): Promise<void> => {

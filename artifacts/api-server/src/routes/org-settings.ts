@@ -1,7 +1,10 @@
 /**
  * Organization identity — Phase 1 of making this app resellable to other companies.
  *
- *   GET /org-settings   anyone signed in (branding is not sensitive; the UI needs it to render)
+ *   GET /org-settings   public, no sign-in needed (it's just branding: company name, support
+ *                       e-mail, ticket prefix, logo, brand color — nothing sensitive. The
+ *                       sign-in/sign-up screen and other public pages need to read it before
+ *                       anyone has signed in, same as the public careers/portal pages already do.)
  *   PUT /org-settings   Cloud Administrator only
  *
  * Singleton: this deployment has exactly zero or one "org-settings" record. A field that was
@@ -34,8 +37,6 @@ export async function orgSettings(): Promise<OrgSettings> {
 }
 
 router.get("/org-settings", async (_req: Request, res: Response) => {
-  const a = me(_req);
-  if (!a) { res.status(401).json({ error: "Sign in required." }); return; }
   res.json(await orgSettings());
 });
 
