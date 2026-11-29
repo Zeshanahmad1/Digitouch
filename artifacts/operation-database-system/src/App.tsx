@@ -178,6 +178,7 @@ const TasksCenter = lazy(() => import("@/components/tasks-center"));
 const InsightsPage = lazy(() => import("@/components/insights-page"));
 const AssistantWidget = lazy(() => import("@/components/assistant-widget"));
 const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
+const OrgSettingsPage = lazy(() => import("@/components/org-settings-page"));
 import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
@@ -457,6 +458,7 @@ const nav = [
   { href: "/alaris", label: "Alaris Labs", icon: Zap },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
+  { href: "/org-settings", label: "Organization Settings", icon: Settings, cloudOnly: true },
   { href: "/app-requests", label: "App Requests", icon: Zap },
   { href: "/executive", label: "Executive dashboard", icon: BarChart3, executiveOnly: true },
   { href: "/executive-insights", label: "Executive Insights", icon: Sparkles, executiveOnly: true },
@@ -496,7 +498,7 @@ function legacyNavGroups(role: string) {
   if (role === "superadmin") {
     return [
       { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights", "/ceo-desk", "/direction-center", "/finance", "/hr"] },
-      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner"] },
+      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner", "/org-settings"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: [...support, "/customers", "/organizations"] },
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
@@ -7111,6 +7113,18 @@ function AppRouter() {
             <ProtectedPage>
               <CloudOnly>
                 <CloudAdministrator />
+              </CloudOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/org-settings"
+          component={() => (
+            <ProtectedPage>
+              <CloudOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <OrgSettingsPage />
+                </Suspense>
               </CloudOnly>
             </ProtectedPage>
           )}
