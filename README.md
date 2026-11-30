@@ -82,3 +82,48 @@ pnpm run build
 `artifacts/docs/` has detailed per-feature design docs (Messaging Assurance,
 War Room, Alaris Hub, Change Management, Performance, etc.) — read the one
 matching whatever you're changing before editing it.
+
+## Giving this to an AI to add a new feature (importing a zip/patch)
+
+This app is in active, real production use (a licensed telecom business).
+"Never break an existing feature" matters more than finishing any one patch
+quickly. When handing a new feature request, a zip, or a design doc to an AI
+assistant (Claude, Gemini, anything) to implement against this repo, give it
+these instructions — copy/paste as-is:
+
+```
+Before writing or changing any code:
+1. Clone/read the actual current repository — do not assume a diff, patch
+   script, or design doc matches what is already here. Read every file you
+   are about to touch, as it exists right now, first.
+2. If a provided patch/zip/diff assumes a prior state that isn't actually in
+   the repo (a different baseline, a function that doesn't exist yet, a
+   file already changed differently), STOP and re-derive the same intent by
+   hand against the real, current files. Do not force-apply a patch that
+   doesn't match reality.
+3. Make the change additively wherever possible: existing roles, routes,
+   pages, and permissions must keep working exactly as before. Nobody who
+   could do something yesterday should lose the ability to do it today,
+   unless the person asking explicitly asked for that restriction.
+4. After changing code, run the real verification for this repo:
+   - pnpm --filter @workspace/api-server run test
+   - pnpm --filter @workspace/operation-database-system run test (if present)
+   - a syntax/type check on every changed file
+   All of the above must pass (or fail only with the two pre-existing,
+   known, sandbox-only failures this repo already has — billing.test.ts and
+   gzip-json.test.ts — nothing else).
+5. Do not leave TODO/FIXME/mock/placeholder code in place of a real
+   implementation. If something genuinely cannot be finished safely in one
+   pass (too large, too risky, depends on something not yet decided), say so
+   explicitly and leave it out cleanly, rather than half-wiring it in a way
+   that looks done but isn't.
+6. Commit with a clear message explaining what changed and why, then push,
+   then verify the push actually reached GitHub (git fetch + compare HEAD to
+   origin/main) — don't just assume `git push` succeeded.
+7. Report back in plain language: what was added, what was verified, what
+   (if anything) was deliberately deferred and why, and what to do next.
+```
+
+The short version: **read reality first, change additively, test before you
+call it done, never silently mock or skip, and verify the push actually
+landed on GitHub before saying so.**
