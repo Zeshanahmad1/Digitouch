@@ -26,6 +26,7 @@ import { previewAutoChase } from "../lib/noc-engine";
 import { applyAiTriage, recentAiTriage, runRecentAiTriage } from "../lib/noc-engine";
 import { triageEnabled } from "../lib/ai-triage-llm";
 import { setMailboxFlag } from "../lib/mailbox-flag";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 const ASSISTANT_MANAGER_KEY = "assistant_manager";
@@ -440,7 +441,7 @@ async function deliverEscalationAlert(target: AgentRec, p: Payload): Promise<Pay
   else {
     try {
       const { sendSupportAlertEmail } = await import("../lib/support-inbox");
-      const sent = await sendSupportAlertEmail({ to: [target.email], fromName: "Digi-Touch NOC", subject: alert.subject, text: alert.text });
+      const sent = await sendSupportAlertEmail({ to: [target.email], fromName: `${(await orgSettings()).companyName} NOC`, subject: alert.subject, text: alert.text });
       email = sent.ok ? { status: "sent", message: sent.message } : { status: "failed", message: sent.message };
     } catch (e) { email = { status: "failed", message: errText(e) }; }
   }

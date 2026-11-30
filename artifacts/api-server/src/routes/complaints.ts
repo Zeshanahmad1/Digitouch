@@ -25,6 +25,7 @@ import { logger } from "../lib/logger";
 import { roleRank } from "../lib/roles";
 import { afterTicketCreated, getAgents, getSettings, logEvent as nocLog, notifyCurrentAssignee, routeTicket, touchAgentActivity } from "../lib/noc-engine";
 import { create, one, records, remove, update, withDates, type Payload, type Stored } from "./operation";
+import { orgSettings } from "./org-settings";
 
 const TICKET = "complaint-ticket";
 const MESSAGE = "complaint-message";
@@ -217,23 +218,24 @@ function portalUrl(req?: Request): string | null {
   return origin ? `${origin}${basePath()}/portal` : null;
 }
 
-function mailHtml(title: string, lines: string[], button?: { label: string; url: string }) {
+function mailHtml(title: string, lines: string[], companyName: string, button?: { label: string; url: string }) {
   const body = lines.map((l) => `<p style="margin:0 0 12px;color:#1c2024;font-size:14px;line-height:1.55">${escapeHtml(l)}</p>`).join("");
   const cta = button
     ? `<p style="margin:20px 0 0"><a href="${button.url.replace(/"/g, "%22")}" style="background:#0053e2;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:8px;display:inline-block">${escapeHtml(button.label)}</a></p>`
     : "";
-  return `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e3e6ea;border-radius:12px"><h2 style="margin:0 0 16px;font-size:18px;color:#0e1525">${escapeHtml(title)}</h2>${body}${cta}<p style="margin:24px 0 0;color:#6a7280;font-size:12px">Digi-Touch Operations</p></div>`;
+  return `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e3e6ea;border-radius:12px"><h2 style="margin:0 0 16px;font-size:18px;color:#0e1525">${escapeHtml(title)}</h2>${body}${cta}<p style="margin:24px 0 0;color:#6a7280;font-size:12px">${escapeHtml(companyName)} Operations</p></div>`;
 }
 
 async function mail(to: string[], subject: string, lines: string[], button?: { label: string; url: string }) {
   try {
-    const text = `${lines.join("\n\n")}${button ? `\n\n${button.label}: ${button.url}` : ""}\n\nDigi-Touch Operations`;
+    const companyName = (await orgSettings()).companyName;
+    const text = `${lines.join("\n\n")}${button ? `\n\n${button.label}: ${button.url}` : ""}\n\n${companyName} Operations`;
     const result = await sendSupportAlertEmail({
       to,
       subject,
       text,
-      html: mailHtml(subject, lines, button),
-      fromName: "Digi-Touch Operations",
+      html: mailHtml(subject, lines, companyName, button),
+      fromName: `${companyName} Operations`,
     });
     if (!result.ok) logger.warn({ message: result.message }, "Complaint e-mail not sent");
     return result.ok;
@@ -399,16 +401,16 @@ publicPortalRouter.post("/public/portal/tickets", async (req, res) => {
   publish({ type: "complaint-alert", ref, subject: subject.slice(0, 140), requesterType: type, requesterName: name.slice(0, 80), priority, soundRoles });
   const link = trackUrl(token, req);
   // Fire-and-forget e-mails so a slow SMTP server never delays the customer.
-  void mail(
+  void orgSettings().then((s) => mail(
     [email],
     `We received your request ${ref}`,
     [
       `Hello ${name},`,
-      `Thank you for contacting Digi-Touch. Your request "${subject}" was received and logged as ${ref}.`,
+      `Thank you for contacting ${s.companyName}. Your request "${subject}" was received and logged as ${ref}.`,
       "You can follow its status and reply from your private tracking page.",
     ],
     link ? { label: "Track your request", url: link } : undefined,
-  );
+  ));
   res.status(201).json({ ref, trackUrl: link, token });
 });
 
@@ -436,7 +438,7 @@ async function ticketByToken(token: string): Promise<Stored | undefined> {
   return all.find((t) => t.payload.trackToken === token);
 }
 
-function publicTicket(t: Stored, thread: ReturnType<typeof messageView>[]) {
+function publicTicket(t: Stored, thread: ReturnType<typeof messageView>[], companyName: string) {
   const v = ticketView(t, { detail: true });
   return {
     ref: v.ref,
@@ -453,7 +455,7 @@ function publicTicket(t: Stored, thread: ReturnType<typeof messageView>[]) {
     thread: thread.map((m) => ({
       id: m.id,
       from: m.authorType === "agent" ? "agent" : "you",
-      authorName: m.authorType === "agent" ? "Digi-Touch Support" : m.authorName,
+      authorName: m.authorType === "agent" ? `${companyName} Support` : m.authorName,
       body: m.body,
       createdAt: m.createdAt,
     })),
@@ -471,7 +473,7 @@ publicPortalRouter.get("/public/portal/tickets/:token", async (req, res) => {
     return;
   }
   res.set("Cache-Control", "no-store");
-  res.json(publicTicket(t, await threadOf(t.id, false)));
+  res.json(publicTicket(t, await threadOf(t.id, false), (await orgSettings()).companyName));
 });
 
 publicPortalRouter.post("/public/portal/tickets/:token/replies", async (req, res) => {
@@ -521,7 +523,7 @@ publicPortalRouter.post("/public/portal/tickets/:token/replies", async (req, res
     if (!notified) await routeTicket("complaint", t.id, { by: "Router" });
   })().catch(() => undefined);
   const fresh = await one(TICKET, t.id);
-  res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false)));
+  res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false), (await orgSettings()).companyName));
 });
 
 /** The customer rates a resolved or closed ticket (1 to 5). The rating can be changed later; it is kept on the ticket with the agent who handled it. */
@@ -548,7 +550,7 @@ publicPortalRouter.post("/public/portal/tickets/:token/rating", async (req, res)
   await update(TICKET, t.id, { ...t.payload, csat });
   await log(t.id, "Customer rated the ticket", clean(t.payload.requesterName), `${v.value.score}/5`);
   const fresh = await one(TICKET, t.id);
-  res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false)));
+  res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false), (await orgSettings()).companyName));
 });
 
 /** Embeddable "Help" floating button. Usage: <script src=".../api/public/portal/widget.js" async></script> */
@@ -1010,7 +1012,7 @@ router.post("/customers/:id/portal-invite", async (req, res) => {
   const origin = publicOrigin(req);
   if (!origin) { res.status(400).json({ error: "Set PUBLIC_APP_URL so portal links can be generated." }); return; }
   const link = `${origin}${basePath()}/portal?access=${token}`;
-  const sent = await mail([email], "You now have access to the Digi-Touch support portal", [
+  const sent = await mail([email], `You now have access to the ${(await orgSettings()).companyName} support portal`, [
     `Hello ${clean(c.payload.name)},`,
     "You can now open our support portal to create tickets, follow their status, reply and upload files.",
     "Use the button below. The link is private to you — please do not share it.",

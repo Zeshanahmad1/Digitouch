@@ -16,6 +16,7 @@ import { MoneyService } from "../lib/traffic-service";
 import { OpsService } from "../lib/traffic-ops-service";
 import { createTrafficRouters } from "../lib/traffic-router";
 import type { Deps } from "../lib/traffic-store";
+import { orgSettings } from "./org-settings";
 
 const deps: Deps = {
   store: { records, one, create, update, remove } as unknown as Deps["store"],
@@ -23,7 +24,7 @@ const deps: Deps = {
   env: process.env,
   raiseAlarm: async (a) => (await ingest(a as unknown as Parameters<typeof ingest>[0])).alarmId,
   notifyApp: async (id, title, body) => { await notifyMember(id, title, body, "/traffic-money"); },
-  sendMail: (to, subject, text) => sendSupportAlertEmail({ to, subject, text, fromName: "Digi-Touch" }),
+  sendMail: async (to, subject, text) => sendSupportAlertEmail({ to, subject, text, fromName: (await orgSettings()).companyName }),
   members: async () => (await records("team-member")).map((m) => ({
     id: m.id, name: String(m.payload.name ?? m.payload.email ?? "User"), role: String(m.payload.role ?? "member"),
     // only a number the person has verified is ever used for paging

@@ -27,6 +27,11 @@ import { newPortalTrackToken, portalButtonHtml, portalButtonText, portalTrackUrl
 import { publicOrigin } from "./support-chat";
 import { ackAction } from "./escalation";
 import { slaAction, slaMessage } from "./sla-watch";
+// Dynamic import (not a static one) to avoid a circular import: routes/operation.ts (which
+// routes/org-settings.ts depends on) imports this file.
+async function orgSettings() {
+  return (await import("../routes/org-settings")).orgSettings();
+}
 import { triggerFires } from "./escalation-rules";
 import { isLegacySlaJump, ladderPreset } from "./escalation-ladder";
 import { slaDueFor, slaHoursFromEnv } from "./sla-policy";
@@ -141,7 +146,7 @@ export function ensureSeed(): Promise<void> {
       defaultTeamId: teamIds["NOC Operations"], defaultLevelKey: "l1", maxLoad: 15,
       autoReplyMode: "manual",
       autoReplySubject: "We received your request {{ref}}",
-      autoReplyBody: "Hello {{name}},\n\nThank you for contacting Digi-Touch. Your request \"{{subject}}\" was received and logged as {{ref}}. Our NOC team is working on it and will reply shortly.",
+      autoReplyBody: `Hello {{name}},\n\nThank you for contacting ${(await orgSettings()).companyName}. Your request "{{subject}}" was received and logged as {{ref}}. Our NOC team is working on it and will reply shortly.`,
       autoEscalation: true,
     });
     await insertRow(E.rule, { name: "Urgent tickets → L2 first", order: 1, active: true, match: { priorities: ["urgent"] }, action: { levelKey: "l2", teamId: null, skills: [] } });
@@ -447,7 +452,7 @@ async function notifyAssignee(agent: Agent, t: NocTicket, why: string) {
     const portalUrl = origin ? `${origin}${base}/portal` : null;
     const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
     await sendSupportAlertEmail({
-      to: [agent.email], fromName: "Digi-Touch NOC",
+      to: [agent.email], fromName: `${(await orgSettings()).companyName} NOC`,
       subject: `[${t.priority.toUpperCase()}] ${t.ref}: ${t.subject}`,
       text: `${why}\n\nTicket ${t.ref} (${t.priority}) — ${t.subject}\nRequester: ${t.requesterName} ${t.requesterEmail}\n\nOpen the NOC Operations page to work on it.${portalButtonText(appUrl, "Open in app")}${portalButtonText(portalUrl, "Customer Portal")}`,
       html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2024"><p>${esc(why)}</p><p><strong>${esc(t.ref)}</strong> (${esc(t.priority)}) — ${esc(t.subject)}<br>Requester: ${esc(t.requesterName)} ${esc(t.requesterEmail)}</p>${portalButtonHtml(appUrl, "Open in app")}${portalButtonHtml(portalUrl, "Open Customer Portal")}</div>`,

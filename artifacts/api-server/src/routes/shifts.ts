@@ -16,6 +16,7 @@ import { roleRank } from "../lib/roles";
 import { SHIFT, expandShift, getLevels, getRow, insertRow, invalidateDuty, notifyMember, rows, saveRow, deleteRow, type Row } from "../lib/noc-engine";
 import { publicOrigin } from "../lib/support-chat";
 import { activity, type Stored } from "./operation";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
@@ -112,10 +113,13 @@ async function announce(req: Request, r: Row, memberIds: number[], kind: "assign
     await notifyMember(id, title, `${when}${clean(p.duty) ? ` · ${clean(p.duty)}` : ""}`, link);
     const email = clean(members.find((m) => m.id === id)?.payload.email);
     if (email) {
-      void import("../lib/support-inbox").then(({ sendSupportAlertEmail }) => sendSupportAlertEmail({
-        to: [email], fromName: "Digi-Touch NOC", subject: `${title}: ${clean(p.date)} ${clean(p.start)}–${clean(p.end)}`,
-        text: `${title}\n\n${detail}\n${origin ? `\nOpen NOC Operations: ${origin}${base}${link}` : ""}`,
-      })).catch(() => undefined);
+      void import("../lib/support-inbox").then(async ({ sendSupportAlertEmail }) => {
+        const companyName = (await orgSettings()).companyName;
+        return sendSupportAlertEmail({
+          to: [email], fromName: `${companyName} NOC`, subject: `${title}: ${clean(p.date)} ${clean(p.start)}–${clean(p.end)}`,
+          text: `${title}\n\n${detail}\n${origin ? `\nOpen NOC Operations: ${origin}${base}${link}` : ""}`,
+        });
+      }).catch(() => undefined);
     }
   }
 }

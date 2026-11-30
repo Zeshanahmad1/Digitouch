@@ -18,6 +18,11 @@ import {
   type Payload,
   type Stored,
 } from "../routes/operation";
+// Dynamic import (not a static one) to avoid a circular import: routes/operation.ts (which
+// routes/org-settings.ts depends on) imports this file.
+async function orgSettings() {
+  return (await import("../routes/org-settings")).orgSettings();
+}
 import {
   RETENTION_MS,
   cleanBody,
@@ -518,7 +523,7 @@ export async function sendSupportEmailReply(args: {
   for (const [i, plan] of [primary, alternatePlan(primary)].entries()) {
     try {
       const info = await transportFor(plan).sendMail({
-        from: { name: "Digi-Touch NOC", address: config.email },
+        from: { name: `${(await orgSettings()).companyName} NOC`, address: config.email },
         to: recipient,
         subject: args.subject.startsWith("Re:")
           ? args.subject
@@ -579,7 +584,7 @@ export async function sendSupportAlertEmail(args: {
   for (const plan of [primary, alternatePlan(primary)]) {
     try {
       await transportFor(plan).sendMail({
-        from: { name: args.fromName || "Digi-Touch NOC Alerts", address: config.email },
+        from: { name: args.fromName || `${(await orgSettings()).companyName} NOC Alerts`, address: config.email },
         to: recipients,
         subject: args.subject,
         text: args.text,

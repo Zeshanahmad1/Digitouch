@@ -22,6 +22,7 @@ import { avgResolutionHours, bySource, customerImpact, dailyTrend, digestText, r
 import { publish } from "../lib/realtime";
 import { canApproveAppRequest } from "../lib/roles";
 import { logger } from "../lib/logger";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 const ENTITY = "app-request";
@@ -70,7 +71,7 @@ async function mailCloudAdmins(title: string, requester: string, approver: strin
     const url = origin ? `${origin}${base}/app-requests` : null;
     const esc = (v: string) => v.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
     await sendSupportAlertEmail({
-      to, fromName: "Digi-Touch NOC",
+      to, fromName: `${(await orgSettings()).companyName} NOC`,
       subject: `Approved app request #${id}: ${title}`.slice(0, 160),
       text: `${approver} approved a new App Request from ${requester}.\n\n#${id} — ${title}${portalButtonText(url, "Open in app")}`,
       html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1c2024"><p><strong>${esc(approver)}</strong> approved a new App Request from <strong>${esc(requester)}</strong>.</p><p>#${id} — ${esc(title)}</p>${portalButtonHtml(url, "Open in app")}</div>`,
@@ -263,7 +264,7 @@ router.get("/executive/summary", async (req, res) => {
     last7Days: { raised },
     sla, avgHours, trend: dailyTrend(ex, Math.min(days, 30), now), customers, people: teamLoad(ex, days, now), sources: bySource(ex, days, now),
     network: { devices: devices.length, down: devicesDown, degraded: devicesDegraded, alarmsFiring },
-    digest: digestText(brief),
+    digest: digestText(brief, (await orgSettings()).companyName),
     appRequests: { pending: pendingRequests, needs_info: count("needs_info"), approved: count("approved"), in_progress: count("in_progress"), done: count("done"), rejected: count("rejected") },
   });
 });

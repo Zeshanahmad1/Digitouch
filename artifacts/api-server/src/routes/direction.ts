@@ -24,6 +24,7 @@ import { statusFromEvents, today } from "../lib/records-util";
 import { payablesAging, type RunStatus } from "../lib/finance-plus";
 import { cycleProgress, cycleSummary } from "../lib/hr-plus";
 import { DIRECTION_ROLES, ageDays, boardReportPdf, sortInbox, type BoardReport, type InboxItem } from "../lib/direction";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 type Actor = { id: number; name: string; role: string };
@@ -178,7 +179,7 @@ async function boardReport(a: Actor, now: number, month: string): Promise<BoardR
   const byKind: Record<string, number> = {};
   for (const i of inbox) byKind[i.kind] = (byKind[i.kind] ?? 0) + 1;
   return {
-    month, generatedAt: new Date(now).toISOString(), org: "Digi-Touch",
+    month, generatedAt: new Date(now).toISOString(), org: (await orgSettings()).companyName,
     finance: { currencies: fp.finance.currencies, receivables: fp.finance.receivables, payables: fp.finance.payables, expensesWaiting: fp.finance.expensesWaiting, billsWaiting: fp.finance.billsWaiting, payroll: fp.finance.payroll },
     hr: { headcount: fp.hr.headcount, openOnboarding: fp.hr.openOnboarding, openOffboarding: fp.hr.openOffboarding, leaveWaiting: fp.hr.leaveWaiting, onLeaveToday: fp.hr.onLeaveToday, appraisals: fp.hr.appraisals },
     operations: {

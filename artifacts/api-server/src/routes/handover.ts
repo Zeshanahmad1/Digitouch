@@ -13,6 +13,7 @@ import { sendSupportAlertEmail } from "../lib/support-inbox";
 import { logger } from "../lib/logger";
 import { BOXES, HANDOVER_ENTITY, acknowledge, canDelete, isManagement, parseHandover, snapshotOf, visible } from "../lib/handover-sign";
 import type { Box, HandoverData } from "../lib/handover-sign";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 const clean = (v: unknown): string => String(v ?? "").trim();
@@ -51,7 +52,7 @@ router.post("/handover", async (req, res): Promise<void> => {
   const address = clean(to.payload.email);
   if (address) {
     try {
-      const r = await sendSupportAlertEmail({ to: [address], subject: `Shift handover from ${fromName}`, text: `${fromName} handed their shift to you.\n\n${parsed.summary}\n\nOpen Shift handover in the app and press Acknowledge.`, fromName: "Digi-Touch" });
+      const r = await sendSupportAlertEmail({ to: [address], subject: `Shift handover from ${fromName}`, text: `${fromName} handed their shift to you.\n\n${parsed.summary}\n\nOpen Shift handover in the app and press Acknowledge.`, fromName: (await orgSettings()).companyName });
       emailed = Boolean(r.ok);
     } catch (err) { logger.error({ err }, "handover e-mail failed"); }
   }

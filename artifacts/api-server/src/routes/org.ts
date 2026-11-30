@@ -21,6 +21,7 @@ import { publish } from "../lib/realtime";
 import { requireLayer } from "../lib/layer-guard";
 import { hasPlatformFlag, mayManageAccount, platformOwnerConfigured } from "../lib/platform-owner";
 import { activity, type Stored } from "./operation";
+import { orgSettings } from "./org-settings";
 
 const router: IRouter = Router();
 const clean = (v: unknown) => String(v ?? "").trim();
@@ -151,10 +152,13 @@ router.patch("/org/users/:id", async (req, res) => {
   if (changes.length) {
     void notifyMember(target.id, "Your access or profile was updated", changes.map((c) => `${c.action}: ${c.from} → ${c.to}`).join("; "), "/profile");
     if (changes.some((c) => /Role|status/i.test(c.action)) && clean(target.payload.email)) {
-      void import("../lib/support-inbox").then(({ sendSupportAlertEmail }) => sendSupportAlertEmail({
-        to: [clean(target.payload.email)], fromName: "Digi-Touch Operations", subject: "Your Digi-Touch access was updated",
-        text: `${changes.map((c) => `${c.action}: ${c.from} → ${c.to}`).join("\n")}\n\nChanged by ${who}.${reason ? `\nReason: ${reason}` : ""}`,
-      })).catch(() => undefined);
+      void import("../lib/support-inbox").then(async ({ sendSupportAlertEmail }) => {
+        const companyName = (await orgSettings()).companyName;
+        return sendSupportAlertEmail({
+          to: [clean(target.payload.email)], fromName: `${companyName} Operations`, subject: `Your ${companyName} access was updated`,
+          text: `${changes.map((c) => `${c.action}: ${c.from} → ${c.to}`).join("\n")}\n\nChanged by ${who}.${reason ? `\nReason: ${reason}` : ""}`,
+        });
+      }).catch(() => undefined);
     }
   }
   res.json({ changed: changes.length, user: (await getAgents()).find((a) => a.id === target.id) });
