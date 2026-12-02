@@ -56,7 +56,7 @@ export function verifyChatToken(token: string): { ticketId: number } | null {
 /** Public origin of the app: explicit env first, then Replit domain, then the request host. */
 export function publicOrigin(req?: Request): string | null {
   const explicit = (process.env.PUBLIC_APP_URL || "").trim().replace(/\/$/, "");
-  if (explicit) return explicit;
+  if (explicit && explicit !== "https://your-app.example.com") return explicit;
   const replit = (process.env.REPLIT_DOMAINS || "").split(",")[0]?.trim();
   if (replit) return `https://${replit}`;
   const host = req?.headers["x-forwarded-host"] || req?.headers.host;
@@ -64,7 +64,8 @@ export function publicOrigin(req?: Request): string | null {
     const proto = String(req?.headers["x-forwarded-proto"] || "https").split(",")[0];
     return `${proto}://${String(host).split(",")[0]}`;
   }
-  return null;
+  const appUrl = (process.env.APP_URL || "").trim().replace(/\/$/, "");
+  return appUrl || null;
 }
 
 export function buildChatLink(ticketId: number, req?: Request): string | null {

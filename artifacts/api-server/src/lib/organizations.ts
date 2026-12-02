@@ -69,7 +69,16 @@ export function suggestOrganizations(people: WhoFacts[], orgs: OrgFacts[], limit
   return [...groups.values()].sort((a, b) => b.customerCount - a.customerCount || a.name.localeCompare(b.name)).slice(0, limit);
 }
 
-export type OrgInput = { name: string; domain: string; notes: string };
+export type OrgInput = {
+  name: string;
+  domain: string;
+  notes: string;
+  customDomain?: string;
+  loginIdentity?: string;
+  customEmailDomain?: string;
+  numberingPrefix?: string;
+  enabledModules?: Record<string, boolean>;
+};
 
 /** Validates a create / edit form. `partial` = only the fields that were sent. */
 export function parseOrgInput(body: unknown, partial = false): { ok: true; value: Partial<OrgInput> } | { ok: false; error: string } {
@@ -94,5 +103,15 @@ export function parseOrgInput(body: unknown, partial = false): { ok: true; value
     if (notes.length > 4000) return { ok: false, error: "Notes are too long (4000 characters at most)." };
     value.notes = notes;
   }
+
+  // Multi-Tenant White-Label Extensions
+  if (b.customDomain !== undefined) value.customDomain = clean(b.customDomain).slice(0, 120);
+  if (b.loginIdentity !== undefined) value.loginIdentity = clean(b.loginIdentity).slice(0, 80);
+  if (b.customEmailDomain !== undefined) value.customEmailDomain = clean(b.customEmailDomain).slice(0, 120);
+  if (b.numberingPrefix !== undefined) value.numberingPrefix = clean(b.numberingPrefix).toUpperCase().slice(0, 10);
+  if (b.enabledModules !== undefined && typeof b.enabledModules === "object" && b.enabledModules !== null) {
+    value.enabledModules = b.enabledModules as Record<string, boolean>;
+  }
+
   return { ok: true, value };
 }

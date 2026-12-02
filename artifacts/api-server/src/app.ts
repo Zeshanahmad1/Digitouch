@@ -1,8 +1,9 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
-import { clerkMiddleware, getAuth } from "@clerk/express";
+import { clerkMiddleware } from "@clerk/express";
 import { publishableKeyFromHost } from "@clerk/shared/keys";
+import { getAuthCompat, hasClerkConfigured, parseCookieValue, registerLocalProfile } from "./lib/auth-compat";
 import {
   CLERK_PROXY_PATH,
   clerkProxyMiddleware,
@@ -25,6 +26,7 @@ import { bigBodyPrefixes, bodyLimitsFromEnv, wantsBigBody } from "./lib/body-lim
 
 const app: Express = express();
 app.disable("x-powered-by");
+app.set("trust proxy", true);
 
 app.use(
   pinoHttp({
@@ -85,7 +87,7 @@ if (corsInfo.allowAll) {
 }
 const rateLimitsOff = process.env.RATE_LIMIT_DISABLED === "1";
 const urlOf = (req: Request) => String(req.originalUrl ?? req.url ?? "");
-app.use(securityHeaders());
+app.use("/api", securityHeaders());
 // Private API: only our own app (or ALLOWED_ORIGINS) may call it with cookies. Public portal/webhook paths stay open without cookies.
 app.use(cors(corsDelegate()));
 app.use(crossSiteWriteGuard());
@@ -135,19 +137,66 @@ app.use((req: Request, res: Response, next: NextFunction): void => {
   const big = wantsBigBody(req.originalUrl ?? req.url, bigPrefixes);
   (big ? jsonBig : jsonSmall)(req, res, (err?: unknown) => (err ? next(err) : (big ? formBig : formSmall)(req, res, next)));
 });
-app.use(
-  clerkMiddleware((req) => ({
-    publishableKey: publishableKeyFromHost(
-      getClerkProxyHost(req) ?? "",
-      process.env.CLERK_PUBLISHABLE_KEY,
-    ),
-  })),
-);
+if (hasClerkConfigured()) {
+  app.use(
+    clerkMiddleware((req) => ({
+      publishableKey: publishableKeyFromHost(
+        getClerkProxyHost(req) ?? "",
+        process.env.CLERK_PUBLISHABLE_KEY,
+      ),
+    })),
+  );
+} else {
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const headerUid = String(req.headers["x-local-user"] ?? "").trim();
+    const cookieUid = parseCookieValue(req, "dt_local_uid");
+    const uid = headerUid || cookieUid || "";
+    (req as Request & { __localAuth?: { userId: string | null; sessionId: string | null } }).__localAuth =
+      !uid || uid === "signed_out"
+        ? { userId: null, sessionId: null }
+        : { userId: uid, sessionId: `local_sess_${uid}` };
+    next();
+  });
+
+  app.get("/api/local-auth/session", (req, res) => {
+    const auth = getAuthCompat(req);
+    res.json({ mode: "local", userId: auth.userId, signedIn: Boolean(auth.userId) });
+  });
+
+  app.post("/api/local-auth/switch", (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const userId = String(body.userId ?? "signed_out").trim();
+    const name = String(body.name ?? "").trim();
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const proto = String(req.headers["x-forwarded-proto"] ?? req.protocol ?? "").split(",")[0]?.trim().toLowerCase();
+    const isHttps = req.secure || proto === "https";
+    const cookieFlags = isHttps ? "Path=/; SameSite=None; Secure; Partitioned" : "Path=/; SameSite=Lax";
+    if (!userId || userId === "signed_out") {
+      res.setHeader("Set-Cookie", [
+        `dt_local_uid=signed_out; ${cookieFlags}; Max-Age=2592000`,
+        `dt_local_profile=; ${cookieFlags}; Max-Age=0`,
+      ]);
+      res.json({ ok: true, userId: null });
+      return;
+    }
+    if (email) {
+      registerLocalProfile(userId, name || email, email);
+    }
+    const cookies = [`dt_local_uid=${encodeURIComponent(userId)}; ${cookieFlags}; Max-Age=2592000`];
+    if (email) {
+      cookies.push(
+        `dt_local_profile=${encodeURIComponent(JSON.stringify({ userId, name: name || email, email }))}; ${cookieFlags}; Max-Age=2592000`,
+      );
+    }
+    res.setHeader("Set-Cookie", cookies);
+    res.json({ ok: true, userId });
+  });
+}
 
 // Overall ceiling per signed-in user (or per address when signed out). Generous on purpose: a whole NOC team may share one office IP.
 const signedInId = (req: Request): string | null => {
   try {
-    return getAuth(req)?.userId ?? null;
+    return getAuthCompat(req)?.userId ?? null;
   } catch {
     return null;
   }

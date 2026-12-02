@@ -1,64 +1,116 @@
-/**
- * Registry of Utility Center tools. One list drives the page, the header quick-access panel, search, favorites and role gating,
- * so there is no second navigation system. `access` mirrors what the API enforces for the tools that call the server.
- *   all    every signed-in person (calculators and reference tools that touch no business data)
- *   desk   Admin and above, and any NOC-level agent (network diagnostics, QR for tickets/assets)
- *   staff  Admin, Super Admin, Cloud Administrator (system status)
- *   cloud  Cloud Administrator only (provider settings view)
- */
-export type Access = "all" | "desk" | "staff" | "cloud";
-export type Category = "network" | "time" | "money" | "convert" | "telecom" | "sla" | "security" | "data" | "status" | "qr" | "docs";
-export type Tool = { id: string; title: string; blurb: string; category: Category; access: Access; keywords: string[]; server?: boolean };
+export type Category =
+  | "network"
+  | "time"
+  | "money"
+  | "convert"
+  | "telecom"
+  | "sla"
+  | "security"
+  | "data"
+  | "status"
+  | "qr"
+  | "docs";
 
-export const CATEGORY_LABEL: Record<Category, string> = { network: "Network", time: "Clocks & time zones", money: "Currency", convert: "Units & data", telecom: "Telecom", sla: "SLA & operations", security: "Security", data: "Data & API", status: "Uptime & status", qr: "QR & inventory", docs: "Documents" };
+export type ToolAccess = "all" | "desk" | "staff" | "cloud";
+
+export type Tool = {
+  id: string;
+  title: string;
+  blurb: string;
+  category: Category;
+  access: ToolAccess;
+  keywords?: string[];
+};
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  network: "Network",
+  time: "Time",
+  money: "Currency",
+  convert: "Converters",
+  telecom: "Telecom",
+  sla: "SLA",
+  security: "Security",
+  data: "Data & API",
+  status: "Status",
+  qr: "QR Labels",
+  docs: "Documents",
+};
 
 export const TOOLS: Tool[] = [
-  { id: "subnet", title: "IPv4 subnet & CIDR calculator", blurb: "Network, mask, hosts, split, ranges, overlap", category: "network", access: "all", keywords: ["ip", "cidr", "mask", "subnet", "range", "wildcard", "vlsm"] },
-  { id: "ipv6", title: "IPv6 utilities", blurb: "Expand, compress, prefix, type", category: "network", access: "all", keywords: ["ipv6", "prefix", "compress", "expand"] },
-  { id: "mac", title: "MAC address formats", blurb: "Colon, hyphen, Cisco and bare formats", category: "network", access: "all", keywords: ["mac", "oui", "ethernet"] },
-  { id: "diagnostics", title: "Network diagnostics", blurb: "DNS lookup, ping, TCP port check, public IP info", category: "network", access: "desk", keywords: ["dns", "ping", "port", "tcp", "whois", "rdap", "public ip", "lookup"], server: true },
-  { id: "clock", title: "World clock", blurb: "Pakistan pinned, city clocks, meeting planner", category: "time", access: "all", keywords: ["time", "zone", "clock", "timezone", "meeting", "utc", "dst"] },
-  { id: "currency", title: "Currency converter", blurb: "Provider rates, PKR default, history", category: "money", access: "all", keywords: ["fx", "exchange", "rate", "pkr", "usd", "convert", "money"], server: true },
-  { id: "units", title: "Unit & data converter", blurb: "Mbps/Gbps, MB/GB/TB, time, temperature, percent", category: "convert", access: "all", keywords: ["mbps", "gbps", "bytes", "bits", "celsius", "percent", "ratio", "gib"] },
-  { id: "sms", title: "SMS segment calculator", blurb: "GSM-7 / UCS-2 aware", category: "telecom", access: "all", keywords: ["sms", "segment", "gsm", "unicode", "ucs2", "characters"] },
-  { id: "telecom", title: "Telecom calculators", blurb: "TPS, delivery rate, traffic, revenue, vendors, bandwidth", category: "telecom", access: "all", keywords: ["tps", "delivery", "dlr", "revenue", "vendor", "rate", "bandwidth", "traffic"] },
-  { id: "sla", title: "SLA & operations calculator", blurb: "Durations, deadlines, business hours, margin", category: "sla", access: "all", keywords: ["sla", "downtime", "incident", "shift", "breach", "uptime", "margin", "business hours"] },
-  { id: "password", title: "Password generator & checker", blurb: "Secure random, strength estimate", category: "security", access: "all", keywords: ["password", "passphrase", "strength", "random"] },
-  { id: "hash", title: "SHA-256, tokens & encoding", blurb: "Hash, random token, Base64, URL, hex, HTML", category: "security", access: "all", keywords: ["sha256", "hash", "token", "base64", "url", "encode", "decode", "hex"] },
-  { id: "json", title: "JSON & XML formatter", blurb: "Format, validate, minify", category: "data", access: "all", keywords: ["json", "xml", "format", "validate", "pretty", "minify"] },
-  { id: "csv", title: "CSV viewer", blurb: "Paste or open a CSV and browse it", category: "data", access: "all", keywords: ["csv", "table", "delimiter"] },
-  { id: "api", title: "API response & HTTP status", blurb: "Explain codes, format pasted responses", category: "data", access: "all", keywords: ["http", "status", "api", "response", "headers", "404", "500"] },
-  { id: "status", title: "Uptime & status center", blurb: "API, database, connectors, monitoring sources", category: "status", access: "staff", keywords: ["uptime", "health", "status", "connectors", "database", "monitoring"], server: true },
-  { id: "qr", title: "QR labels & verification", blurb: "Ticket and device QR, signed and verifiable", category: "qr", access: "desk", keywords: ["qr", "label", "asset", "device", "ticket", "scan", "verify"], server: true },
-  { id: "pdf", title: "PDF merge, split & compress", blurb: "Done in your browser; files are not uploaded", category: "docs", access: "all", keywords: ["pdf", "merge", "split", "compress", "image to pdf"] },
-  { id: "sheet", title: "CSV / Excel preview", blurb: "Look inside a spreadsheet without opening Excel", category: "docs", access: "all", keywords: ["excel", "xlsx", "csv", "preview", "spreadsheet"], server: true },
+  { id: "clock", title: "World Clock & Converter", blurb: "Live NOC shift timezones and meeting time overlap", category: "time", access: "all", keywords: ["utc", "pkt", "timezone"] },
+  { id: "currency", title: "FX Currency Converter", blurb: "Live indicative exchange rates and historical trends", category: "money", access: "all", keywords: ["fx", "usd", "pkr", "eur", "rates"] },
+  { id: "subnet", title: "IPv4 Subnet Calculator", blurb: "CIDR range, netmask, broadcast and usable host bounds", category: "network", access: "all", keywords: ["cidr", "ip", "mask", "net"] },
+  { id: "ipv6", title: "IPv6 Prefix & Notation", blurb: "Expand, compress and inspect IPv6 blocks and prefixes", category: "network", access: "all", keywords: ["v6", "hextet", "address"] },
+  { id: "mac", title: "MAC Address Inspector", blurb: "Format MACs, detect OUI scope and compute EUI-64 link-local", category: "network", access: "all", keywords: ["oui", "eui64", "ethernet"] },
+  { id: "diagnostics", title: "Live Network Diagnostics", blurb: "Server-run DNS, ICMP ping, TCP port checks and RDAP IP info", category: "network", access: "desk", keywords: ["dns", "ping", "tcp", "rdap", "whois"] },
+  { id: "sms", title: "SMS Segment & Encoding", blurb: "GSM-7 vs UCS-2 charset check and concatenated part count", category: "telecom", access: "all", keywords: ["smpp", "gsm", "ucs2", "characters"] },
+  { id: "telecom", title: "VoIP & Erlang-B Sizing", blurb: "Codec bandwidth overhead and trunk blocking probability", category: "telecom", access: "all", keywords: ["sip", "rtp", "g711", "g729", "opus", "erlang"] },
+  { id: "sla", title: "SLA Downtime Calculator", blurb: "Availability percentage to outage budget across intervals", category: "sla", access: "all", keywords: ["uptime", "99.9", "nines", "budget"] },
+  { id: "units", title: "Data & Bandwidth Units", blurb: "Bitrate, binary/decimal storage and transfer time converter", category: "convert", access: "all", keywords: ["mbps", "gbps", "gib", "mib"] },
+  { id: "password", title: "Password & Token Generator", blurb: "Cryptographic browser password and entropy builder", category: "security", access: "all", keywords: ["secret", "random", "entropy"] },
+  { id: "hash", title: "Hash, HMAC & Encoding", blurb: "SHA-256/512 digest, HMAC signature, Base64 and URL codec", category: "security", access: "all", keywords: ["sha256", "base64", "digest"] },
+  { id: "json", title: "JSON & XML Formatter", blurb: "Pretty-print, validate, minify JSON and convert to XML", category: "data", access: "all", keywords: ["format", "pretty", "xml", "lint"] },
+  { id: "csv", title: "CSV Inspector & JSON Export", blurb: "Parse delimited tables cleanly and convert rows to JSON", category: "data", access: "all", keywords: ["table", "delimiter", "tsv"] },
+  { id: "api", title: "HTTP, URL & JWT Inspector", blurb: "Status code guide, query string builder and JWT claim view", category: "data", access: "all", keywords: ["jwt", "http", "url", "status"] },
+  { id: "status", title: "Platform Status Center", blurb: "Live API latency, database check, connectors and active alarms", category: "status", access: "staff", keywords: ["health", "db", "uptime"] },
+  { id: "qr", title: "Signed QR Labels", blurb: "Issue and verify HMAC-signed QR labels for tickets and assets", category: "qr", access: "desk", keywords: ["label", "verify", "asset", "ticket"] },
+  { id: "pdf", title: "PDF Merge & Page Tools", blurb: "Merge, split, rotate and inspect PDF documents in-browser", category: "docs", access: "all", keywords: ["merge", "split", "rotate", "pdf"] },
+  { id: "sheet", title: "Spreadsheet Previewer", blurb: "Inspect .xlsx and .csv sheets safely in memory", category: "docs", access: "all", keywords: ["xlsx", "excel", "workbook"] },
 ];
 
-export type Ctx = { role: string; isDesk: boolean };
-export function canUse(access: Access, ctx: Ctx): boolean {
-  const r = ctx.role;
-  if (!r) return false;
-  if (access === "all") return true;
-  if (access === "cloud") return r === "superadmin";
-  if (access === "staff") return r === "superadmin" || r === "super_admin" || r === "admin";
-  // desk: read-only accounts never use tools that touch records or probe the network
-  return r !== "read_only_member" && (r === "superadmin" || r === "super_admin" || r === "admin" || ctx.isDesk);
-}
-export const allowedTools = (ctx: Ctx): Tool[] => TOOLS.filter((t) => canUse(t.access, ctx));
-
-export function searchTools(list: Tool[], q: string): Tool[] {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return list;
-  return list.filter((t) => { const hay = `${t.title} ${t.blurb} ${CATEGORY_LABEL[t.category]} ${t.keywords.join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+export function canUse(access: ToolAccess, ctx: { role: string; isDesk: boolean }): boolean {
+  if (access === "all") return Boolean(ctx.role);
+  if (access === "cloud") return ctx.role === "superadmin";
+  if (access === "staff") return ["superadmin", "super_admin", "admin"].includes(ctx.role);
+  return ctx.isDesk;
 }
 
-/* favorites and recently used: per person, per browser (same convention as "recent pages"). Never throws when storage is blocked. */
-const key = (kind: "fav" | "recent", uid: string) => `ops-util-${kind}-${uid || "anon"}`;
-export function readList(kind: "fav" | "recent", uid: string): string[] {
-  try { const v = JSON.parse(localStorage.getItem(key(kind, uid)) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && TOOLS.some((t) => t.id === x)) : []; } catch { return []; }
+export function allowedTools(ctx: { role: string; isDesk: boolean }): Tool[] {
+  return TOOLS.filter((t) => canUse(t.access, ctx));
 }
-function save(kind: "fav" | "recent", uid: string, list: string[]) { try { localStorage.setItem(key(kind, uid), JSON.stringify(list)); } catch { /* storage unavailable */ } }
-export const pushRecentTool = (list: string[], id: string, max = 8): string[] => [id, ...list.filter((x) => x !== id)].slice(0, max);
-export const toggleFav = (list: string[], id: string): string[] => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-export const writeList = save;
-export const toolHref = (id: string) => `/utility-center?tool=${encodeURIComponent(id)}`;
+
+export function searchTools(tools: Tool[], q: string): Tool[] {
+  const s = q.trim().toLowerCase();
+  if (!s) return tools;
+  return tools.filter(
+    (t) =>
+      t.title.toLowerCase().includes(s) ||
+      t.blurb.toLowerCase().includes(s) ||
+      CATEGORY_LABEL[t.category].toLowerCase().includes(s) ||
+      (t.keywords ?? []).some((k) => k.includes(s)),
+  );
+}
+
+export function toolHref(id: string): string {
+  return `/utility-center?tool=${encodeURIComponent(id)}`;
+}
+
+const listKey = (kind: "fav" | "recent", userId: string) => `ops-util-${kind}-${userId || "anon"}`;
+
+export function readList(kind: "fav" | "recent", userId: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(listKey(kind, userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeList(kind: "fav" | "recent", userId: string, list: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(listKey(kind, userId), JSON.stringify(list));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function toggleFav(list: string[], id: string): string[] {
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+}
+
+export function pushRecentTool(list: string[], id: string): string[] {
+  return [id, ...list.filter((x) => x !== id)].slice(0, 12);
+}

@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise NOC Operations Chat</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        wa: {
+                            green: '#00a884',
+                            lightgreen: '#25d366',
+                            darkbg: '#111b21',
+                            sidepanel: '#111b21',
+                            header: '#202c33',
+                            hover: '#2a3942',
+                            input: '#2a3942',
+                            outgoing: '#005c4b',
+                            incoming: '#202c33',
+                            border: '#222d34',
+                            textMuted: '#8696a0',
+                            textPrimary: '#e9edef',
+                            accentGreen: '#00a884'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- FontAwesome & Lucide Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+        }
+        /* Custom Scrollbars matching WhatsApp Desktop */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(134, 150, 160, 0.2);
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(134, 150, 160, 0.4);
+        }
+        /* Smooth Drawer Transition */
+        .drawer-slide {
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-wa-textPrimary h-screen overflow-hidden flex flex-col justify-center items-center p-0 md:p-3">
+
+    <!-- Main Container App Window -->
+    <div class="w-full h-full max-w-[1700px] max-h-[960px] bg-wa-darkbg border border-wa-border md:rounded-2xl shadow-2xl overflow-hidden flex flex-row relative">
+
+        <!-- ========================================== -->
+        <!-- LEFT SIDEBAR                               -->
+        <!-- ========================================== -->
+        <aside class="w-full sm:w-[380px] md:w-[420px] lg:w-[440px] flex-shrink-0 bg-wa-sidepanel border-r border-wa-border flex flex-col h-full z-10">
+            
+            <!-- Sidebar Header -->
+            <div class="h-16 px-4 bg-wa-header flex items-center justify-between border-b border-wa-border flex-shrink-0">
+                <div class="flex items-center space-x-3 cursor-pointer group" onclick="toggleProfileDrawer(true)" title="Edit Profile & Settings">
+                    <div class="relative">
+                        <img id="sidebar-user-avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80" alt="Profile" class="w-10 h-10 rounded-full object-cover ring-2 ring-wa-green/40 group-hover:ring-wa-green transition">
+                        <span class="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 rounded-full border-2 border-wa-header"></span>
+                    </div>
+                    <div class="flex flex-col">
+                        <span id="sidebar-user-name" class="font-semibold text-sm leading-tight text-wa-textPrimary">Alex Rivera</span>
+                        <span id="sidebar-user-role" class="text-[11px] text-wa-green font-medium">NOC Lead Specialist</span>
+                    </div>
+                </div>
+
+                <!-- Action Icons -->
+                <div class="flex items-center space-x-1 text-wa-textMuted">
+                    <button onclick="toggleRoleFilterDropdown()" class="p-2.5 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition relative" title="Role Quick Menu">
+                        <i class="fa-solid fa-users-gear text-lg"></i>
+                    </button>
+                    <button onclick="createNewIncidentModal()" class="p-2.5 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition" title="New NOC Ticket / Incident Room">
+                        <i class="fa-solid fa-circle-plus text-lg"></i>
+                    </button>
+                    <button onclick="toggleProfileDrawer(true)" class="p-2.5 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition" title="Settings & Profile">
+                        <i class="fa-solid fa-gear text-lg"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="p-2.5 bg-wa-darkbg border-b border-wa-border flex-shrink-0">
+                <div class="relative flex items-center">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 text-wa-textMuted text-xs"></i>
+                    <input type="text" id="chat-search-input" onkeyup="filterChats()" placeholder="Search incidents, logs, or teammates..." class="w-full bg-wa-input text-sm text-wa-textPrimary pl-9 pr-8 py-1.5 rounded-lg focus:outline-none focus:ring-1 focus:ring-wa-green placeholder-wa-textMuted transition">
+                    <button id="search-clear-btn" onclick="clearSearch()" class="hidden absolute right-3 text-wa-textMuted hover:text-wa-textPrimary">
+                        <i class="fa-solid fa-xmark text-xs"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Category Filter Tabs -->
+            <div class="px-3 py-2 bg-wa-darkbg border-b border-wa-border flex items-center space-x-1.5 overflow-x-auto no-scrollbar flex-shrink-0">
+                <button onclick="setActiveFilter('all')" id="filter-btn-all" class="filter-tab-btn active-tab px-3 py-1 rounded-full text-xs font-medium transition bg-wa-green text-slate-950 font-semibold shadow-sm">
+                    All
+                </button>
+                <button onclick="setActiveFilter('personal')" id="filter-btn-personal" class="filter-tab-btn px-3 py-1 rounded-full text-xs font-medium text-wa-textMuted hover:bg-wa-hover hover:text-wa-textPrimary transition">
+                    Personal
+                </button>
+                <button onclick="setActiveFilter('noc')" id="filter-btn-noc" class="filter-tab-btn px-3 py-1 rounded-full text-xs font-medium text-wa-textMuted hover:bg-wa-hover hover:text-wa-textPrimary transition flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> NOC Users
+                </button>
+                <button onclick="setActiveFilter('managers')" id="filter-btn-managers" class="filter-tab-btn px-3 py-1 rounded-full text-xs font-medium text-wa-textMuted hover:bg-wa-hover hover:text-wa-textPrimary transition flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Managers
+                </button>
+                <button onclick="setActiveFilter('leaders')" id="filter-btn-leaders" class="filter-tab-btn px-3 py-1 rounded-full text-xs font-medium text-wa-textMuted hover:bg-wa-hover hover:text-wa-textPrimary transition flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span> Leaders
+                </button>
+            </div>
+
+            <!-- Conversations List -->
+            <div id="chat-list" class="flex-1 overflow-y-auto divide-y divide-wa-border/30">
+                <!-- Chat Items dynamically populated here -->
+            </div>
+
+            <!-- NOC System Alert Footer Ribbon -->
+            <div class="px-3 py-2 bg-emerald-950/40 border-t border-wa-border flex items-center justify-between text-xs text-wa-textMuted flex-shrink-0">
+                <div class="flex items-center space-x-2">
+                    <span class="relative flex h-2 w-2">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span class="font-medium text-emerald-400">NOC Operations: Normal</span>
+                </div>
+                <span class="text-[10px] text-slate-400">Latency: 14ms</span>
+            </div>
+        </aside>
+
+        <!-- ========================================== -->
+        <!-- MAIN CHAT AREA                             -->
+        <!-- ========================================== -->
+        <main class="flex-1 flex flex-col h-full bg-[#0b141a] relative overflow-hidden">
+            
+            <!-- Dynamic WhatsApp Background Pattern Layer -->
+            <div class="absolute inset-0 opacity-[0.03] pointer-events-none bg-[radial-gradient(#00a884_1px,transparent_1px)] [background-size:16px_16px]"></div>
+
+            <!-- Chat Active Header -->
+            <header id="active-chat-header" class="h-16 px-4 bg-wa-header flex items-center justify-between border-b border-wa-border z-10 flex-shrink-0">
+                <div class="flex items-center space-x-3 cursor-pointer" onclick="toggleRoomDetailsDrawer()">
+                    <div class="relative">
+                        <img id="header-chat-avatar" src="https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150&auto=format&fit=crop&q=80" class="w-10 h-10 rounded-full object-cover">
+                        <span id="header-status-dot" class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border border-wa-header"></span>
+                    </div>
+                    <div class="flex flex-col">
+                        <div class="flex items-center space-x-2">
+                            <h2 id="header-chat-title" class="font-semibold text-sm text-wa-textPrimary">NOC Core Bridge #402</h2>
+                            <span id="header-role-badge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">NOC Users</span>
+                        </div>
+                        <span id="header-chat-subtitle" class="text-[11px] text-wa-textMuted flex items-center gap-1">
+                            <i class="fa-solid fa-circle text-[6px] text-emerald-400"></i> Active • 14 Incident Operators Online
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Header Right Action Tools -->
+                <div class="flex items-center space-x-2 text-wa-textMuted">
+                    <button onclick="triggerSystemAuditLog()" class="p-2 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition" title="System Audit Logs">
+                        <i class="fa-solid fa-shield-halved text-lg"></i>
+                    </button>
+                    <button onclick="toggleInChatSearch()" class="p-2 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition" title="Search inside conversation">
+                        <i class="fa-solid fa-magnifying-glass text-lg"></i>
+                    </button>
+                    <button onclick="toggleRoomDetailsDrawer()" class="p-2 rounded-full hover:bg-wa-hover hover:text-wa-textPrimary transition" title="Room Info & Media">
+                        <i class="fa-solid fa-[#768088] fa-circle-info text-lg"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Search Inside Chat Overlay Banner -->
+            <div id="in-chat-search-bar" class="hidden bg-wa-header px-4 py-2 border-b border-wa-border flex items-center justify-between z-10 animate-fadeIn">
+                <div class="flex items-center space-x-2 flex-1 max-w-md">
+                    <i class="fa-solid fa-magnifying-glass text-wa-textMuted text-xs"></i>
+                    <input type="text" id="in-chat-search-input" onkeyup="searchInsideMessages()" placeholder="Find logs, ticket IDs or messages in this room..." class="w-full bg-wa-input text-xs text-wa-textPrimary px-3 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-wa-green">
+                </div>
+                <button onclick="toggleInChatSearch()" class="text-wa-textMuted hover:text-wa-textPrimary text-xs px-2 py-1">
+                    <i class="fa-solid fa-xmark"></i> Close
+                </button>
+            </div>
+
+            <!-- Message Thread Scroll Container -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 z-10">
+                <!-- Dynamic Messages populated here -->
+            </div>
+
+            <!-- Footer Chat Input Bar (WhatsApp Desktop Style) -->
+            <footer class="bg-wa-header px-3 py-2.5 flex items-center space-x-2 border-t border-wa-border z-10 flex-shrink-0 relative">
+                
+                <!-- Attachment Popup Trigger -->
+                <div class="relative">
+                    <button onclick="toggleAttachmentMenu()" class="p-2 text-wa-textMuted hover:text-wa-textPrimary hover:bg-wa-hover rounded-full transition" title="Attach Files / Logs">
+                        <i class="fa-solid fa-paperclip text-lg"></i>
+                    </button>
+                    <!-- Attachment Quick Menu -->
+                    <div id="attachment-menu" class="hidden absolute bottom-12 left-0 bg-wa-header border border-wa-border rounded-xl shadow-xl p-2 w-48 space-y-1 z-20 animate-fadeIn">
+                        <button onclick="simulateFileUpload('Document')" class="w-full flex items-center space-x-3 px-3 py-2 text-xs text-wa-textPrimary hover:bg-wa-hover rounded-lg transition">
+                            <i class="fa-solid fa-file-lines text-indigo-400 text-sm"></i>
+                            <span>Incident Report (.pdf)</span>
+                        </button>
+                        <button onclick="simulateFileUpload('Log')" class="w-full flex items-center space-x-3 px-3 py-2 text-xs text-wa-textPrimary hover:bg-wa-hover rounded-lg transition">
+                            <i class="fa-solid fa-terminal text-emerald-400 text-sm"></i>
+                            <span>NOC Syslog Export</span>
+                        </button>
+                        <button onclick="simulateFileUpload('Image')" class="w-full flex items-center space-x-3 px-3 py-2 text-xs text-wa-textPrimary hover:bg-wa-hover rounded-lg transition">
+                            <i class="fa-solid fa-image text-purple-400 text-sm"></i>
+                            <span>Screenshot / Chart</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quick Snippets Menu -->
+                <button onclick="insertNocTemplate()" class="p-2 text-wa-textMuted hover:text-wa-textPrimary hover:bg-wa-hover rounded-full transition" title="Insert NOC Incident Template">
+                    <i class="fa-solid fa-code text-lg"></i>
+                </button>
+
+                <!-- Input Field -->
+                <div class="flex-1 relative">
+                    <textarea id="message-input" rows="1" onkeydown="handleInputKeyDown(event)" placeholder="Type a message or paste NOC incident log..." class="w-full bg-wa-input text-sm text-wa-textPrimary pl-4 pr-10 py-2.5 rounded-lg focus:outline-none focus:ring-1 focus:ring-wa-green placeholder-wa-textMuted resize-none max-h-32 transition"></textarea>
+                    <button onclick="toggleEmojiPicker()" class="absolute right-3 top-2.5 text-wa-textMuted hover:text-wa-textPrimary">
+                        <i class="fa-regular fa-face-smile text-lg"></i>
+                    </button>
+                </div>
+
+                <!-- Send / Voice Action Button -->
+                <button onclick="sendMessage()" class="p-2.5 bg-wa-green hover:bg-emerald-600 text-slate-950 font-bold rounded-full shadow transition flex items-center justify-center w-10 h-10 flex-shrink-0" title="Send Message">
+                    <i class="fa-solid fa-paper-plane text-sm"></i>
+                </button>
+            </footer>
+
+        </main>
+
+        <!-- ========================================== -->
+        <!-- PROFILE & SETTINGS DRAWER                  -->
+        <!-- ========================================== -->
+        <div id="profile-drawer" class="absolute inset-y-0 left-0 w-full sm:w-[380px] md:w-[420px] lg:w-[440px] bg-wa-sidepanel z-30 border-r border-wa-border transform -translate-x-full drawer-slide flex flex-col">
+            <!-- Profile Header -->
+            <div class="h-16 px-4 bg-wa-header flex items-center space-x-4 border-b border-wa-border flex-shrink-0">
+                <button onclick="toggleProfileDrawer(false)" class="p-2 text-wa-textMuted hover:text-wa-textPrimary rounded-full hover:bg-wa-hover transition">
+                    <i class="fa-solid fa-arrow-left text-lg"></i>
+                </button>
+                <h3 class="font-semibold text-base text-wa-textPrimary">Profile & NOC Clearance</h3>
+            </div>
+
+            <!-- Profile Content Area -->
+            <div class="flex-1 overflow-y-auto p-6 space-y-6">
+                <!-- Avatar Upload Section -->
+                <div class="flex flex-col items-center justify-center space-y-3">
+                    <div class="relative group cursor-pointer" onclick="document.getElementById('avatar-file-input').click()">
+                        <img id="profile-drawer-avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=250&auto=format&fit=crop&q=80" class="w-32 h-32 rounded-full object-cover ring-4 ring-wa-border group-hover:opacity-75 transition">
+                        <div class="absolute inset-0 bg-slate-950/60 rounded-full flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition">
+                            <i class="fa-solid fa-camera text-2xl mb-1"></i>
+                            <span class="text-[10px] uppercase font-bold tracking-wider">Change Picture</span>
+                        </div>
+                    </div>
+                    <input type="file" id="avatar-file-input" class="hidden" accept="image/*" onchange="previewAvatarUpload(event)">
+                    <p class="text-[11px] text-wa-textMuted">Allowed formats: JPG, PNG, WEBP (Max 2MB)</p>
+                </div>
+
+                <!-- Personal Information Fields -->
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-wa-green uppercase tracking-wider mb-1">Your Display Name</label>
+                        <div class="flex items-center bg-wa-input border border-wa-border rounded-lg px-3 py-2 focus-within:border-wa-green">
+                            <input type="text" id="input-profile-name" value="Alex Rivera" class="bg-transparent w-full text-sm text-wa-textPrimary focus:outline-none">
+                            <i class="fa-solid fa-pen text-xs text-wa-textMuted"></i>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-wa-green uppercase tracking-wider mb-1">NOC Operational Role</label>
+                        <select id="select-profile-role" onchange="updateProfileRoleBadge()" class="w-full bg-wa-input border border-wa-border rounded-lg px-3 py-2 text-sm text-wa-textPrimary focus:outline-none focus:border-wa-green">
+                            <option value="noc">NOC Users (Level 1-3 Support)</option>
+                            <option value="managers">Manager / Incident Commander</option>
+                            <option value="leaders">Executive Leader / VP Ops</option>
+                            <option value="personal">Personal / Direct Contact</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-wa-green uppercase tracking-wider mb-1">Bio / On-Call Status</label>
+                        <div class="flex items-center bg-wa-input border border-wa-border rounded-lg px-3 py-2 focus-within:border-wa-green">
+                            <input type="text" id="input-profile-bio" value="🟢 On Duty - Monitoring Core Fiber Grid 4" class="bg-transparent w-full text-sm text-wa-textPrimary focus:outline-none">
+                            <i class="fa-solid fa-pen text-xs text-wa-textMuted"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="border-wa-border">
+
+                <!-- Preference Toggles -->
+                <div class="space-y-3">
+                    <h4 class="text-xs font-semibold text-wa-textMuted uppercase tracking-wider">Operational Preferences</h4>
+                    
+                    <div class="flex items-center justify-between p-3 bg-wa-header rounded-xl">
+                        <div class="flex items-center space-x-3">
+                            <i class="fa-solid fa-bell text-wa-green"></i>
+                            <div>
+                                <div class="text-xs font-semibold text-wa-textPrimary">Critical Alert Sound</div>
+                                <div class="text-[10px] text-wa-textMuted">Play audio tone for L1/L2 Incident triggers</div>
+                            </div>
+                        </div>
+                        <input type="checkbox" checked class="accent-wa-green w-4 h-4 rounded">
+                    </div>
+
+                    <div class="flex items-center justify-between p-3 bg-wa-header rounded-xl">
+                        <div class="flex items-center space-x-3">
+                            <i class="fa-solid fa-lock text-emerald-400"></i>
+                            <div>
+                                <div class="text-xs font-semibold text-wa-textPrimary">End-to-End Enterprise Encryption</div>
+                                <div class="text-[10px] text-wa-textMuted">AES-256 enabled for all NOC channels</div>
+                            </div>
+                        </div>
+                        <span class="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-bold">Active</span>
+                    </div>
+                </div>
+
+                <!-- Save Profile Action Button -->
+                <button onclick="saveProfileChanges()" class="w-full bg-wa-green hover:bg-emerald-600 text-slate-950 font-bold py-2.5 rounded-lg shadow transition flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-check text-sm"></i>
+                    <span>Save Profile Changes</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- ROOM DETAILS RIGHT DRAWER                  -->
+        <!-- ========================================== -->
+        <div id="room-details-drawer" class="hidden sm:flex w-80 bg-wa-sidepanel border-l border-wa-border flex-col h-full z-20 flex-shrink-0 animate-fadeIn">
+            <div class="h-16 px-4 bg-wa-header flex items-center justify-between border-b border-wa-border">
+                <h3 class="font-semibold text-sm text-wa-textPrimary">Incident Room Details</h3>
+                <button onclick="toggleRoomDetailsDrawer()" class="text-wa-textMuted hover:text-wa-textPrimary">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4 space-y-6">
+                <!-- Info Header Card -->
+                <div class="flex flex-col items-center text-center p-4 bg-wa-header rounded-2xl border border-wa-border">
+                    <img id="detail-room-avatar" src="https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150&auto=format&fit=crop&q=80" class="w-20 h-20 rounded-full object-cover mb-3 ring-2 ring-wa-green">
+                    <h4 id="detail-room-title" class="font-bold text-base text-wa-textPrimary">NOC Core Bridge #402</h4>
+                    <p id="detail-room-desc" class="text-xs text-wa-textMuted mt-1">Primary Fiber Trunk Infrastructure & Core Switch Escalations</p>
+                    <span class="mt-3 px-3 py-1 bg-emerald-500/20 text-emerald-400 text-[11px] font-semibold rounded-full border border-emerald-500/30">
+                        Channel Access: Restricted NOC
+                    </span>
+                </div>
+
+                <!-- Media & Attachments Quick Preview -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-semibold text-wa-textMuted uppercase">Shared Logs & Docs</span>
+                        <span class="text-[11px] text-wa-green hover:underline cursor-pointer">View All (24)</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="bg-wa-header p-2 rounded-lg text-center border border-wa-border flex flex-col items-center justify-center h-16 hover:bg-wa-hover cursor-pointer transition">
+                            <i class="fa-solid fa-file-code text-emerald-400 text-lg"></i>
+                            <span class="text-[9px] text-wa-textMuted mt-1 truncate w-full">dump_402.log</span>
+                        </div>
+                        <div class="bg-wa-header p-2 rounded-lg text-center border border-wa-border flex flex-col items-center justify-center h-16 hover:bg-wa-hover cursor-pointer transition">
+                            <i class="fa-solid fa-file-pdf text-rose-400 text-lg"></i>
+                            <span class="text-[9px] text-wa-textMuted mt-1 truncate w-full">SLA_Report.pdf</span>
+                        </div>
+                        <div class="bg-wa-header p-2 rounded-lg text-center border border-wa-border flex flex-col items-center justify-center h-16 hover:bg-wa-hover cursor-pointer transition">
+                            <i class="fa-solid fa-chart-line text-blue-400 text-lg"></i>
+                            <span class="text-[9px] text-wa-textMuted mt-1 truncate w-full">telemetry.png</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Active Participants List -->
+                <div>
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-semibold text-wa-textMuted uppercase">Assigned Engineers (5)</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between p-2 rounded-lg hover:bg-wa-header transition">
+                            <div class="flex items-center space-x-2">
+                                <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=80" class="w-8 h-8 rounded-full">
+                                <div class="flex flex-col">
+                                    <span class="text-xs font-medium text-wa-textPrimary">Alex Rivera (You)</span>
+                                    <span class="text-[10px] text-wa-green">NOC Lead Specialist</span>
+                                </div>
+                            </div>
+                            <span class="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">L3</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-lg hover:bg-wa-header transition">
+                            <div class="flex items-center space-x-2">
+                                <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80" class="w-8 h-8 rounded-full">
+                                <div class="flex flex-col">
+                                    <span class="text-xs font-medium text-wa-textPrimary">Marcus Vance</span>
+                                    <span class="text-[10px] text-amber-400">Incident Manager</span>
+                                </div>
+                            </div>
+                            <span class="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded">Mgr</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-lg hover:bg-wa-header transition">
+                            <div class="flex items-center space-x-2">
+                                <img src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=80" class="w-8 h-8 rounded-full">
+                                <div class="flex flex-col">
+                                    <span class="text-xs font-medium text-wa-textPrimary">Elena Rostova</span>
+                                    <span class="text-[10px] text-indigo-400">VP Operations</span>
+                                </div>
+                            </div>
+                            <span class="text-[10px] text-indigo-400 font-bold bg-indigo-500/10 px-1.5 py-0.5 rounded">Leader</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Notification Toast Element -->
+    <div id="toast-notification" class="fixed bottom-5 right-5 bg-wa-header border border-wa-green text-wa-textPrimary px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-3 transform translate-y-24 opacity-0 transition-all duration-300 z-50">
+        <i class="fa-solid fa-circle-check text-wa-green text-lg"></i>
+        <span id="toast-message" class="text-xs font-medium">Operation completed successfully.</span>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- APPLICATION JAVASCRIPT LOGIC               -->
+    <!-- ========================================== -->
+    <script>
+        // Data Structure for Enterprise NOC Chat Rooms
+        const conversations = [
+            {
+                id: 'room-1',
+                name: 'NOC Core Incident #402',
+                roleCategory: 'noc',
+                roleBadge: 'NOC L1-L3',
+                avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150&auto=format&fit=crop&q=80',
+                lastMessage: 'BGP Routing table restored for Region US-East.',
+                timestamp: '10:42 AM',
+                unread: 2,
+                pinned: true,
+                description: 'Primary Fiber Trunk & Core Border Switch Operational Escalation.',
+                messages: [
+                    { id: 1, sender: 'System Monitoring', role: 'BOT', text: '🚨 CRITICAL: BGP Flap detected on Edge Gateway AS-64512.', time: '10:30 AM', type: 'system' },
+                    { id: 2, sender: 'Marcus Vance', role: 'Managers', text: 'Alex, please run diagnostics on Interface xe-0/1/0 immediately.', time: '10:32 AM', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80' },
+                    { id: 3, sender: 'Alex Rivera', role: 'NOC Users', text: 'Running automated traceroute and resetting link protocol...', time: '10:35 AM', type: 'outgoing', status: 'read' },
+                    { id: 4, sender: 'Alex Rivera', role: 'NOC Users', text: 'BGP Routing table restored for Region US-East. Packet loss back to 0%.', time: '10:42 AM', type: 'outgoing', status: 'read' }
+                ]
+            },
+            {
+                id: 'room-2',
+                name: 'Marcus Vance (Manager)',
+                roleCategory: 'managers',
+                roleBadge: 'Incident Commander',
+                avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+                lastMessage: 'Can you provide the Q3 uptime summary report?',
+                timestamp: '09:15 AM',
+                unread: 0,
+                pinned: true,
+                description: 'Direct 1-on-1 Managerial Bridge for NOC Incident Coordination.',
+                messages: [
+                    { id: 1, sender: 'Marcus Vance', role: 'Managers', text: 'Good morning Alex. Great response on the fiber cut incident yesterday.', time: '09:00 AM', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80' },
+                    { id: 2, sender: 'Marcus Vance', role: 'Managers', text: 'Can you provide the Q3 uptime summary report for the executive board meeting?', time: '09:15 AM', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80' }
+                ]
+            },
+            {
+                id: 'room-3',
+                name: 'Executive Ops Steering',
+                roleCategory: 'leaders',
+                roleBadge: 'Leadership',
+                avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+                lastMessage: 'VP Approved: Infrastructure expansion budget finalized.',
+                timestamp: 'Yesterday',
+                unread: 0,
+                pinned: false,
+                description: 'Executive Leadership Strategy & High-Level SLA Review.',
+                messages: [
+                    { id: 1, sender: 'Elena Rostova', role: 'Leaders', text: 'Team, SLA adherence was 99.98% this month. Exceptional work.', time: 'Yesterday', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=80' },
+                    { id: 2, sender: 'Elena Rostova', role: 'Leaders', text: 'VP Approved: Infrastructure expansion budget finalized.', time: 'Yesterday', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=80' }
+                ]
+            },
+            {
+                id: 'room-4',
+                name: 'Sarah Connor (L2 Engineer)',
+                roleCategory: 'personal',
+                roleBadge: 'Personal',
+                avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+                lastMessage: 'Hey, are you taking the night shift handover?',
+                timestamp: 'Yesterday',
+                unread: 1,
+                pinned: false,
+                description: 'Direct Personal Messaging Chat Channel.',
+                messages: [
+                    { id: 1, sender: 'Sarah Connor', role: 'Personal', text: 'Hey, are you taking the night shift handover tonight?', time: 'Yesterday', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=80' }
+                ]
+            },
+            {
+                id: 'room-5',
+                name: 'L1 Tier Triage Group',
+                roleCategory: 'noc',
+                roleBadge: 'NOC Users',
+                avatar: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=150&auto=format&fit=crop&q=80',
+                lastMessage: 'All Ticket queues cleared below 15 mins.',
+                timestamp: 'Oct 28',
+                unread: 0,
+                pinned: false,
+                description: 'First Line Response & Helpdesk Queue Coordination.',
+                messages: [
+                    { id: 1, sender: 'Dave K.', role: 'NOC Users', text: 'All Ticket queues cleared below 15 mins.', time: 'Oct 28', type: 'incoming', avatar: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=80' }
+                ]
+            }
+        ];
+
+        // Active Application State
+        let activeRoomId = 'room-1';
+        let currentFilter = 'all';
+
+        // Render Conversation List on Page Load
+        window.addEventListener('DOMContentLoaded', () => {
+            renderChatList();
+            loadActiveRoom(activeRoomId);
+        });
+
+        // Render Chat Sidebar List based on Filter
+        function renderChatList() {
+            const listContainer = document.getElementById('chat-list');
+            listContainer.innerHTML = '';
+
+            const filtered = conversations.filter(chat => {
+                if (currentFilter === 'all') return true;
+                return chat.roleCategory === currentFilter;
+            });
+
+            if (filtered.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="p-8 text-center text-wa-textMuted text-xs">
+                        <i class="fa-solid fa-folder-open text-2xl mb-2 opacity-40"></i>
+                        <p>No chat rooms found under this role tier.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(chat => {
+                const isActive = chat.id === activeRoomId;
+                const activeClass = isActive ? 'bg-wa-hover' : 'hover:bg-wa-hover/60';
+                
+                // Color badge based on role category
+                let roleBadgeColor = 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30';
+                if (chat.roleCategory === 'managers') roleBadgeColor = 'bg-amber-500/20 text-amber-400 border-amber-500/30';
+                if (chat.roleCategory === 'leaders') roleBadgeColor = 'bg-indigo-500/20 text-indigo-400 border-indigo-500/30';
+                if (chat.roleCategory === 'personal') roleBadgeColor = 'bg-slate-700/40 text-slate-300 border-slate-600';
+
+                const chatElement = document.createElement('div');
+                chatElement.className = `px-3 py-3 flex items-center space-x-3 cursor-pointer transition ${activeClass}`;
+                chatElement.onclick = () => switchRoom(chat.id);
+                
+                chatElement.innerHTML = `
+                    <div class="relative flex-shrink-0">
+                        <img src="${chat.avatar}" class="w-12 h-12 rounded-full object-cover">
+                        ${chat.pinned ? '<span class="absolute -top-1 -right-1 text-[10px] text-amber-400 bg-slate-900 rounded-full p-0.5"><i class="fa-solid fa-thumbtack"></i></span>' : ''}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between mb-0.5">
+                            <h4 class="text-sm font-semibold text-wa-textPrimary truncate">${chat.name}</h4>
+                            <span class="text-[11px] text-wa-textMuted">${chat.timestamp}</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <p class="text-xs text-wa-textMuted truncate pr-2">${chat.lastMessage}</p>
+                            ${chat.unread > 0 ? `<span class="bg-wa-green text-slate-950 text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">${chat.unread}</span>` : ''}
+                        </div>
+                        <div class="mt-1">
+                            <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded border ${roleBadgeColor}">
+                                ${chat.roleBadge}
+                            </span>
+                        </div>
+                    </div>
+                `;
+                listContainer.appendChild(chatElement);
+            });
+        }
+
+        // Switch Active Chat Room
+        function switchRoom(roomId) {
+            activeRoomId = roomId;
+            const chat = conversations.find(c => c.id === roomId);
+            if (chat) chat.unread = 0; // Mark read
+            renderChatList();
+            loadActiveRoom(roomId);
+        }
+
+        // Load Header & Messages for Active Room
+        function loadActiveRoom(roomId) {
+            const chat = conversations.find(c => c.id === roomId);
+            if (!chat) return;
+
+            // Update Header Information
+            document.getElementById('header-chat-title').innerText = chat.name;
+            document.getElementById('header-chat-avatar').src = chat.avatar;
+            document.getElementById('header-role-badge').innerText = chat.roleBadge;
+            
+            // Set drawer detail contents
+            document.getElementById('detail-room-title').innerText = chat.name;
+            document.getElementById('detail-room-avatar').src = chat.avatar;
+            document.getElementById('detail-room-desc').innerText = chat.description;
+
+            // Render Messages
+            const messagesContainer = document.getElementById('messages-container');
+            messagesContainer.innerHTML = '';
+
+            chat.messages.forEach(msg => {
+                const messageBubble = document.createElement('div');
+                
+                if (msg.type === 'system') {
+                    messageBubble.className = 'flex justify-center my-2';
+                    messageBubble.innerHTML = `
+                        <div class="bg-wa-header/90 border border-amber-500/30 text-amber-300 text-[11px] px-3 py-1.5 rounded-lg shadow-sm font-mono text-center">
+                            <i class="fa-solid fa-triangle-exclamation mr-1"></i> ${msg.text}
+                        </div>
+                    `;
+                } else if (msg.type === 'outgoing') {
+                    messageBubble.className = 'flex justify-end';
+                    messageBubble.innerHTML = `
+                        <div class="max-w-[85%] sm:max-w-[70%] bg-wa-outgoing text-wa-textPrimary px-3.5 py-2 rounded-2xl rounded-tr-none shadow-md">
+                            <div class="text-xs whitespace-pre-wrap">${escapeHTML(msg.text)}</div>
+                            <div class="flex items-center justify-end space-x-1 mt-1 text-[10px] text-emerald-200/70">
+                                <span>${msg.time}</span>
+                                <i class="fa-solid fa-check-double text-emerald-300 text-[11px]"></i>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    messageBubble.className = 'flex justify-start items-start space-x-2';
+                    messageBubble.innerHTML = `
+                        <img src="${msg.avatar || chat.avatar}" class="w-7 h-7 rounded-full object-cover mt-1">
+                        <div class="max-w-[85%] sm:max-w-[70%] bg-wa-incoming text-wa-textPrimary px-3.5 py-2 rounded-2xl rounded-tl-none shadow-md border border-wa-border">
+                            <div class="flex items-center space-x-2 mb-1">
+                                <span class="text-xs font-semibold text-emerald-400">${msg.sender}</span>
+                                <span class="text-[9px] bg-slate-800 text-wa-textMuted px-1.5 py-0.2 rounded border border-wa-border">${msg.role}</span>
+                            </div>
+                            <div class="text-xs whitespace-pre-wrap">${escapeHTML(msg.text)}</div>
+                            <div class="flex items-center justify-end space-x-1 mt-1 text-[10px] text-wa-textMuted">
+                                <span>${msg.time}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+                messagesContainer.appendChild(messageBubble);
+            });
+
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Send New Message Logic
+        function sendMessage() {
+            const input = document.getElementById('message-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            const chat = conversations.find(c => c.id === activeRoomId);
+            if (!chat) return;
+
+            const newMsg = {
+                id: Date.now(),
+                sender: document.getElementById('sidebar-user-name').innerText,
+                role: document.getElementById('sidebar-user-role').innerText,
+                text: text,
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                type: 'outgoing',
+                status: 'read'
+            };
+
+            chat.messages.push(newMsg);
+            chat.lastMessage = text;
+            chat.timestamp = 'Just now';
+
+            input.value = '';
+            input.style.height = 'auto';
+
+            loadActiveRoom(activeRoomId);
+            renderChatList();
+
+            // Simulate Automated Bot / Teammate Response after 1.5 seconds
+            setTimeout(() => {
+                simulateIncomingReply(chat);
+            }, 1500);
+        }
+
+        // Simulate incoming response in current room
+        function simulateIncomingReply(chat) {
+            const autoReplies = [
+                "NOC System: Operational log registered in central database.",
+                "Acknowledged. Monitoring telemetrics on fiber node 4.",
+                "Confirmed! Telemetry metrics look stable now.",
+                "Received. Escalating ticket to Level 2 Operations Commander."
+            ];
+            const randomReply = autoReplies[Math.floor(Math.random() * autoReplies.length)];
+
+            const replyMsg = {
+                id: Date.now(),
+                sender: 'NOC Auto Dispatcher',
+                role: 'BOT',
+                text: randomReply,
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                type: 'incoming',
+                avatar: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=100'
+            };
+
+            chat.messages.push(replyMsg);
+            chat.lastMessage = randomReply;
+            chat.timestamp = 'Just now';
+
+            if (chat.id === activeRoomId) {
+                loadActiveRoom(activeRoomId);
+            } else {
+                chat.unread += 1;
+            }
+            renderChatList();
+        }
+
+        // Handle Enter key for fast sending
+        function handleInputKeyDown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+
+        // Filter Tabs (All, Personal, NOC Users, Managers, Leaders)
+        function setActiveFilter(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-tab-btn').forEach(btn => {
+                btn.className = 'filter-tab-btn px-3 py-1 rounded-full text-xs font-medium text-wa-textMuted hover:bg-wa-hover hover:text-wa-textPrimary transition';
+            });
+            const activeBtn = document.getElementById(`filter-btn-${filter}`);
+            if (activeBtn) {
+                activeBtn.className = 'filter-tab-btn active-tab px-3 py-1 rounded-full text-xs font-semibold transition bg-wa-green text-slate-950 shadow-sm';
+            }
+            renderChatList();
+        }
+
+        // Search Conversations List
+        function filterChats() {
+            const query = document.getElementById('chat-search-input').value.toLowerCase();
+            const clearBtn = document.getElementById('search-clear-btn');
+            
+            if (query.length > 0) {
+                clearBtn.classList.remove('hidden');
+            } else {
+                clearBtn.classList.add('hidden');
+            }
+
+            const listItems = document.getElementById('chat-list').children;
+            const filtered = conversations.filter(chat => {
+                const matchesRole = currentFilter === 'all' || chat.roleCategory === currentFilter;
+                const matchesSearch = chat.name.toLowerCase().includes(query) || chat.lastMessage.toLowerCase().includes(query);
+                return matchesRole && matchesSearch;
+            });
+
+            // Re-render
+            const listContainer = document.getElementById('chat-list');
+            listContainer.innerHTML = '';
+            filtered.forEach(chat => {
+                const chatElement = document.createElement('div');
+                chatElement.className = `px-3 py-3 flex items-center space-x-3 cursor-pointer transition ${chat.id === activeRoomId ? 'bg-wa-hover' : 'hover:bg-wa-hover/60'}`;
+                chatElement.onclick = () => switchRoom(chat.id);
+                chatElement.innerHTML = `
+                    <img src="${chat.avatar}" class="w-12 h-12 rounded-full object-cover">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between mb-0.5">
+                            <h4 class="text-sm font-semibold text-wa-textPrimary truncate">${chat.name}</h4>
+                            <span class="text-[11px] text-wa-textMuted">${chat.timestamp}</span>
+                        </div>
+                        <p class="text-xs text-wa-textMuted truncate">${chat.lastMessage}</p>
+                    </div>
+                `;
+                listContainer.appendChild(chatElement);
+            });
+        }
+
+        function clearSearch() {
+            document.getElementById('chat-search-input').value = '';
+            document.getElementById('search-clear-btn').classList.add('hidden');
+            renderChatList();
+        }
+
+        // Toggle Profile Drawer Slide-over
+        function toggleProfileDrawer(open) {
+            const drawer = document.getElementById('profile-drawer');
+            if (open) {
+                drawer.classList.remove('-translate-x-full');
+            } else {
+                drawer.classList.add('-translate-x-full');
+            }
+        }
+
+        // Toggle Room Info Right Panel
+        function toggleRoomDetailsDrawer() {
+            const drawer = document.getElementById('room-details-drawer');
+            drawer.classList.toggle('hidden');
+        }
+
+        // Live Preview Upload Avatar
+        function previewAvatarUpload(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    const imgUrl = evt.target.result;
+                    document.getElementById('profile-drawer-avatar').src = imgUrl;
+                    document.getElementById('sidebar-user-avatar').src = imgUrl;
+                    showToast('Profile photo updated successfully!');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // Save Profile Changes
+        function saveProfileChanges() {
+            const newName = document.getElementById('input-profile-name').value.trim();
+            const roleSelect = document.getElementById('select-profile-role');
+            const roleText = roleSelect.options[roleSelect.selectedIndex].text.split('(')[0];
+
+            if (newName) {
+                document.getElementById('sidebar-user-name').innerText = newName;
+            }
+            document.getElementById('sidebar-user-role').innerText = roleText;
+            
+            toggleProfileDrawer(false);
+            showToast('NOC User Profile & Role Settings Saved!');
+        }
+
+        // In-Chat Message Search Toggle
+        function toggleInChatSearch() {
+            const searchBar = document.getElementById('in-chat-search-bar');
+            searchBar.classList.toggle('hidden');
+            if (!searchBar.classList.contains('hidden')) {
+                document.getElementById('in-chat-search-input').focus();
+            }
+        }
+
+        function searchInsideMessages() {
+            const query = document.getElementById('in-chat-search-input').value.toLowerCase();
+            const messages = document.getElementById('messages-container').children;
+            
+            Array.from(messages).forEach(msg => {
+                if (msg.innerText.toLowerCase().includes(query)) {
+                    msg.style.opacity = '1';
+                } else {
+                    msg.style.opacity = '0.3';
+                }
+            });
+        }
+
+        // Attachment menu toggle
+        function toggleAttachmentMenu() {
+            const menu = document.getElementById('attachment-menu');
+            menu.classList.toggle('hidden');
+        }
+
+        function simulateFileUpload(type) {
+            toggleAttachmentMenu();
+            const input = document.getElementById('message-input');
+            input.value += ` [Attached ${type}: SYS_LOG_FILE_402.bin] `;
+            showToast(`${type} attached to prompt window.`);
+        }
+
+        function insertNocTemplate() {
+            const input = document.getElementById('message-input');
+            input.value = "INCIDENT REPORT:\n- Status: Investigating\n- Impacted Region: US-East Grid 2\n- Priority: P1 Critical";
+            input.focus();
+        }
+
+        function triggerSystemAuditLog() {
+            showToast('Audit Log Downloaded: system_access_audit_2026.csv');
+        }
+
+        function createNewIncidentModal() {
+            showToast('Opening NOC Incident Ticket Generator...');
+        }
+
+        function toggleRoleFilterDropdown() {
+            showToast('Quick Access: Role Tier Permissions Verified.');
+        }
+
+        function toggleEmojiPicker() {
+            const input = document.getElementById('message-input');
+            input.value += " ⚡ ";
+        }
+
+        // Utility: Toast Notifications
+        function showToast(msg) {
+            const toast = document.getElementById('toast-notification');
+            document.getElementById('toast-message').innerText = msg;
+            toast.classList.remove('translate-y-24', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-24', 'opacity-0');
+            }, 3000);
+        }
+
+        // Helper to escape raw HTML in chat messages
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, 
+                tag => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                }[tag] || tag)
+            );
+        }
+    </script>
+</body>
+</html>

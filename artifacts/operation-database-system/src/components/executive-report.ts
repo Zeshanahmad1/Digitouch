@@ -1,4 +1,5 @@
 // @ts-nocheck -- loosely typed API payloads (see the note at the top of src/App.tsx)
+import { resolveBrandLogo } from "@/lib/org-branding";
 import { COPYRIGHT_YEAR, OWNER_NAME } from "@/components/legal";
 
 /**
@@ -45,12 +46,13 @@ const table = (head, rows, empty) => rows.length
   ? `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`
   : `<p class="empty">${esc(empty)}</p>`;
 
-export function printExecutiveReport(q, days) {
+export function printExecutiveReport(q, days, org?: { companyName?: string | null; logoUrl?: string | null }) {
   const w = window.open("", "_blank", "width=900,height=1100");
   if (!w) return;
   const v = verdict(q), t = q.dash.totals, sla = q.sla;
-  const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
-  const logo = `${window.location.origin}${base}/digi-touch-logo.jpg`;
+  const rawLogo = resolveBrandLogo(org?.logoUrl);
+  const logo = rawLogo.startsWith("/") ? `${window.location.origin}${rawLogo}` : rawLogo;
+  const companyName = String(org?.companyName ?? "").trim() || "Digi-Touch";
   const when = new Date().toLocaleString([], { dateStyle: "long", timeStyle: "short" });
   const kpi = (label, value, sub, tone = "") => `<div class="kpi ${tone}"><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(sub)}</small></div>`;
   const kpis = [
@@ -100,7 +102,7 @@ export function printExecutiveReport(q, days) {
   </style></head><body>
   <div class="bar">Choose <b>Save as PDF</b> as the destination in the print window. This bar is not printed.</div>
   <div style="padding:6px 2px">
-  <div class="head"><img src="${esc(logo)}" alt="" onerror="this.style.display='none'"><div><h1>Executive Brief</h1><p>Digi-Touch Operations · last ${days} days · prepared ${esc(when)}</p></div></div>
+  <div class="head"><img src="${esc(logo)}" alt="" onerror="this.style.display='none'"><div><h1>Executive Brief</h1><p>${esc(companyName)} Operations · last ${days} days · prepared ${esc(when)}</p></div></div>
   <div class="status ${v.key}"><span class="dot"></span><div><b>${esc(v.label)}</b><br>${esc(v.note)}</div></div>
   <h2>In plain words</h2><div class="box"><ul class="words">${plainWords(q, days).map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div>
   <h2>The numbers that matter</h2><div class="kpis">${kpis}</div>

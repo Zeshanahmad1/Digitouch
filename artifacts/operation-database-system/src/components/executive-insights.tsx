@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { AlertTriangle, CheckCircle2, FileText, Loader2, Printer, Users, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
-import { useCurrentMemberState } from "@/hooks/use-current-member";
 import { poll } from "@/lib/poll";
-
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+import { useCurrentMemberState } from "@/hooks/use-current-member";
+import { useGetOrgSettings } from "@/lib/api-client-react";
+import { LOGO_FALLBACK_SVG, resolveBrandLogo } from "@/lib/org-branding";
 const LEVEL = { good: "#16a34a", watch: "#d97706", problem: "#dc2626" };
 const GRADE = { green: "#16a34a", amber: "#d97706", red: "#dc2626" };
 const GRADE_LABEL = { green: "Healthy", amber: "Watch", red: "At risk" };
@@ -117,6 +117,9 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 
 /** The board report: built on this page from live data, printed or saved as PDF with the browser's own print dialog. */
 function BoardReport({ onClose }: { onClose: () => void }) {
+  const { data: org } = useGetOrgSettings();
+  const companyName = String(org?.companyName ?? "").trim() || "Digi-Touch";
+  const logoSrc = resolveBrandLogo(org?.logoUrl);
   const brief = useQuery({ queryKey: ["exec-brief"], queryFn: () => apiFetch<any>("/executive/brief") });
   const health = useQuery({ queryKey: ["exec-customers"], queryFn: () => apiFetch<any>("/executive/customers") });
   const weekly = useQuery({ queryKey: ["ops-weekly"], queryFn: () => apiFetch<any>("/ops/weekly-report"), retry: false });
@@ -142,7 +145,7 @@ function BoardReport({ onClose }: { onClose: () => void }) {
       </div>
       {!ready ? <div style={{ color: "#fff", textAlign: "center", padding: 40 }}><Loader2 className="animate-spin" size={20} /> Building the report…</div> : (
         <div id="board-print">
-          <div className="top"><img src={`${BASE}/digi-touch-logo.jpg`} alt="" /><div><div style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: "#5eead4", fontWeight: 700 }}>Digi-Touch Operations</div><h1>Operations report for management</h1><div style={{ fontSize: 12, opacity: .85 }}>Created {when(b.at)}</div></div></div>
+          <div className="top"><img src={logoSrc} alt="" onError={(e) => { (e.currentTarget as HTMLImageElement).src = LOGO_FALLBACK_SVG; }} /><div><div style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: "#5eead4", fontWeight: 700 }}>{companyName} Operations</div><h1>Operations report for management</h1><div style={{ fontSize: 12, opacity: .85 }}>Created {when(b.at)}</div></div></div>
           <h2>Summary</h2>
           <p style={{ margin: "0 0 10px", fontWeight: 700 }}>{esc(b.headline)}</p>
           <div className="grid">{b.cards.map((c: any) => <div className="tile" key={c.key}><span style={{ fontSize: 11, color: "#5b6b82" }}>{esc(c.label)}</span><b>{esc(c.value)}</b><span style={{ fontSize: 11, color: "#5b6b82" }}>{esc(c.note)}</span></div>)}</div>

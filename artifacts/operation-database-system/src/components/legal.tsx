@@ -105,8 +105,9 @@ export function TermsGate() {
           termsAccepted: { version: TERMS_VERSION, at: new Date().toISOString() },
         },
       });
-    } catch {
-      setError("Could not save your acceptance. Please try again.");
+      await user.reload?.();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Could not save your acceptance. Please try again.");
     } finally {
       setBusy(false);
     }

@@ -1,6 +1,38 @@
-const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+import { useGetOrgSettings } from "@/lib/api-client-react";
+import { LOGO_FALLBACK_SVG, resolveBrandLogo } from "@/lib/org-branding";
 
-/** The Digi-Touch logo, used in the sidebar and on every public page. Decorative: the brand name is always printed next to it. */
-export function BrandLogo({ size = 36, radius = 10 }: { size?: number; radius?: number }) {
-  return <img src={`${base}/digi-touch-logo.jpg`} alt="" width={size} height={size} style={{ width: size, height: size, borderRadius: radius, objectFit: "cover", flex: "none", display: "block" }} />;
+/** The organization logo, used in the sidebar, sign-in screens, and public pages. */
+export function BrandLogo({
+  size = 36,
+  radius = 10,
+  className = "",
+}: {
+  size?: number;
+  radius?: number;
+  className?: string;
+}) {
+  const { data } = useGetOrgSettings();
+  const src = resolveBrandLogo(data?.logoUrl);
+  return (
+    <img
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      className={className}
+      onError={(e) => {
+        if (e.currentTarget.src !== LOGO_FALLBACK_SVG) {
+          e.currentTarget.src = LOGO_FALLBACK_SVG;
+        }
+      }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        objectFit: "cover",
+        flex: "none",
+        display: "block",
+      }}
+    />
+  );
 }

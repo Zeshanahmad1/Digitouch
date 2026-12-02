@@ -1,61 +1,82 @@
-// @ts-nocheck -- shared small widgets (see the note at the top of src/App.tsx)
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 
-/** A section the user can hide / show. The choice is remembered per browser under `id`. */
-export function Collapsible({ id, title, right, defaultOpen = true, children, className = "" }) {
-  const key = `ui-open:${id}`;
-  const [open, setOpen] = useState(() => {
-    try { const v = localStorage.getItem(key); return v === null ? defaultOpen : v === "1"; } catch { return defaultOpen; }
-  });
-  const toggle = () => {
-    setOpen((o) => { try { localStorage.setItem(key, o ? "0" : "1"); } catch { /* storage unavailable */ } return !o; });
-  };
+export function Collapsible({
+  id: _id,
+  title,
+  defaultOpen = false,
+  className = "",
+  children,
+}: {
+  id?: string;
+  title: ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className={`rounded-lg border bg-card ${className}`}>
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button type="button" onClick={toggle} aria-expanded={open} className="flex flex-1 items-center gap-2 text-left text-sm font-semibold">
-          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          {title}
-        </button>
-        {right}
-        <button type="button" onClick={toggle} className="rounded border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent">{open ? "Hide" : "Show"}</button>
-      </div>
-      {open && <div className="border-t p-3">{children}</div>}
-    </section>
+    <div className={`rounded-xl border border-border bg-card ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-bold text-foreground hover:bg-muted/30"
+      >
+        <span>{title}</span>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+      </button>
+      {open && <div className="px-4 pb-3 pt-1">{children}</div>}
+    </div>
   );
 }
 
-/**
- * Delete with a safety net: items vanish from the screen at once, but the real delete only runs after
- * `delayMs`, during which the toast offers Undo. Closing the page flushes nothing, so nothing is lost by accident
- * (the items simply come back on the next load).
- */
-export function useUndoDelete(runDelete, delayMs = 7000) {
-  const [hidden, setHidden] = useState([]);
-  const [toast, setToast] = useState(null);
-  const timer = useRef(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const schedule = (ids, label) => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    setHidden((h) => [...new Set([...h, ...ids])]);
-    setToast({ ids, label });
-    timer.current = setTimeout(async () => {
+export function useUndoDelete(onCommit: (ids: number[]) => Promise<void> | void) {
+  const [hidden, setHidden] = useState<number[]>([]);
+  const [pending, setPending] = useState<{ ids: number[]; label: string } | null>(null);
+  const timer = useRef<number | null>(null);
+
+  const clearTimer = () => {
+    if (timer.current) {
+      window.clearTimeout(timer.current);
       timer.current = null;
-      setToast(null);
-      try { await runDelete(ids); } finally { setHidden((h) => h.filter((x) => !ids.includes(x))); }
-    }, delayMs);
+    }
   };
-  const undo = () => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    if (toast) setHidden((h) => h.filter((x) => !toast.ids.includes(x)));
-    setToast(null);
+
+  useEffect(() => () => clearTimer(), []);
+
+  const schedule = (ids: number[], label: string) => {
+    if (!ids.length) return;
+    clearTimer();
+    setHidden((h) => [...new Set([...h, ...ids])]);
+    setPending({ ids, label });
+    timer.current = window.setTimeout(async () => {
+      setPending(null);
+      await onCommit(ids);
+      setHidden((h) => h.filter((x) => !ids.includes(x)));
+    }, 5000);
   };
-  const view = toast ? (
-    <div role="status" className="fixed bottom-20 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-lg border bg-foreground px-4 py-2 text-sm text-background shadow-xl">
-      <span>{toast.label}</span>
-      <button type="button" onClick={undo} className="flex items-center gap-1 font-semibold underline"><Undo2 className="h-3.5 w-3.5" /> Undo</button>
+
+  const cancel = () => {
+    clearTimer();
+    if (pending) {
+      const ids = pending.ids;
+      setHidden((h) => h.filter((x) => !ids.includes(x)));
+    }
+    setPending(null);
+  };
+
+  const view = pending ? (
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-3 rounded-xl border border-border bg-slate-900 px-4 py-2.5 text-xs text-white shadow-2xl">
+      <span>{pending.label}</span>
+      <button
+        type="button"
+        onClick={cancel}
+        className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-bold text-primary-foreground"
+      >
+        <Undo2 size={12} /> Undo
+      </button>
     </div>
   ) : null;
-  return { hidden, schedule, view };
+
+  return { hidden, schedule, cancel, view };
 }

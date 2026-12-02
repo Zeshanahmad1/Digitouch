@@ -1,0 +1,194 @@
+STRICT REBUILD INSTRUCTION — Digi-Touch Operations Platform
+Repository: https://github.com/Zeshanahmad1/Digitouch.git
+Latest commit as of writing: 7f13aff "Document the standing process for AI-assisted feature additions"
+
+====================================================================
+PHASE 0 — GROUND RULES (apply to every phase below, no exceptions)
+====================================================================
+1. Do a FRESH pull of the LATEST main branch before starting. Do not reuse
+   an earlier clone or cached copy — confirm the HEAD commit matches
+   "7f13aff" (or a newer one) before doing anything else.
+2. Read every file named below as it actually exists in the repo right now.
+   Do not assume, summarize, or guess its contents from the filename alone.
+3. Do NOT skip, simplify, stub, mock, or shorten ANY feature below for
+   speed. Reproduce the real, complete logic — if a file has 2,000 lines of
+   real logic, your rebuild has those 2,000 lines, not a "simplified
+   example."
+4. Do NOT leave TODO, FIXME, "mock data for now", or any placeholder
+   comment anywhere. Every piece of logic must be the real implementation.
+5. Preserve every existing role, permission check, API route path, database
+   field, validation rule, and error message exactly as written in the repo.
+6. At the end of EVERY phase, report a per-item table with columns:
+   [Item] [File(s) checked] [Status: DONE / PARTIAL / MISSING] [Notes].
+   Do not write "all done" for a phase unless every item in it is
+   individually confirmed DONE.
+7. If something in the repo is ambiguous, follow the repo's own literal
+   code rather than guessing a "better" design.
+
+====================================================================
+PHASE 1 — HR Manager and Finance Manager real access
+====================================================================
+- artifacts/api-server/src/lib/hr.ts
+  HR_WRITE_ROLES includes "hr_manager" (not just "superadmin").
+  HR_VIEW_ROLES includes "hr_manager", "ceo", "superadmin".
+  LEAVE_DECIDERS includes "hr_manager", "ceo", "superadmin".
+- artifacts/api-server/src/lib/finance.ts
+  FIN_WRITE_ROLES includes "finance_manager" (not just "superadmin").
+  FIN_VIEW_ROLES includes "finance_manager", "ceo", "superadmin".
+- artifacts/operation-database-system/src/App.tsx
+  FinanceOnly / HrOnly guard components, and both nav-menu filter blocks
+  (financeOnly/hrOnly), allow "finance_manager" / "hr_manager" respectively.
+- components/finance-page.tsx and components/hr-page.tsx
+  Grant write access to finance_manager/hr_manager, not just superadmin.
+
+====================================================================
+PHASE 2 — Gzip compression on API responses
+====================================================================
+- artifacts/api-server/src/lib/gzip-json.ts — full middleware implementation.
+- artifacts/api-server/src/app.ts — app.use("/api", gzipJson()); mounted
+  before the main router.
+
+====================================================================
+PHASE 3 — Organization Settings (white-label identity system)
+====================================================================
+Backend:
+- artifacts/api-server/src/lib/org-settings.ts — OrgSettings type
+  (companyName, supportEmail, ticketPrefix, emailSignature, primaryColor,
+  logoUrl), DEFAULT_ORG_SETTINGS, normalizeTicketPrefix, isHslTriplet,
+  withDefaults, parseOrgSettings.
+- artifacts/api-server/src/routes/org-settings.ts — GET /org-settings is
+  PUBLIC (no sign-in). PUT /org-settings is Cloud-Administrator-only
+  (role === "superadmin"). Exports an orgSettings() async function that
+  other files import.
+
+Frontend:
+- components/org-settings-page.tsx — full settings form (company name,
+  support email, ticket prefix, logo URL, brand color with live preview
+  swatch, e-mail signature), Cloud Administrator only.
+- App.tsx — a "/org-settings" route (CloudOnly-guarded like
+  "/cloud-administrator"), plus a nav item in the Cloud Control group.
+- lib/api-client-react.ts — exports useGetOrgSettings, useUpdateOrgSettings,
+  and a useCompanyName() hook (returns saved name, falls back to
+  "Digi-Touch" only if nothing was ever saved).
+
+Wiring — the company name must be ACTUALLY USED (not just defined) in:
+- App.tsx: sidebar footer, access-blocked/suspended screens, ticket panel
+  department fallback
+- components/landing-card.tsx, components/auth-lamp-scene.tsx (sign-in/
+  sign-up/start screens)
+- components/portal.tsx (public support portal header/footer)
+- components/careers-page.tsx, components/assessment-page.tsx
+  (candidate-facing pages)
+- routes/org.ts, routes/app-requests.ts, routes/noc.ts, routes/shifts.ts,
+  routes/handover.ts, routes/traffic.ts, routes/complaints.ts,
+  routes/direction.ts, routes/offers.ts, routes/assessments.ts,
+  routes/public-careers.ts — every outgoing e-mail's "from name" and
+  greeting text
+- lib/support-inbox.ts, lib/noc-engine.ts — shared e-mail fallback name and
+  the seeded NOC auto-reply template
+
+Any of the above left as the literal hardcoded word "Digi-Touch" instead of
+reading the live setting = a MISS. Fix it using the real repo logic.
+
+====================================================================
+PHASE 4 — Recruitment / Hiring pipeline
+====================================================================
+- lib/recruitment.ts, routes/recruitment.ts, routes/interviews.ts,
+  lib/interviews.ts, routes/offers.ts (+ publicOfferRouter),
+  routes/assessments.ts (+ publicAssessmentRouter), lib/assessment-bank.ts,
+  routes/public-careers.ts (+ publicCareersRouter)
+- components/careers-page.tsx, components/recruitment-page.tsx,
+  components/offer-page.tsx, components/assessment-page.tsx
+Full pipeline: public careers page → application → interview scheduling
+(with .ics calendar invites) → online assessment → offer letter/agreement
+with secure token link → onboarding. All stages, not a subset.
+
+====================================================================
+PHASE 5 — Music / Sound Studio
+====================================================================
+- lib/music-engine.ts — bundled library engine (fast start, prefetch,
+  no dropped clicks)
+- components/sound-dock.tsx — Sound Studio UI (now-playing card, Melody/
+  Library/My music tabs, folder chips, track list, volume, alert sounds)
+- assets/music/ (vita-mahjong, dopamine, serotonin folders)
+- Cross-check against MUSIC-LIBRARY.md at the repo root — match it exactly,
+  including the Library tab.
+
+====================================================================
+PHASE 6 — AI Assistant + Meeting AI
+====================================================================
+- routes/assistant.ts — POST /assistant/ask, POST /assistant/confirm,
+  GET /insights
+- routes/meeting-ai.ts — /meetings/:id/ai/start, /ai/stop, /ai/ask,
+  /ai/ask-stream, /ai/report, /ai/summary.md, /ai/segments, GET /ai/state,
+  /ai/segments, /ai/export (full meeting transcription/summary/Q&A system)
+- Matching frontend component(s) that call these routes must be present and
+  wired up exactly as in the repo, not omitted or stubbed.
+
+====================================================================
+PHASE 7 — Support Brain + Knowledge Base
+====================================================================
+- lib/support-brain.ts, lib/support-brain-lex.ts, lib/support-brain-text.ts,
+  lib/ai-triage-llm.ts — the AI layer that reads tickets/messages and
+  suggests triage/replies (TRIAGE_AI_MODEL env var). Must be the real
+  implementation, not a mock AI response.
+- routes/kb-starter.ts, lib/kb-starter.ts — the knowledge-base layer
+  Support Brain draws from.
+
+====================================================================
+PHASE 8 — Sidebar nav tree, UI and CSS: LATEST version only
+====================================================================
+- lib/nav-structure.ts — current grouping of every sidebar item (Platform/
+  Admin, Cloud Control, etc.), including the "/org-settings" entry.
+- App.tsx — nav items array and legacyNavGroups(), with every item flag
+  (cloudOnly, financeOnly, hrOnly, executiveOnly, performanceOnly) exactly
+  as currently written.
+- index.css, components/assurance-ui.css, components/search-launcher.css —
+  use these exact, current stylesheets. Do not regenerate CSS from scratch
+  or guess colors/spacing — copy the real files.
+
+====================================================================
+PHASE 9 — Team Chat "WhatsApp style" bubble appearance
+====================================================================
+- components/appearance-panel.tsx — chat appearance setting with a "Soft
+  corner" option described as "Warm, WhatsApp-inspired" bubble styling.
+- index.css (Team Chat section, ~line 541) — bubbles that fit their text
+  like WhatsApp, colours that follow light/dark mode. Match exactly.
+
+====================================================================
+PHASE 10 — Master cross-check against the repo's OWN source of truth
+====================================================================
+The phases above are not the full feature list — they are the parts that
+were specifically found missing before. To catch anything else:
+
+1. Open artifacts/api-server/src/routes/index.ts. This file imports and
+   mounts EVERY feature router in the backend (~70 of them), each with a
+   comment explaining what it is. Treat every import/router.use() line as
+   a required feature.
+2. Open the artifacts/docs/ folder — it has a design document for almost
+   every major feature (ALARIS-HUB.md, WAR-ROOM.md, CHANGE-MANAGEMENT.md,
+   the 4 MESSAGING-ASSURANCE*.md files, CAREERS-ASSESSMENTS.md,
+   FINANCE-HR-DIRECTION.md, PERFORMANCE.md, TRAFFIC-MONEY.md,
+   UTILITY-CENTER.md, KB-STARTER.md, GLOBAL-SEARCH.md, AUTO-WEBHOOK.md,
+   APP-REQUESTS-AND-ROLES.md, NOC-PLATFORM-BLUEPRINT.md,
+   RUNBOOKS-WAR-ROOM.md, and the rest). Read every file in it and verify
+   your rebuild matches what each one describes.
+3. Cross-reference: every router in routes/index.ts should have a matching
+   frontend page/component under operation-database-system/src/components/
+   and a reachable nav entry. A backend route with no reachable frontend
+   page is a miss — report it.
+4. Produce ONE final table, one row per router/feature from routes/index.ts,
+   columns: [Feature name] [Backend route file] [Frontend page/component]
+   [Nav entry present? yes/no] [Status: DONE / PARTIAL / MISSING]. Do not
+   skip rows. Do not merge multiple features into one row.
+
+====================================================================
+FINAL REPORT FORMAT
+====================================================================
+After all 10 phases, give me:
+1. The per-phase tables (Phases 1-9).
+2. The full Phase 10 master table (one row per backend router).
+3. An explicit final line: either "Everything was rebuilt completely,
+   nothing was skipped, mocked, or left incomplete" — or a clear, honest
+   list of exactly what is still missing/partial and why.
+Do not tell me "done" unless it is actually true for every row above.

@@ -8,8 +8,22 @@ export class ApiError extends Error {
   }
 }
 
-const configuredBase = String(import.meta.env.VITE_API_BASE_URL ?? "").trim();
-const API_BASE = configuredBase.replace(/\/$/, "") || "/api";
+function resolveApiBase(): string {
+  const configured = String(import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/$/, "");
+  if (!configured) return "/api";
+  if (configured.startsWith("/")) return configured;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.hostname.toLowerCase() === "your-api.example.com") {
+      return "/api";
+    }
+    return configured;
+  } catch {
+    return "/api";
+  }
+}
+
+const API_BASE = resolveApiBase();
 
 function buildUrl(path: string) {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -43,6 +57,20 @@ export async function apiFetch<T>(
   headers.set("Accept", "application/json");
   const did = deviceId();
   if (did) headers.set("X-Device-Id", did);
+  try {
+    const uid = window.localStorage.getItem("dt_local_uid");
+    if (uid && uid !== "signed_out") {
+      if (!headers.has("X-Local-User")) headers.set("X-Local-User", uid);
+      const rawAccs = window.localStorage.getItem("dt_local_accounts_v1");
+      if (rawAccs && !headers.has("X-Local-Profile")) {
+        const list = JSON.parse(rawAccs) as Array<{ id?: string; name?: string; email?: string }>;
+        const match = Array.isArray(list) ? list.find((a) => a.id === uid) : undefined;
+        if (match?.email) headers.set("X-Local-Profile", encodeURIComponent(JSON.stringify(match)));
+      }
+    }
+  } catch {
+    /* ignore */
+  }
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

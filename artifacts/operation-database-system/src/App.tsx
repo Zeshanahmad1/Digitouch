@@ -6,6 +6,8 @@ import { meetingInView, sortMeetings, viewForNewMeeting } from "@/lib/meeting-wi
 import { PeopleSidebar } from "./components/people-sidebar";
 import { CommunicationsDock } from "./components/comm-dock";
 import ManagementCenter from "./components/management-center";
+import { resolveBrandLogo, useApplyOrgBranding } from "@/lib/org-branding";
+import { applySidebarAccent, getStoredSidebarAccent } from "@/components/ui-prefs-controls";
 // @ts-nocheck -- this file is written against the real generated
 // "@workspace/api-client-react" types (exact response shapes). The local
 // shim in src/lib/api-client-react.ts returns loosely-typed data instead,
@@ -179,6 +181,7 @@ const InsightsPage = lazy(() => import("@/components/insights-page"));
 const AssistantWidget = lazy(() => import("@/components/assistant-widget"));
 const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
 const OrgSettingsPage = lazy(() => import("@/components/org-settings-page"));
+const EnterpriseChat = lazy(() => import("@/components/enterprise-chat"));
 import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
 import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
@@ -274,6 +277,7 @@ import {
   useCreateReplyTemplate,
   useCreateTicket,
   useCompanyName,
+  useGetOrgSettings,
   useDeleteDatabase,
   useDeleteDatabaseRow,
   useArchiveConversation,
@@ -1149,7 +1153,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           onClick={() => setMobileOpen(false)}
           data-testid="link-profile"
         >
-          <UserAvatar name={displayName} size={36} />
+          <UserAvatar name={displayName} imageUrl={me?.avatarUrl ?? undefined} size={36} />
           <div>
             <strong>{displayName}</strong>
             <small>{me ? (String(me.designation ?? "").trim() || (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role))) : "Operator"}</small>
@@ -1352,7 +1356,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             </button>
             <GlobalNotificationCenter />
             <Link href="/profile" className="sb-profile" title="View your profile">
-              <UserAvatar name={displayName} size={32} />
+              <UserAvatar name={displayName} imageUrl={me?.avatarUrl ?? undefined} size={32} />
               <div>
                 <strong>{displayName}</strong>
                 <small>{me ? (me.role === "member" && me.nocLevel ? "NOC Agent" : roleLabel(me.role)) : "Operator"}</small>
@@ -2171,6 +2175,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
   const me = useCurrentMember();
   const isAdmin = useIsAdmin();
   const companyName = useCompanyName();
+  const { data: orgSettings } = useGetOrgSettings();
 
   const list = useListTickets({
     query: {
@@ -2274,6 +2279,9 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
     try { const v = JSON.parse(localStorage.getItem("ops-ticket-views") || "[]"); return Array.isArray(v) ? v.slice(0, 12) : []; } catch { return []; }
   });
+  const [viewPromptMode, setViewPromptMode] = useState<"save" | "delete" | null>(null);
+  const [viewDraftName, setViewDraftName] = useState("");
+  const [ticketActionError, setTicketActionError] = useState<string | null>(null);
   const persistViews = (next: SavedView[]) => { setSavedViews(next); try { localStorage.setItem("ops-ticket-views", JSON.stringify(next)); } catch { /* storage unavailable */ } };
   const isOverdueTicket = (t: any) => slaState(t.createdAt, t.priority, t.status)?.tone === "overdue";
   const slaDueAt = (t: any) => Date.parse(t.createdAt) + (SLA_HOURS[t.priority] ?? SLA_HOURS.medium) * 3_600_000;
@@ -2459,7 +2467,7 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
         queryKey: getListTicketsQueryKey(),
       });
     } catch (error) {
-      window.alert(
+      setTicketActionError(
         error instanceof Error
           ? error.message
           : "Some tickets could not be deleted.",
@@ -2799,15 +2807,23 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                     type="button"
                     className={toolbarButtonClass}
                     onClick={() => {
-                      const name = window.prompt("Name this view (for example: My urgent open)")?.trim().slice(0, 40);
-                      if (!name) return;
-                      persistViews([{ name, filter, priority: priorityFilter, search: searchText, sort: sortBy, smart: smartView }, ...savedViews.filter((v) => v.name !== name)].slice(0, 12));
+                      setViewDraftName("");
+                      setViewPromptMode((m) => (m === "save" ? null : "save"));
                     }}
                   >
                     Save view
                   </button>
                   {savedViews.length > 0 && (
-                    <button type="button" className={toolbarButtonClass} onClick={() => { const name = window.prompt(`Delete which view? (${savedViews.map((v) => v.name).join(", ")})`)?.trim(); if (name) persistViews(savedViews.filter((v) => v.name !== name)); }}>Delete view</button>
+                    <button
+                      type="button"
+                      className={toolbarButtonClass}
+                      onClick={() => {
+                        setViewDraftName(savedViews[0]?.name ?? "");
+                        setViewPromptMode((m) => (m === "delete" ? null : "delete"));
+                      }}
+                    >
+                      Delete view
+                    </button>
                   )}
                   <button type="button" className={toolbarButtonClass} onClick={() => void list.refetch()}>Refresh</button>
                   <button
@@ -2830,6 +2846,58 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                   </button>
                 </span>
               </div>
+              {ticketActionError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-bold text-destructive">
+                  <span>{ticketActionError}</span>
+                  <button type="button" onClick={() => setTicketActionError(null)} className="underline">Dismiss</button>
+                </div>
+              )}
+              {viewPromptMode === "save" && (
+                <form
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const name = viewDraftName.trim().slice(0, 40);
+                    if (!name) return;
+                    persistViews([{ name, filter, priority: priorityFilter, search: searchText, sort: sortBy, smart: smartView }, ...savedViews.filter((v) => v.name !== name)].slice(0, 12));
+                    setViewPromptMode(null);
+                    setViewDraftName("");
+                  }}
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label="Saved view name"
+                    placeholder="View name (e.g. My urgent open)"
+                    value={viewDraftName}
+                    onChange={(e) => setViewDraftName(e.target.value)}
+                    className="min-w-[200px] flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs"
+                  />
+                  <button type="submit" className={toolbarButtonClass}>Save</button>
+                  <button type="button" className={toolbarButtonClass} onClick={() => setViewPromptMode(null)}>Cancel</button>
+                </form>
+              )}
+              {viewPromptMode === "delete" && savedViews.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs">
+                  <span className="font-bold text-muted-foreground">Delete saved view:</span>
+                  {savedViews.map((v) => (
+                    <button
+                      key={v.name}
+                      type="button"
+                      onClick={() => {
+                        const next = savedViews.filter((x) => x.name !== v.name);
+                        persistViews(next);
+                        if (!next.length) setViewPromptMode(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1 font-bold text-destructive hover:bg-destructive/15"
+                    >
+                      <span>{v.name}</span>
+                      <X size={12} />
+                    </button>
+                  ))}
+                  <button type="button" className={toolbarButtonClass} onClick={() => setViewPromptMode(null)}>Done</button>
+                </div>
+              )}
             </>
           );
         })()}
@@ -3340,7 +3408,10 @@ function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => voi
                         (me as any)?.department ?? `${companyName} NOC Department`,
                       ),
                       email: String(me?.email ?? ""),
-                      logoUrl: `${window.location.origin}${basePath}/digi-touch-logo.jpg`,
+                      logoUrl: (() => {
+                        const resolved = resolveBrandLogo(orgSettings?.logoUrl);
+                        return resolved.startsWith("/") ? `${window.location.origin}${resolved}` : resolved;
+                      })(),
                     }}
                     initialHtml={
                       reply
@@ -4218,6 +4289,7 @@ function Chat() {
     acc[r.id] = (conversations.data ?? []).filter((item: any) => roomOf(item) === r.id).length;
     return acc;
   }, {} as Record<Room, number>);
+  const [sendError, setSendError] = useState<string | null>(null);
   const filteredConversations = (conversations.data ?? []).filter((item: any) =>
     (!room || roomOf(item) === room) &&
     Boolean(item.archivedAt) === showArchived &&
@@ -4232,7 +4304,7 @@ function Chat() {
           void conversations.refetch();
         },
         onError: (error) =>
-          window.alert(error instanceof Error ? error.message : "Could not update archive state."),
+          setSendError(error instanceof Error ? error.message : "Could not update archive state."),
       },
     );
   };
@@ -4292,7 +4364,7 @@ function Chat() {
           });
         },
         onError: (error) => {
-          window.alert(
+          setSendError(
             error instanceof Error
               ? error.message
               : "Conversation could not be deleted.",
@@ -4304,7 +4376,7 @@ function Chat() {
   // "Clear chat": hides the history for me only; the other people keep theirs.
   const handleClearConversation = async () => {
     if (!active) return;
-    if (!window.confirm(`Clear this chat for you? "${active.name}" will look empty on your side only.`)) return;
+    if (!(await confirmDelete({ detail: `Clear "${active.name}" on your side only` }))) return;
     try {
       await apiFetch(`/chat/conversations/${active.id}/clear`, { method: "POST" });
       void apiFetch(`/chat/conversations/${active.id}/read`, { method: "POST" }).catch(() => undefined);
@@ -4313,7 +4385,7 @@ function Chat() {
       void qc.invalidateQueries({ queryKey: ["comm-conversations"] });
       void qc.invalidateQueries({ queryKey: ["dm-messages", active.id] });
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "The chat could not be cleared.");
+      setSendError(error instanceof Error ? error.message : "The chat could not be cleared.");
     }
   };
   const remove = useDeleteMessage();
@@ -4415,7 +4487,6 @@ function Chat() {
     reader.readAsDataURL(file);
   };
 
-  const [sendError, setSendError] = useState<string | null>(null);
   const submitMessage = () => {
     if (!body.trim() || !active || send.isPending) return;
     setSendError(null);
@@ -6676,6 +6747,11 @@ function AccountGuard({ children }: { children: React.ReactNode }) {
 }
 
 function AppRouter() {
+  useApplyOrgBranding();
+  useEffect(() => {
+    const acc = getStoredSidebarAccent();
+    if (acc) applySidebarAccent(acc);
+  }, []);
   return (
     <ErrorBoundary>
       <MaintenanceGuard>
@@ -6757,8 +6833,10 @@ function AppRouter() {
           path="/chat"
           component={() => (
             <ProtectedPage>
-              <div className="saas-surface">
-                <Chat />
+              <div className="saas-surface h-full">
+                <Suspense fallback={<PageSkeleton />}>
+                  <EnterpriseChat />
+                </Suspense>
               </div>
             </ProtectedPage>
           )}

@@ -1,25 +1,44 @@
-/** Calendar helpers for the meetings view. Weeks start on Monday. Pure and unit-tested. */
-export type Dated = { id: number; scheduledAt?: string | null };
-
-export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-export const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-export const startOfWeek = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
-export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-/** 6 weeks x 7 days grid that contains the whole month, starting on Monday. */
-export function monthGrid(year: number, month: number): Date[] {
-  const first = startOfWeek(new Date(year, month, 1));
-  return Array.from({ length: 42 }, (_, i) => addDays(first, i));
+export function dayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-export function groupByDay<T extends Dated>(items: T[]): Map<string, T[]> {
-  const map = new Map<string, T[]>();
-  for (const it of items) {
-    const t = Date.parse(String(it.scheduledAt ?? ""));
-    if (!Number.isFinite(t)) continue;
-    const key = dayKey(new Date(t));
-    map.set(key, [...(map.get(key) ?? []), it].sort((a, b) => Date.parse(String(a.scheduledAt)) - Date.parse(String(b.scheduledAt))));
+export function addDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function sameDay(a: Date, b: Date): boolean {
+  return dayKey(a) === dayKey(b);
+}
+
+export function startOfWeek(date: Date): Date {
+  const d = new Date(date);
+  const diff = d.getDay();
+  d.setDate(d.getDate() - diff);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+export function monthGrid(anchor: Date): Date[] {
+  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const start = startOfWeek(first);
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}
+
+export function groupByDay<T>(items: T[], getDate: (item: T) => string | Date | null | undefined): Record<string, T[]> {
+  const map: Record<string, T[]> = {};
+  for (const item of items ?? []) {
+    const raw = getDate(item);
+    if (!raw) continue;
+    const d = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(d.getTime())) continue;
+    const k = dayKey(d);
+    if (!map[k]) map[k] = [];
+    map[k].push(item);
   }
   return map;
 }

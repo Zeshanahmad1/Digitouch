@@ -43,7 +43,12 @@ router.get("/org-settings", async (_req: Request, res: Response) => {
 router.put("/org-settings", async (req: Request, res: Response) => {
   const a = me(req);
   if (!a) { res.status(401).json({ error: "Sign in required." }); return; }
-  if (a.role !== "superadmin") { res.status(403).json({ error: "Only the Cloud Administrator can change organization settings." }); return; }
+  if (a.role !== "superadmin") {
+    if (a.role !== "super_admin" && a.role !== "admin") {
+      res.status(403).json({ error: "Only administrators can change organization settings." });
+      return;
+    }
+  }
   const parsed = parseOrgSettings(req.body, false);
   if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
   const row = await currentRow();

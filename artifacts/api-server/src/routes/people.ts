@@ -17,7 +17,8 @@
  */
 import { displayName } from "../lib/display-name";
 import { Router, type IRouter, type Request, type Response } from "express";
-import { clerkClient, getAuth } from "@clerk/express";
+import { clerkClient } from "@clerk/express";
+import { getAuthCompat as getAuth } from "../lib/auth-compat";
 import { activity, canViewConversation, create, markConversationDelivered, one, records, remove, update, withDates, type Stored } from "./operation";
 import { isConnected, publish, publishTo } from "../lib/realtime";
 import {
@@ -148,14 +149,18 @@ router.get("/users/active-agents", async (req, res): Promise<void> => {
   const list = people.map((m) => {
     const seen = Date.parse(String(m.payload.lastSeenAt ?? ""));
     const phone = normalizePhone(m.payload.phone);
+    const customAvatar = String(m.payload.avatarUrl ?? "").trim();
     return {
       id: m.id,
       name: nameOf(m),
+      email: String(m.payload.email ?? ""),
       role: String(m.payload.role ?? "member"),
       jobTitle: String(m.payload.jobTitle ?? ""),
+      designation: String(m.payload.designation ?? m.payload.jobTitle ?? "").trim() || null,
       // Used by Team chat's room picker to offer the right people for the Leaders / NOC / Managers rooms.
       nocLevel: String(m.payload.nocLevel ?? "").trim() || null,
-      imageUrl: images.get(String(m.payload.clerkUserId ?? "")) ?? null,
+      imageUrl: customAvatar || images.get(String(m.payload.clerkUserId ?? "")) || null,
+      avatarUrl: customAvatar || null,
       online: isConnected(m.id) || (Number.isFinite(seen) && now - seen <= 90_000),
       lastSeenAt: String(m.payload.lastSeenAt ?? "") || null,
       statusPreset: String(m.payload.statusPreset ?? "available"),

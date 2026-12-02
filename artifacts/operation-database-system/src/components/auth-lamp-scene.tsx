@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AUTH_LAMP_CSS } from "@/lib/auth-lamp-css";
 import { LegalNotice } from "@/components/legal";
-import { useCompanyName } from "@/lib/api-client-react";
+import { useCompanyName, useGetOrgSettings } from "@/lib/api-client-react";
+import { LOGO_FALLBACK_SVG, resolveBrandLogo } from "@/lib/org-branding";
 
 type Fly = { id: number; style: CSSProperties };
 
@@ -99,8 +100,10 @@ const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
  * - The switch under the lamp turns the light and the fireflies on/off (remembered in this browser).
  * - The form column scrolls on its own, so long forms are never clipped.
  */
-export function AuthLampScene({ children, logoSrc = `${BASE}/digi-touch-logo.jpg` }: { children: ReactNode; logoSrc?: string }) {
+export function AuthLampScene({ children, logoSrc }: { children: ReactNode; logoSrc?: string }) {
   const companyName = useCompanyName();
+  const { data } = useGetOrgSettings();
+  const resolvedLogo = logoSrc || resolveBrandLogo(data?.logoUrl);
   const flies = useMemo(() => makeFireflies(), []);
   const [on, setOn] = useState(true);
   useEffect(() => {
@@ -135,10 +138,17 @@ export function AuthLampScene({ children, logoSrc = `${BASE}/digi-touch-logo.jpg
       </div>
       <div className="dt-auth-scroll">
         <div className="dt-auth-col">
-          <img className="dt-auth-brand" src={logoSrc} alt={companyName} />
+          <img
+            className="dt-auth-brand"
+            src={resolvedLogo}
+            alt={companyName}
+            onError={(e) => {
+              if (e.currentTarget.src !== LOGO_FALLBACK_SVG) e.currentTarget.src = LOGO_FALLBACK_SVG;
+            }}
+          />
           <div className="dt-auth-card">{children}</div>
           <p className="dt-auth-credit">By signing in or creating an account you agree to the Terms &amp; Privacy below.</p>
-          <p className="dt-auth-credit"><LegalNotice /></p>
+          <div className="dt-auth-credit"><LegalNotice /></div>
         </div>
       </div>
       <div className="dt-auth-switch-wrap">

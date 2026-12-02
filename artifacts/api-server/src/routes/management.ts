@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
-import { getAuth, clerkClient } from "@clerk/express";
+import { clerkClient } from "@clerk/express";
+import { getAuthCompat as getAuth } from "../lib/auth-compat";
 import { db, operationRecordsTable } from "@workspace/db";
 import { bumpRecords, cachedRead } from "../lib/records-cache";
 import { touchAgentActivity } from "../lib/noc-engine";

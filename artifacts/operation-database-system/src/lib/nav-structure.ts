@@ -66,6 +66,7 @@ export const NAV_ALIASES: Record<string, string> = {
   "/team": "personnel roles members staff",
   "/translator": "translate translation language",
   "/web-search": "search google web internet lookup answer perplexity ask",
+  "/org-settings": "organization settings company branding profile ticketing generators white-label tenant",
 };
 export const matchesNav = (label: string, href: string, query: string): boolean => {
   const q = query.trim().toLowerCase();

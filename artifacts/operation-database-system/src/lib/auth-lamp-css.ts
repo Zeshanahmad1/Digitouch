@@ -35,7 +35,56 @@ export const AUTH_LAMP_CSS = `
 .dt-auth-brand { display: block; width: 84px; height: auto; max-height: 92px; margin: 0 0 1rem; object-fit: contain; border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 10px 30px -8px rgba(0, 0, 0, .8), 0 0 24px -4px rgba(250, 204, 21, .25); }
 .dt-auth-card { position: relative; width: 100%; }
-.dt-auth-credit { margin: 1rem 0 0; text-align: center; font-size: 11px; color: #71717a; }
+.dt-auth-credit { margin: .85rem 0 0; text-align: center; font-size: 11px; line-height: 1.5; color: rgba(226, 232, 240, .74); }
+.dt-auth-credit a, .dt-auth-credit button { color: #f8fafc; background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.dt-auth-local { width: 100%; padding: 1.75rem 1.75rem 1.4rem; background: rgba(24, 24, 27, .82); color: #f4f4f5;
+  border: 2px solid rgba(255, 255, 255, .09); border-radius: 18px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .75), 0 0 0 1px rgba(250, 204, 21, .05); }
+.dt-auth-local-kicker { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #facc15; text-align: center; }
+.dt-auth-local-title { margin: .45rem 0 0; font-size: 1.5rem; line-height: 1.2; font-weight: 800; letter-spacing: -.02em; color: #fafafa; text-align: center; }
+.dt-auth-local-sub { margin: .5rem auto 0; max-width: 38ch; font-size: 12.5px; line-height: 1.55; color: #a1a1aa; text-align: center; }
+.dt-auth-local-form { margin-top: 1.25rem; display: grid; gap: .9rem; }
+.dt-auth-local-field { display: grid; gap: .4rem; text-align: left; }
+.dt-auth-local-label { font-size: 12px; font-weight: 600; color: #e4e4e7; }
+.dt-auth-local .dt-auth-local-input { width: 100%; min-height: 42px; padding: .6rem .9rem .6rem 2.6rem; font: inherit; font-size: 14px; font-weight: 500;
+  color: #f4f4f5 !important; caret-color: #facc15; background-color: rgba(39, 39, 42, .92) !important;
+  border: 2px solid rgba(255, 255, 255, .1) !important; border-radius: 10px !important; box-shadow: none;
+  background-repeat: no-repeat; background-position: .85rem center; background-size: 16px 16px;
+  transition: border-color .15s ease, box-shadow .15s ease; }
+.dt-auth-local .dt-auth-local-input.is-name {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
+.dt-auth-local .dt-auth-local-input.is-email {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='m22 7-10 6L2 7'/%3E%3C/svg%3E"); }
+.dt-auth-local .dt-auth-local-input::placeholder { color: #71717a !important; opacity: 1 !important; }
+.dt-auth-local .dt-auth-local-input:hover:not(:disabled) { border-color: rgba(255, 255, 255, .22) !important; }
+.dt-auth-local .dt-auth-local-input:focus { border-color: #facc15 !important; box-shadow: 0 0 0 3px rgba(250, 204, 21, .22) !important; outline: none !important; }
+.dt-auth-local .dt-auth-local-input:-webkit-autofill,
+.dt-auth-local .dt-auth-local-input:-webkit-autofill:hover,
+.dt-auth-local .dt-auth-local-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4f4f5 !important; caret-color: #facc15;
+  -webkit-box-shadow: 0 0 0 1000px #27272a inset !important; box-shadow: 0 0 0 1000px #27272a inset !important; }
+.dt-auth-local-err { margin: 0; padding: .55rem .75rem; border-radius: 10px; font-size: 12px; font-weight: 600;
+  color: #fca5a5; background: rgba(248, 113, 113, .12); border: 2px solid rgba(248, 113, 113, .35); }
+.dt-auth-local-submit { width: 100%; min-height: 42px; padding: .68rem 1rem; border: 0; border-radius: 10px;
+  background: #facc15; color: #1a1405; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 6px 18px -6px rgba(250, 204, 21, .55); transition: background .2s ease, opacity .2s ease; }
+.dt-auth-local-submit:hover:not(:disabled) { background: #fde047; }
+.dt-auth-local-submit:focus-visible { outline: 2px solid #facc15; outline-offset: 3px; }
+.dt-auth-local-submit:disabled { opacity: .55; cursor: not-allowed; }
+.dt-auth-local-saved { margin-top: 1.15rem; padding-top: 1rem; border-top: 2px solid rgba(255, 255, 255, .09); }
+.dt-auth-local-saved-title { margin: 0 0 .5rem; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #a1a1aa; }
+.dt-auth-local-saved-list { display: grid; gap: .45rem; }
+.dt-auth-local-saved-btn { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .75rem; padding: .55rem .75rem;
+  border-radius: 10px; border: 2px solid rgba(255, 255, 255, .09); background: rgba(39, 39, 42, .72); color: #f4f4f5; text-align: left;
+  font: inherit; font-size: 12.5px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.dt-auth-local-saved-btn:hover:not(:disabled) { background: rgba(63, 63, 70, .9); border-color: rgba(250, 204, 21, .45); }
+.dt-auth-local-saved-name { font-weight: 700; color: #fafafa; }
+.dt-auth-local-saved-mail { font-size: 11px; color: #a1a1aa; }
+.dt-auth-local-saved-go { font-size: 11.5px; font-weight: 700; color: #facc15; white-space: nowrap; }
+.dt-auth-local-foot { margin: 1.1rem 0 0; padding-top: .9rem; border-top: 2px solid rgba(255, 255, 255, .09);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem; font-size: 12px; color: #a1a1aa; }
+.dt-auth-local-link { color: #facc15; font-weight: 700; text-decoration: none; }
+.dt-auth-local-link:hover { text-decoration: underline; }
 .dt-auth-switch-wrap { position: absolute; z-index: 3; left: calc(var(--lamp-left) + var(--lamp-h) / 3); bottom: 1.1rem; transform: translateX(-50%); }
 .dt-auth-switch { position: relative; display: inline-flex; align-items: center; gap: .6rem; padding: .45rem .85rem .45rem .5rem; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
   color: #e4e4e7; background: rgba(24, 24, 27, .85); border: 2px solid rgba(255, 255, 255, .12); border-radius: 999px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }

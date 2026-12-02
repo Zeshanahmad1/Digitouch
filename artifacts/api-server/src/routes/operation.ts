@@ -2,7 +2,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { displayName } from "../lib/display-name";
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request } from "express";
-import { getAuth, clerkClient } from "@clerk/express";
+import { clerkClient } from "@clerk/express";
+import { getAuthCompat as getAuth, getLocalProfile, hasClerkConfigured } from "../lib/auth-compat";
 import { db, operationRecordsTable } from "@workspace/db";
 import { bumpRecords, cachedRead } from "../lib/records-cache";
 import {
@@ -104,6 +105,7 @@ router.use(async (req, res, next) => {
   try {
     (req as Request & { member?: unknown }).member = await currentMember(
       auth.userId,
+      req,
     );
   } catch (err) {
     const reason = err instanceof Error ? err.message : "";
@@ -201,6 +203,7 @@ function memberView(record: Stored): Payload {
     status: record.payload.status ?? "active",
     nocLevel: resolveAssignedNocLevel(record.payload.nocLevel, record.payload.levelKey),
     designation: record.payload.designation ?? "",
+    avatarUrl: String(record.payload.avatarUrl ?? "").trim() || null,
     teamIds: Array.isArray(record.payload.teamIds) ? record.payload.teamIds : [],
     availability: record.payload.availability ?? "available",
     lastSeenAt: record.payload.lastSeenAt ?? null,
@@ -477,7 +480,7 @@ function storedRoleRank(role: unknown): number {
   return rank[String(role ?? "member")] ?? 0;
 }
 
-async function currentMember(userId: string): Promise<Stored> {
+async function currentMember(userId: string, req?: Request): Promise<Stored> {
   const all = await records("team-member");
   const byClerkId = all.find((item) => item.payload.clerkUserId === userId);
 
@@ -488,38 +491,60 @@ async function currentMember(userId: string): Promise<Stored> {
   let verifiedEmail = "";
   let verifiedEmails: string[] = [];
   let identityLookupSucceeded = false;
-  try {
-    const user = await clerkClient.users.getUser(userId);
-    identityLookupSucceeded = true;
-    const primary = user.emailAddresses.find(
-      (address) => address.id === user.primaryEmailAddressId,
-    );
-    const verifiedAddresses = user.emailAddresses.filter(
-      (address) => address.verification?.status === "verified",
-    );
-    const verifiedPrimary = verifiedAddresses.find(
-      (address) => address.id === user.primaryEmailAddressId,
-    );
-    verifiedEmails = [...new Set(
-      verifiedAddresses.map((address) => String(address.emailAddress ?? "").trim()).filter(Boolean),
-    )];
-    verifiedEmail = String(verifiedPrimary?.emailAddress ?? verifiedEmails[0] ?? "").trim();
-    email = String(primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? verifiedEmail).trim();
-    clerkFirstName = String(user.firstName ?? "").trim();
-    clerkLastName = String(user.lastName ?? "").trim();
-    name =
-      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
-      email ||
-      "New operator";
-  } catch {
-    // An already-linked identity may continue using its stored role during a
-    // temporary Clerk lookup outage. Never provision or link a new account
-    // from an unverified identity.
-    if (!byClerkId) {
-      throw new Error("Unable to verify this sign-in with Clerk. Account role was not changed.");
+  if (!hasClerkConfigured()) {
+    const localProf = getLocalProfile(userId, req);
+    if (localProf?.email) {
+      identityLookupSucceeded = true;
+      verifiedEmail = localProf.email;
+      verifiedEmails = [localProf.email];
+      email = localProf.email;
+      name = localProf.name || localProf.email;
+      const parts = name.split(/\s+/).filter(Boolean);
+      clerkFirstName = parts[0] ?? "";
+      clerkLastName = parts.slice(1).join(" ");
+    } else if (byClerkId) {
+      identityLookupSucceeded = true;
+      name = String(byClerkId.payload.name ?? "New operator");
+      email = String(byClerkId.payload.email ?? "");
+      verifiedEmail = email.trim().toLowerCase();
+      verifiedEmails = verifiedEmail ? [verifiedEmail] : [];
+    } else {
+      throw new Error("A verified email is required to create a team-member profile safely.");
     }
-    name = String(byClerkId.payload.name ?? "New operator");
-    email = String(byClerkId.payload.email ?? "");
+  } else {
+    try {
+      const user = await clerkClient.users.getUser(userId);
+      identityLookupSucceeded = true;
+      const primary = user.emailAddresses.find(
+        (address) => address.id === user.primaryEmailAddressId,
+      );
+      const verifiedAddresses = user.emailAddresses.filter(
+        (address) => address.verification?.status === "verified",
+      );
+      const verifiedPrimary = verifiedAddresses.find(
+        (address) => address.id === user.primaryEmailAddressId,
+      );
+      verifiedEmails = [...new Set(
+        verifiedAddresses.map((address) => String(address.emailAddress ?? "").trim()).filter(Boolean),
+      )];
+      verifiedEmail = String(verifiedPrimary?.emailAddress ?? verifiedEmails[0] ?? "").trim();
+      email = String(primary?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? verifiedEmail).trim();
+      clerkFirstName = String(user.firstName ?? "").trim();
+      clerkLastName = String(user.lastName ?? "").trim();
+      name =
+        [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+        email ||
+        "New operator";
+    } catch {
+      // An already-linked identity may continue using its stored role during a
+      // temporary Clerk lookup outage. Never provision or link a new account
+      // from an unverified identity.
+      if (!byClerkId) {
+        throw new Error("Unable to verify this sign-in with Clerk. Account role was not changed.");
+      }
+      name = String(byClerkId.payload.name ?? "New operator");
+      email = String(byClerkId.payload.email ?? "");
+    }
   }
 
   const normalizeEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
@@ -640,12 +665,19 @@ async function currentMember(userId: string): Promise<Stored> {
   if (!identityLookupSucceeded || !verifiedEmail) {
     throw new Error("A verified email is required to create a team-member profile safely.");
   }
+  const hasCloudAdmin = all.some((item) => item.payload.role === "superadmin");
+  const isFirstCloudAdmin = isPlatformOwnerAccount || isOwnerEmail || !hasCloudAdmin;
+  const bootstrapRole: Role = isFirstCloudAdmin ? "superadmin" : resolveBootstrapRole(verifiedEmail);
+  const isCloudAdminBootstrap = bootstrapRole === "superadmin";
   return create("team-member", {
     clerkUserId: userId,
     name,
     ...(clerkFirstName || clerkLastName ? { firstName: clerkFirstName, lastName: clerkLastName } : {}),
     email: verifiedEmail,
-    role: isPlatformOwnerAccount ? "superadmin" : resolveBootstrapRole(verifiedEmail),
+    role: bootstrapRole,
+    ...(isCloudAdminBootstrap
+      ? { designation: "Cloud Administrator" }
+      : { nocLevel: "l1", levelKey: "l1", designation: "Junior NOC Engineer" }),
     platformOwner: isPlatformOwnerAccount,
     status: "active",
     lastSeenAt: new Date().toISOString(),
@@ -1141,8 +1173,10 @@ router.post("/duplicate-analyses", async (req, res): Promise<void> => {
     (sum, pattern) => sum + pattern.duplicateCount,
     0,
   );
+  const rawBody = req.body as Record<string, unknown> | undefined;
+  const filename = String(parsed.data.name || rawBody?.filename || "upload.csv");
   const item = await create("duplicate-analysis", {
-    filename: parsed.data.filename,
+    filename,
     idColumn: parsed.data.idColumn,
     totalRows: parsed.data.rows.length,
     duplicateRows,
@@ -1152,7 +1186,7 @@ router.post("/duplicate-analyses", async (req, res): Promise<void> => {
   await activity(
     "Duplicate analysis completed",
     "duplicates",
-    parsed.data.filename,
+    filename,
   );
   res.status(201).json(withDates(item));
 });
@@ -3538,7 +3572,7 @@ router.patch(
       memberId: asId(req.params.memberId),
     });
     const requestedRole = typeof req.body?.role === "string" ? req.body.role : "";
-    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "director", "ceo", "superadmin", "read_only_member"]);
+    const allowedRoles = new Set<Role>(["member", "admin", "super_admin", "director", "ceo", "superadmin", "read_only_member", "finance_manager", "hr_manager"]);
     if (!params.success || !allowedRoles.has(requestedRole as Role)) {
       res.status(400).json({ error: "Invalid role update" });
       return;

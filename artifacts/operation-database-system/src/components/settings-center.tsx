@@ -1,10 +1,12 @@
-// @ts-nocheck
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useReverification, useUser } from "@clerk/react";
 import encodeQR from "qr";
 import { ProfileEditor } from "@/components/profile-editor";
 import { MobileVerification } from "@/components/verify-mobile";
-import { UiPrefsControls } from "@/components/ui-prefs-controls";
+import { BrandLogo } from "@/components/brand-logo";
+import { UiPrefsControls, applySidebarAccent } from "@/components/ui-prefs-controls";
+import { useGetOrgSettings } from "@/lib/api-client-react";
+import { useCurrentMemberState } from "@/hooks/use-current-member";
 import {
   UserCircle2,
   Palette,
@@ -24,11 +26,15 @@ import {
   Download,
   Eye,
   EyeOff,
+  Building2,
 } from "lucide-react";
+
+const OrgSettingsPage = lazy(() => import("@/components/org-settings-page"));
 
 type ThemePreference = "system" | "light" | "dark";
 type Section =
   | "profile"
+  | "organization"
   | "appearance"
   | "notifications"
   | "security"
@@ -127,9 +133,11 @@ function Select({ value, onChange, ariaLabel, children }: any) {
 
 export default function SettingsCenter() {
   const { isLoaded, user } = useUser();
+  const { member } = useCurrentMemberState();
+  const isCloudAdmin = member?.role === "superadmin";
   const [section, setSection] = useState<Section>(() => {
     const wanted = new URLSearchParams(window.location.search).get("section");
-    return ["profile", "appearance", "notifications", "security", "twofactor", "about"].includes(wanted ?? "")
+    return ["profile", "organization", "appearance", "notifications", "security", "twofactor", "about"].includes(wanted ?? "")
       ? (wanted as Section)
       : "profile";
   });
@@ -143,6 +151,10 @@ export default function SettingsCenter() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  const [confirmDisable2fa, setConfirmDisable2fa] = useState(false);
+  const [disableText, setDisableText] = useState("");
+  const { data: orgSettings } = useGetOrgSettings();
+  const companyName = String(orgSettings?.companyName ?? "").trim() || "Digi-Touch";
 
   const createTOTP = useReverification(() => user?.createTOTP());
   const verifyTOTP = useReverification((value: string) =>
@@ -166,6 +178,10 @@ export default function SettingsCenter() {
   useEffect(() => {
     if (settings.theme) emitTheme(settings.theme);
   }, [settings.theme]);
+
+  useEffect(() => {
+    document.body.dataset.density = settings.density;
+  }, [settings.density]);
 
   useEffect(() => {
     let cancelled = false;
@@ -195,6 +211,8 @@ export default function SettingsCenter() {
     setSettings(DEFAULTS);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(DEFAULTS));
     emitTheme(DEFAULTS.theme);
+    applySidebarAccent("");
+    document.body.dataset.density = DEFAULTS.density;
     setSaved(false);
   };
 
@@ -209,8 +227,8 @@ export default function SettingsCenter() {
       if (!resource)
         throw new Error("Clerk did not return a TOTP setup resource.");
       setTotp(resource);
-    } catch (err) {
-      const raw = err?.errors?.[0]?.longMessage || (err instanceof Error ? err.message : "");
+    } catch (err: unknown) {
+      const raw = (err as any)?.errors?.[0]?.longMessage || (err instanceof Error ? err.message : "");
       setError(
         /not (enabled|allowed)|strategy|disabled/i.test(raw)
           ? "Authenticator-app 2FA is not switched on for this app yet. In the Clerk Dashboard open Configure → User & authentication → Multi-factor and enable \"Authenticator application\"."
@@ -259,15 +277,17 @@ export default function SettingsCenter() {
   };
 
   const remove2FA = async () => {
-    const typed = window.prompt(
-      "Type DISABLE to turn off authenticator-app 2FA. You may be asked to confirm your password or a verification code.",
-    );
-    if (typed?.trim().toUpperCase() !== "DISABLE") return;
+    if (disableText.trim().toUpperCase() !== "DISABLE") {
+      setError("Type DISABLE to turn off authenticator-app 2FA.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       await disableTOTP();
       await user?.reload();
+      setConfirmDisable2fa(false);
+      setDisableText("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not disable 2FA.");
     } finally {
@@ -343,6 +363,14 @@ export default function SettingsCenter() {
               label="Profile"
               onClick={() => setSection("profile")}
             />
+            {isCloudAdmin && (
+              <SectionButton
+                active={section === "organization"}
+                icon={Building2}
+                label="Organization"
+                onClick={() => setSection("organization")}
+              />
+            )}
             <SectionButton
               active={section === "appearance"}
               icon={Palette}
@@ -387,32 +415,42 @@ export default function SettingsCenter() {
                 Control center
               </p>
               <h1 className="mt-2 text-3xl font-extrabold tracking-[-.04em]">
-                {section === "twofactor"
-                  ? "Two-factor authentication"
-                  : section === "appearance"
-                    ? "Appearance"
-                    : "Settings"}
+                {section === "profile"
+                  ? "Profile"
+                  : section === "organization"
+                    ? "Organization"
+                    : section === "appearance"
+                      ? "Appearance & Theme"
+                      : section === "notifications"
+                        ? "Notifications"
+                        : section === "security"
+                          ? "Security"
+                          : section === "twofactor"
+                            ? "Two-factor authentication"
+                            : "About workspace"}
               </h1>
               <p className="mt-2 text-sm text-muted-foreground">
                 Signed in as {userName}.
               </p>
             </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={resetSettings}
-                className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-extrabold hover:bg-muted"
-              >
-                <RotateCcw size={14} /> Reset
-              </button>
-              <button
-                type="button"
-                onClick={saveSettings}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground hover:brightness-110"
-              >
-                <Save size={14} /> {saved ? "Saved" : "Save"}
-              </button>
-            </div>
+            {section !== "organization" && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={resetSettings}
+                  className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-extrabold hover:bg-muted"
+                >
+                  <RotateCcw size={14} /> Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={saveSettings}
+                  className="inline-flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground hover:brightness-110"
+                >
+                  <Save size={14} /> {saved ? "Saved" : "Save"}
+                </button>
+              </div>
+            )}
           </div>
 
           {error && (
@@ -440,7 +478,7 @@ export default function SettingsCenter() {
                   <Select
                     ariaLabel="Timezone"
                     value={settings.timezone}
-                    onChange={(e) =>
+                    onChange={(e: any) =>
                       setSettings((v) => ({ ...v, timezone: e.target.value }))
                     }
                   >
@@ -454,7 +492,7 @@ export default function SettingsCenter() {
                   <Select
                     ariaLabel="Language"
                     value={settings.language}
-                    onChange={(e) =>
+                    onChange={(e: any) =>
                       setSettings((v) => ({ ...v, language: e.target.value }))
                     }
                   >
@@ -466,6 +504,19 @@ export default function SettingsCenter() {
                 </Row>
               </div>
             </section>
+          )}
+
+          {section === "organization" && (
+            isCloudAdmin ? (
+              <Suspense fallback={<div className="flex min-h-[300px] items-center justify-center text-sm text-muted-foreground"><Loader2 className="animate-spin mr-2" size={18} />Loading Organization Settings…</div>}>
+                <OrgSettingsPage />
+              </Suspense>
+            ) : (
+              <div className="rounded-2xl border border-border bg-card p-8 text-center text-muted-foreground space-y-2">
+                <p className="font-bold text-foreground">Restricted Access</p>
+                <p className="text-xs">Organization settings are only accessible by the Cloud Administrator.</p>
+              </div>
+            )
           )}
 
           {section === "appearance" && (
@@ -507,7 +558,7 @@ export default function SettingsCenter() {
                   <Select
                     ariaLabel="Display density"
                     value={settings.density}
-                    onChange={(e) =>
+                    onChange={(e: any) =>
                       setSettings((v) => ({ ...v, density: e.target.value }))
                     }
                   >
@@ -638,14 +689,42 @@ export default function SettingsCenter() {
                     </p>
                   </div>
                   {user?.totpEnabled ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void remove2FA()}
-                      className="rounded-xl border border-destructive/25 px-3 py-2 text-xs font-extrabold text-destructive hover:bg-destructive/5 disabled:opacity-50"
-                    >
-                      Disable 2FA
-                    </button>
+                    confirmDisable2fa ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          aria-label="Type DISABLE to confirm"
+                          placeholder="Type DISABLE"
+                          value={disableText}
+                          onChange={(e) => setDisableText(e.target.value)}
+                          className="w-32 rounded-xl border border-destructive/40 bg-background px-2.5 py-1.5 text-xs font-bold uppercase"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || disableText.trim().toUpperCase() !== "DISABLE"}
+                          onClick={() => void remove2FA()}
+                          className="rounded-xl bg-destructive px-3 py-2 text-xs font-extrabold text-destructive-foreground disabled:opacity-50"
+                        >
+                          Confirm disable
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setConfirmDisable2fa(false); setDisableText(""); }}
+                          className="rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { setError(""); setConfirmDisable2fa(true); }}
+                        className="rounded-xl border border-destructive/25 px-3 py-2 text-xs font-extrabold text-destructive hover:bg-destructive/5 disabled:opacity-50"
+                      >
+                        Disable 2FA
+                      </button>
+                    )
                   ) : (
                     <button
                       type="button"
@@ -842,14 +921,14 @@ export default function SettingsCenter() {
 
           {section === "about" && (
             <section className="rounded-2xl border border-border bg-background/60 p-6 text-center">
-              <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-violet-500 to-blue-600 text-xl font-black text-white">
-                OD
+              <div className="mx-auto flex justify-center">
+                <BrandLogo size={64} radius={16} />
               </div>
               <h2 className="mt-4 text-xl font-extrabold">
-                Digi-Touch Operations
+                {companyName} Operations
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                A secure operations workspace with Clerk-managed authentication.
+                Secure telecommunications & enterprise operations workspace.
               </p>
               <div className="mx-auto mt-6 grid max-w-lg grid-cols-2 overflow-hidden rounded-xl border border-border text-left text-xs">
                 <span className="border-b border-border p-3 text-muted-foreground">

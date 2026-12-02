@@ -1,14 +1,12 @@
 // artifacts/api-server/src/lib/realtime.ts
 /**
- * Tiny in-process pub/sub that feeds Server-Sent Events.
- *
- * SSE (not WebSocket) because it needs no extra dependency, passes through the
- * Vite/Replit proxy and the Clerk cookie unchanged, and the browser's
- * EventSource reconnects by itself. Single-process by design: if the API is
- * ever scaled to several instances, swap `publish` for a Redis/Postgres NOTIFY
- * fan-out; call sites stay the same.
+ * Dual real-time transport: Server-Sent Events (SSE) and WebSockets (/ws).
+ * Broadcasts events to all connected clients and supports targeted private
+ * message routing (publishTo) for private chats, typing pings, and calls.
  */
 import type { Response } from "express";
+import type { Server as HttpServer } from "node:http";
+import WebSocket, { WebSocketServer } from "ws";
 
 export type RealtimeEvent =
   | { type: "notice"; id: number; title: string; body: string; authorName: string; createdAt: string }
@@ -35,11 +33,15 @@ export type RealtimeEvent =
   // Broadcast, no private content
   | { type: "presence"; memberId: number; statusPreset: string; statusText: string }
   | { type: "channels-changed" }
-  | { type: "nodes-changed" };
+  | { type: "nodes-changed" }
+  | { type: "ready" };
 
 const clients = new Set<Response>();
-/** Which team member owns each connection (only set when the stream route knows who is connected). */
 const owners = new Map<Response, number>();
+
+// WebSocket clients
+const wsClients = new Set<WebSocket>();
+const wsOwners = new Map<WebSocket, number>();
 
 export function subscribe(res: Response, memberId?: number): () => void {
   clients.add(res);
@@ -53,35 +55,112 @@ export function subscribe(res: Response, memberId?: number): () => void {
 /** Sends an event ONLY to the connections of the named team members (private chat, typing, call signalling). */
 export function publishTo(memberIds: readonly number[], event: RealtimeEvent): void {
   const want = new Set(memberIds);
-  const frame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const sseFrame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const wsFrame = JSON.stringify(event);
+
   for (const [res, id] of owners) {
     if (!want.has(id)) continue;
     try {
-      res.write(frame);
+      res.write(sseFrame);
     } catch {
       clients.delete(res);
       owners.delete(res);
     }
   }
+
+  for (const [ws, id] of wsOwners) {
+    if (!want.has(id)) continue;
+    try {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(wsFrame);
+      }
+    } catch {
+      wsClients.delete(ws);
+      wsOwners.delete(ws);
+    }
+  }
 }
 
-/** Is this person connected right now (any browser tab)? */
+/** Is this person connected right now (SSE or WebSocket)? */
 export function isConnected(memberId: number): boolean {
   for (const id of owners.values()) if (id === memberId) return true;
+  for (const id of wsOwners.values()) if (id === memberId) return true;
   return false;
 }
 
 export function publish(event: RealtimeEvent): void {
-  const frame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const sseFrame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const wsFrame = JSON.stringify(event);
+
   for (const res of clients) {
     try {
-      res.write(frame);
+      res.write(sseFrame);
     } catch {
-      clients.delete(res); // socket already gone
+      clients.delete(res);
+    }
+  }
+
+  for (const ws of wsClients) {
+    try {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(wsFrame);
+      }
+    } catch {
+      wsClients.delete(ws);
+      wsOwners.delete(ws);
     }
   }
 }
 
 export function clientCount(): number {
-  return clients.size;
+  return clients.size + wsClients.size;
+}
+
+/** Initialize WebSocket server alongside HTTP server on /ws */
+export function initWebSocketServer(server: HttpServer): WebSocketServer {
+  const wss = new WebSocketServer({ server, path: "/ws" });
+
+  wss.on("connection", (ws, req) => {
+    wsClients.add(ws);
+
+    // Initial ping/ready
+    try {
+      ws.send(JSON.stringify({ type: "ready" }));
+    } catch {
+      // ignore
+    }
+
+    ws.on("message", (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString("utf8"));
+        if (msg.type === "auth" && Number.isInteger(msg.memberId) && msg.memberId > 0) {
+          wsOwners.set(ws, msg.memberId);
+          ws.send(JSON.stringify({ type: "authenticated", memberId: msg.memberId }));
+        } else if (msg.type === "typing" && msg.conversationId && msg.memberId) {
+          publishTo([msg.targetMemberId || msg.memberId], {
+            type: "typing",
+            conversationId: msg.conversationId,
+            memberId: msg.memberId,
+            name: msg.name || "User",
+          });
+        } else if (msg.type === "ping") {
+          ws.send(JSON.stringify({ type: "pong" }));
+        }
+      } catch {
+        // ignore non-json messages
+      }
+    });
+
+    ws.on("close", () => {
+      wsClients.delete(ws);
+      wsOwners.delete(ws);
+    });
+
+    ws.on("error", () => {
+      wsClients.delete(ws);
+      wsOwners.delete(ws);
+    });
+  });
+
+  return wss;
 }

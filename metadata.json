@@ -1,0 +1,8 @@
+{
+  "name": "Digi-Touch Operations",
+  "description": "Digi-Touch telecom operations, NOC platform, messaging assurance, network monitoring, finance, and support control center.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "permissions": []
+}

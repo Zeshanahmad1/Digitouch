@@ -1,42 +1,44 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { AlertTriangle, Bell, CheckCircle2, X } from "lucide-react";
-import { MAX_VISIBLE, OVERLAY_MS, mergeAlert, onAnnounce, pruneAlerts, type OverlayAlert } from "@/lib/alert-overlay";
+import { Bell, X } from "lucide-react";
+import { dismissAlert, subscribeAlerts, type OverlayAlert } from "@/lib/alert-overlay";
 
-const ICON = { critical: AlertTriangle, warn: AlertTriangle, info: Bell, ok: CheckCircle2 } as const;
-
-/** The 5-second "what just happened" cards shown with every alert sound. Hover a card to keep it open; click it to open the page. */
 export function AlertOverlay() {
-  const [list, setList] = useState<OverlayAlert[]>([]);
+  const [alerts, setAlerts] = useState<OverlayAlert[]>([]);
   const [, setLocation] = useLocation();
-  const hover = useRef(false);
 
-  useEffect(() => onAnnounce((a) => setList((cur) => mergeAlert(pruneAlerts(cur, Date.now()), a, MAX_VISIBLE))), []);
-  useEffect(() => {
-    if (!list.length) return;
-    const t = window.setInterval(() => { if (!hover.current) setList((cur) => { const next = pruneAlerts(cur, Date.now()); return next.length === cur.length ? cur : next; }); }, 250);
-    return () => window.clearInterval(t);
-  }, [list.length]);
+  useEffect(() => subscribeAlerts(setAlerts), []);
 
-  if (!list.length) return null;
+  if (!alerts.length) return null;
+
   return (
-    <div className="ao-stack" onMouseEnter={() => { hover.current = true; }} onMouseLeave={() => { hover.current = false; setList((cur) => cur.map((a) => ({ ...a, at: Date.now() }))); }}>
-      {list.map((a) => {
-        const Icon = ICON[a.tone];
-        return (
-          <div key={a.key} className={`ao-card ao-${a.tone}`} role={a.tone === "critical" ? "alert" : "status"} aria-live={a.tone === "critical" ? "assertive" : "polite"}>
-            <button type="button" className="ao-main" onClick={() => { if (a.href) setLocation(a.href); setList((cur) => cur.filter((x) => x.key !== a.key)); }} disabled={!a.href} title={a.href ? "Open" : undefined}>
-              <Icon size={18} aria-hidden="true" />
-              <span className="ao-text">
-                <strong>{a.title}{a.count > 1 ? ` ×${a.count}` : ""}</strong>
-                {a.detail && <small>{a.detail}</small>}
-              </span>
-            </button>
-            <button type="button" className="ao-x" aria-label="Dismiss" onClick={() => setList((cur) => cur.filter((x) => x.key !== a.key))}><X size={14} /></button>
-            <span className="ao-bar" style={{ animationDuration: `${OVERLAY_MS}ms`, animationPlayState: "running" }} key={`${a.key}-${a.at}`} />
+    <div className="fixed top-16 right-4 z-[85] flex w-80 max-w-[92vw] flex-col gap-2 print:hidden">
+      {alerts.map((a) => (
+        <div
+          key={a.id}
+          className="flex items-start gap-2.5 rounded-2xl border border-border bg-card p-3.5 text-xs shadow-xl"
+        >
+          <Bell size={15} className="mt-0.5 shrink-0 text-primary" />
+          <div
+            className="flex-1 cursor-pointer"
+            onClick={() => {
+              if (a.href) setLocation(a.href);
+              dismissAlert(a.id);
+            }}
+          >
+            <div className="font-bold text-foreground">{a.title}</div>
+            {a.detail && <div className="text-muted-foreground mt-0.5">{a.detail}</div>}
           </div>
-        );
-      })}
+          <button
+            type="button"
+            aria-label="Dismiss alert"
+            onClick={() => dismissAlert(a.id)}
+            className="p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

@@ -328,7 +328,7 @@ export function PeopleSidebar({ onOpenConversation }: { onOpenConversation?: Ope
   const online = all.filter((p) => p.online);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return all.filter((p) => (showOffline || p.online || q) && (!q || p.name.toLowerCase().includes(q) || p.statusText.toLowerCase().includes(q)));
+    return all.filter((p) => (showOffline || p.online || q) && (!q || p.name.toLowerCase().includes(q) || (p.statusText ?? "").toLowerCase().includes(q)));
   }, [all, query, showOffline]);
 
   if (!member) return null;

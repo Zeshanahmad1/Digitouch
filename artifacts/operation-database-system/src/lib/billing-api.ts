@@ -1,14 +1,5 @@
-/** Typed calls to the /billing API (see api-server/src/lib/billing-router.ts). */
-import { apiFetch, apiUrl } from "@/lib/api-fetch";
-import type { ColumnField, RateSheet, TableCell, Workspace } from "@/lib/billing-core";
-
-export interface WorkspaceReply {
-  workspace?: Workspace;
-  unchanged?: boolean;
-  version?: number;
-  canManage: boolean;
-  role: string;
-}
+import { apiFetch, apiUrl, deviceId } from "./api-fetch";
+import type { ColumnField, RateSheet, SheetRow, SheetSettings, TableCell, Workspace } from "./billing-core";
 
 export interface SheetMeta {
   id: string;
@@ -28,64 +19,85 @@ export interface ParsedSheet {
 }
 
 export const billingApi = {
-  workspace: (since?: number) => apiFetch<WorkspaceReply>(`/billing/workspace${since === undefined ? "" : `?since=${since}`}`),
-  saveWorkspace: (baseVersion: number, workspace: Omit<Workspace, "version">) =>
-    apiFetch<{ version: number }>("/billing/workspace", { method: "PUT", body: JSON.stringify({ baseVersion, workspace }) }),
-  parse: (filename: string, data_base64: string) =>
-    apiFetch<{ filename: string; sheets: ParsedSheet[] }>("/billing/parse", { method: "POST", body: JSON.stringify({ filename, data_base64 }) }),
-  sheets: () => apiFetch<{ sheets: SheetMeta[]; canManage: boolean }>("/billing/sheets"),
-  sheet: (id: string) => apiFetch<{ sheet: RateSheet }>(`/billing/sheets/${id}`),
-  createSheet: (body: { name: string; filename: string; settings: RateSheet["settings"]; rows: RateSheet["rows"] }) =>
-    apiFetch<{ sheet: RateSheet }>("/billing/sheets", { method: "POST", body: JSON.stringify(body) }),
-  saveSheet: (id: string, baseVersion: number, body: { name?: string; settings?: RateSheet["settings"]; rows?: RateSheet["rows"] }) =>
-    apiFetch<{ version: number }>(`/billing/sheets/${id}`, { method: "PUT", body: JSON.stringify({ baseVersion, ...body }) }),
-  deleteSheet: (id: string) => apiFetch<{ ok: boolean }>(`/billing/sheets/${id}`, { method: "DELETE" }),
+  workspace(since?: number): Promise<{ workspace?: Workspace; unchanged?: boolean; version?: number; canManage: boolean; role?: string }> {
+    const q = since !== undefined ? `?since=${since}` : "";
+    return apiFetch(`/billing/workspace${q}`);
+  },
+  saveWorkspace(baseVersion: number, workspace: Omit<Workspace, "version">): Promise<{ version: number }> {
+    return apiFetch("/billing/workspace", {
+      method: "PUT",
+      body: JSON.stringify({ baseVersion, workspace }),
+    });
+  },
+  parse(filename: string, data_base64: string): Promise<{ filename: string; sheets: ParsedSheet[] }> {
+    return apiFetch("/billing/parse", {
+      method: "POST",
+      body: JSON.stringify({ filename, data_base64 }),
+    });
+  },
+  sheets(): Promise<{ sheets: SheetMeta[]; canManage: boolean }> {
+    return apiFetch("/billing/sheets");
+  },
+  createSheet(body: { name: string; filename: string; settings: SheetSettings; rows: SheetRow[] }): Promise<{ sheet: RateSheet }> {
+    return apiFetch("/billing/sheets", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  getSheet(id: string): Promise<{ sheet: RateSheet }> {
+    return apiFetch(`/billing/sheets/${encodeURIComponent(id)}`);
+  },
+  saveSheet(id: string, body: { baseVersion: number; name?: string; settings?: SheetSettings; rows?: SheetRow[] }): Promise<{ version: number }> {
+    return apiFetch(`/billing/sheets/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+  deleteSheet(id: string): Promise<{ ok: boolean }> {
+    return apiFetch(`/billing/sheets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
 };
 
-/** Requests a styled .xlsx and returns the bytes with the file name chosen by the server. */
-export async function downloadExport(body: { kind: "sheet"; sheetId: string; compareWith: string } | { kind: "matrix" }): Promise<{ blob: Blob; filename: string }> {
-  const response = await fetch(apiUrl("/billing/export"), {
+export async function downloadExport(
+  body: { kind: "matrix" } | { kind: "sheet"; sheetId: string; compareWith?: string },
+): Promise<{ blob: Blob; filename: string }> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const did = deviceId();
+  if (did) headers["X-Device-Id"] = did;
+  try {
+    const uid = window.localStorage.getItem("dt_local_uid");
+    if (uid && uid !== "signed_out") headers["X-Local-User"] = uid;
+  } catch { /* ignore */ }
+
+  const res = await fetch(apiUrl("/billing/export"), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
-  if (!response.ok) {
-    let message = `Download failed (${response.status}).`;
+  if (!res.ok) {
+    let msg = `Download failed (${res.status}).`;
     try {
-      const data = (await response.json()) as { error?: unknown };
-      if (data && typeof data.error === "string") message = data.error;
-    } catch {
-      /* keep the generic message */
-    }
-    throw new Error(message);
+      const json = await res.json() as { error?: string };
+      if (json?.error) msg = json.error;
+    } catch { /* ignore */ }
+    throw new Error(msg);
   }
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename="([^"]+)"/.exec(disposition);
-  return { blob: await response.blob(), filename: match ? match[1] : "billing-routing.xlsx" };
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename="([^"]+)"/.exec(cd);
+  return {
+    blob: await res.blob(),
+    filename: m?.[1] || (body.kind === "matrix" ? "billing-routing.xlsx" : "rate-sheet.xlsx"),
+  };
 }
 
-/** Hands a downloaded file to the browser. */
 export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-/** File to base64 text (no data: prefix). */
-export function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("The file could not be read."));
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      resolve(text.slice(text.indexOf(",") + 1));
-    };
-    reader.readAsDataURL(file);
-  });
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

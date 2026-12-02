@@ -1,79 +1,38 @@
-import { useEffect, useState } from "react";
-import { Mic, MicOff, Phone, PhoneOff } from "lucide-react";
-import { formatDuration } from "@/lib/call-state";
-import type { VoiceCallEngine } from "@/hooks/use-voice-call";
-import { initialsOf } from "@/components/comm-ui";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 
-/** Incoming call (Accept / Reject), outgoing "Calling...", and the in-call bar (timer, mute, hang up). */
-export function CallOverlay({ engine }: { engine: VoiceCallEngine }) {
-  const { state, accept, reject, hangup, toggleMute, audioRef } = engine;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (state.phase !== "connected") return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [state.phase]);
+export function CallOverlay({ engine }: { engine: any }) {
+  const st = engine?.state;
+  if (!st || st.status === "idle") return null;
 
-  const name = state.peer?.name ?? "";
-  const face = (
-    <div className={`cl-av${state.phase === "incoming" || state.phase === "calling" ? " cl-ring" : ""}`} aria-hidden="true">
-      {state.peer?.imageUrl ? <img src={state.peer.imageUrl} alt="" referrerPolicy="no-referrer" /> : initialsOf(name)}
-    </div>
-  );
+  const mins = String(Math.floor(st.durationSec / 60)).padStart(2, "0");
+  const secs = String(st.durationSec % 60).padStart(2, "0");
 
   return (
-    <>
-      <audio ref={audioRef} autoPlay playsInline />
-      {state.notice && state.phase === "idle" && (
-        <div className="cl-notice" role="status">
-          {state.notice}
+    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-4 rounded-2xl border border-emerald-500/40 bg-slate-900 text-white px-5 py-3 shadow-2xl">
+      <div>
+        <div className="text-xs font-bold">{st.peer?.name || "NOC Voice Call"}</div>
+        <div className="text-[11px] text-emerald-400 font-mono">
+          {st.status === "calling" ? "Calling…" : `${mins}:${secs}`}
         </div>
-      )}
-      {state.phase === "incoming" && (
-        <div className="cl-ov" role="alertdialog" aria-modal="true" aria-label={`Incoming call from ${name}`}>
-          <div className="cl-card">
-            {face}
-            <h3>{name}</h3>
-            <p>Incoming voice call…</p>
-            <div className="cl-actions">
-              <button type="button" className="cl-btn stop" onClick={reject} aria-label="Reject call" title="Reject">
-                <PhoneOff size={22} />
-              </button>
-              <button type="button" className="cl-btn go" onClick={() => void accept()} aria-label="Accept call" title="Accept" autoFocus>
-                <Phone size={22} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {state.phase === "calling" && (
-        <div className="cl-ov" role="dialog" aria-modal="true" aria-label={`Calling ${name}`}>
-          <div className="cl-card">
-            {face}
-            <h3>{name}</h3>
-            <p>Calling…</p>
-            <div className="cl-actions">
-              <button type="button" className="cl-btn stop" onClick={hangup} aria-label="Cancel call" title="Cancel">
-                <PhoneOff size={22} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {(state.phase === "connecting" || state.phase === "connected") && (
-        <div className="cl-bar" role="status" aria-live="polite">
-          <span className="cl-dot" aria-hidden="true" />
-          <span>
-            {name} · {state.phase === "connected" && state.startedAt ? formatDuration(now - state.startedAt) : "Connecting…"}
-          </span>
-          <button type="button" className={`cl-btn mute${state.muted ? " on" : ""}`} onClick={toggleMute} aria-pressed={state.muted} aria-label={state.muted ? "Unmute microphone" : "Mute microphone"} title={state.muted ? "Unmute" : "Mute"}>
-            {state.muted ? <MicOff size={16} /> : <Mic size={16} />}
-          </button>
-          <button type="button" className="cl-btn stop" onClick={hangup} aria-label="Hang up" title="Hang up">
-            <PhoneOff size={16} />
-          </button>
-        </div>
-      )}
-    </>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => engine.toggleMute()}
+          className="p-2 rounded-full bg-white/10 hover:bg-white/20"
+          aria-label={st.muted ? "Unmute" : "Mute"}
+        >
+          {st.muted ? <MicOff size={15} /> : <Mic size={15} />}
+        </button>
+        <button
+          type="button"
+          onClick={() => engine.end()}
+          className="p-2 rounded-full bg-rose-600 hover:bg-rose-500"
+          aria-label="Hang up"
+        >
+          <PhoneOff size={15} />
+        </button>
+      </div>
+    </div>
   );
 }

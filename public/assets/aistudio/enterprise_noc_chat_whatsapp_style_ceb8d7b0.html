@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise NOC Operational Platform</title>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            /* Enterprise Dark Slate & WhatsApp Accent Theme */
+            --bg-main: #0f172a;
+            --bg-sidebar: #1e293b;
+            --bg-chat: #0b141a;
+            --bg-header: #1e293b;
+            --bg-input: #1e293b;
+            --bg-hover: #334155;
+            --bg-active: #334155;
+            
+            --bubble-in: #1f2c34;
+            --bubble-out: #005c4b;
+            
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            
+            --accent-green: #00a884;
+            --accent-green-hover: #029071;
+            --accent-blue: #38bdf8;
+            --accent-amber: #f59e0b;
+            --accent-purple: #a855f7;
+            
+            --border-color: #334155;
+            --radius-md: 8px;
+            --radius-lg: 12px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* App Container */
+        .app-container {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        /* Sidebar Styling */
+        .sidebar {
+            width: 380px;
+            background-color: var(--bg-sidebar);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+
+        .sidebar-header {
+            padding: 12px 16px;
+            background-color: var(--bg-header);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .user-profile-btn {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: var(--radius-md);
+            transition: background 0.2s;
+        }
+
+        .user-profile-btn:hover {
+            background-color: var(--bg-hover);
+        }
+
+        .avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            background-color: var(--accent-green);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            position: relative;
+        }
+
+        .avatar-badge {
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 12px;
+            height: 12px;
+            background-color: var(--accent-green);
+            border: 2px solid var(--bg-sidebar);
+            border-radius: 50%;
+        }
+
+        .user-meta-name {
+            font-size: 0.95rem;
+            font-weight: 600;
+        }
+
+        .user-meta-role {
+            font-size: 0.75rem;
+            color: var(--accent-green);
+            font-weight: 500;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 12px;
+            color: var(--text-secondary);
+        }
+
+        .icon-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s, color 0.2s;
+        }
+
+        .icon-btn:hover {
+            background-color: var(--bg-hover);
+            color: var(--text-primary);
+        }
+
+        /* Search & Filter Bar */
+        .search-container {
+            padding: 8px 12px;
+            background-color: var(--bg-sidebar);
+        }
+
+        .search-box {
+            background-color: var(--bg-main);
+            border-radius: var(--radius-md);
+            display: flex;
+            align-items: center;
+            padding: 6px 12px;
+            gap: 10px;
+            border: 1px solid transparent;
+        }
+
+        .search-box:focus-within {
+            border-color: var(--accent-green);
+        }
+
+        .search-box input {
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-primary);
+            width: 100%;
+            font-size: 0.875rem;
+        }
+
+        .filter-tabs {
+            display: flex;
+            gap: 6px;
+            padding: 8px 12px;
+            overflow-x: auto;
+            border-bottom: 1px solid var(--border-color);
+            background-color: var(--bg-sidebar);
+        }
+
+        .tab-btn {
+            background-color: var(--bg-main);
+            border: none;
+            color: var(--text-secondary);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background-color: var(--accent-green);
+            color: white;
+        }
+
+        .tab-btn:hover:not(.active) {
+            background-color: var(--bg-hover);
+            color: var(--text-primary);
+        }
+
+        /* Room & Chat List */
+        .chat-list {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .chat-item {
+            display: flex;
+            align-items: center;
+            padding: 12px 16px;
+            gap: 12px;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            transition: background 0.2s;
+        }
+
+        .chat-item:hover {
+            background-color: var(--bg-hover);
+        }
+
+        .chat-item.active {
+            background-color: var(--bg-active);
+        }
+
+        .chat-details {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .chat-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .chat-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .chat-time {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        .chat-bottom-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-preview {
+            font-size: 0.825rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 200px;
+        }
+
+        .role-badge {
+            font-size: 0.65rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge-noc { background-color: rgba(56, 189, 248, 0.2); color: var(--accent-blue); }
+        .badge-manager { background-color: rgba(245, 158, 11, 0.2); color: var(--accent-amber); }
+        .badge-leader { background-color: rgba(168, 85, 247, 0.2); color: var(--accent-purple); }
+        .badge-personal { background-color: rgba(0, 168, 132, 0.2); color: var(--accent-green); }
+
+        .unread-badge {
+            background-color: var(--accent-green);
+            color: white;
+            font-size: 0.7rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 10px;
+            min-width: 18px;
+            text-align: center;
+        }
+
+        /* Main Chat View Area */
+        .main-chat {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: var(--bg-chat);
+            position: relative;
+        }
+
+        .chat-header {
+            padding: 10px 16px;
+            background-color: var(--bg-header);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .chat-header-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .chat-header-title {
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        .chat-header-status {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        /* Message Stream */
+        .message-area {
+            flex: 1;
+            padding: 20px 40px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+            background-size: 24px 24px;
+        }
+
+        .message-bubble {
+            max-width: 65%;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            line-height: 1.4;
+            position: relative;
+            word-wrap: break-word;
+        }
+
+        .message-bubble.incoming {
+            align-self: flex-start;
+            background-color: var(--bubble-in);
+            border-top-left-radius: 0;
+        }
+
+        .message-bubble.outgoing {
+            align-self: flex-end;
+            background-color: var(--bubble-out);
+            border-top-right-radius: 0;
+        }
+
+        .message-sender {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--accent-blue);
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .message-meta {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 4px;
+            font-size: 0.675rem;
+            color: rgba(255, 255, 255, 0.6);
+            margin-top: 4px;
+        }
+
+        .read-receipt {
+            color: var(--accent-blue);
+        }
+
+        /* Input Bar Footer */
+        .chat-footer {
+            padding: 10px 16px;
+            background-color: var(--bg-header);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .input-wrapper {
+            flex: 1;
+            background-color: var(--bg-main);
+            border-radius: 8px;
+            padding: 8px 14px;
+            display: flex;
+            align-items: center;
+        }
+
+        .input-wrapper input {
+            width: 100%;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-primary);
+            font-size: 0.9rem;
+        }
+
+        .send-btn {
+            background-color: var(--accent-green);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .send-btn:hover {
+            background-color: var(--accent-green-hover);
+        }
+
+        /* Slide-Over Profile & Settings Drawer */
+        .profile-drawer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 380px;
+            height: 100%;
+            background-color: var(--bg-sidebar);
+            border-right: 1px solid var(--border-color);
+            z-index: 20;
+            transform: translateX(-100%);
+            transition: transform 0.3s ease-in-out;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .profile-drawer.open {
+            transform: translateX(0);
+        }
+
+        .drawer-header {
+            padding: 16px;
+            background-color: var(--bg-header);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .drawer-body {
+            padding: 24px 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .profile-pic-container {
+            position: relative;
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            overflow: hidden;
+            cursor: pointer;
+            border: 3px solid var(--accent-green);
+        }
+
+        .profile-pic-container img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .profile-pic-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            opacity: 0;
+            transition: opacity 0.2s;
+            color: white;
+            font-size: 0.75rem;
+        }
+
+        .profile-pic-container:hover .profile-pic-overlay {
+            opacity: 1;
+        }
+
+        .form-group {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .form-group label {
+            font-size: 0.75rem;
+            color: var(--accent-green);
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .form-group input, .form-group select, .form-group textarea {
+            background-color: var(--bg-main);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 10px;
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            outline: none;
+        }
+
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+            border-color: var(--accent-green);
+        }
+
+        .save-btn {
+            width: 100%;
+            background-color: var(--accent-green);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: var(--radius-md);
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .save-btn:hover {
+            background-color: var(--accent-green-hover);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- Profile / Settings Drawer -->
+        <div class="profile-drawer" id="profileDrawer">
+            <div class="drawer-header">
+                <button class="icon-btn" id="closeDrawerBtn"><i data-lucide="arrow-left"></i></button>
+                <span>Profile & Settings</span>
+            </div>
+            <div class="drawer-body">
+                <div class="profile-pic-container" id="avatarContainer">
+                    <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80" id="profileImagePreview" alt="Profile Picture">
+                    <div class="profile-pic-overlay">
+                        <i data-lucide="camera"></i>
+                        <span>CHANGE PHOTO</span>
+                    </div>
+                </div>
+                <input type="file" id="fileInput" accept="image/*" style="display: none;">
+
+                <div class="form-group">
+                    <label>Your Name</label>
+                    <input type="text" id="userNameInput" value="Zeshan Ahmad Khan">
+                </div>
+
+                <div class="form-group">
+                    <label>Role Designation</label>
+                    <select id="userRoleSelect">
+                        <option value="NOC Engineer L1" selected>NOC Engineer L1</option>
+                        <option value="Operations Manager">Operations Manager</option>
+                        <option value="Team Leader">Team Leader</option>
+                        <option value="Personal User">Personal User</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Status / Bio</label>
+                    <textarea id="userBioInput" rows="3">Monitoring core network links & Incident management active.</textarea>
+                </div>
+
+                <button class="save-btn" id="saveProfileBtn">Save Changes</button>
+            </div>
+        </div>
+
+        <!-- Left Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <div class="user-profile-btn" id="openDrawerBtn">
+                    <div class="avatar">
+                        <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80" id="sidebarAvatarImg" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">
+                        <div class="avatar-badge"></div>
+                    </div>
+                    <div>
+                        <div class="user-meta-name" id="sidebarUserName">Zeshan Khan</div>
+                        <div class="user-meta-role" id="sidebarUserRole">NOC Engineer L1</div>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <button class="icon-btn" title="New Room"><i data-lucide="message-square-plus"></i></button>
+                    <button class="icon-btn" title="Settings" id="settingsIconBtn"><i data-lucide="more-vertical"></i></button>
+                </div>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="search-container">
+                <div class="search-box">
+                    <i data-lucide="search" style="color: var(--text-secondary); width: 18px;"></i>
+                    <input type="text" placeholder="Search chats or rooms...">
+                </div>
+            </div>
+
+            <!-- Role Tabs Filter -->
+            <div class="filter-tabs">
+                <button class="tab-btn active" data-filter="all">All</button>
+                <button class="tab-btn" data-filter="personal">Personal</button>
+                <button class="tab-btn" data-filter="noc">NOC Users</button>
+                <button class="tab-btn" data-filter="manager">Managers</button>
+                <button class="tab-btn" data-filter="leader">Leaders</button>
+            </div>
+
+            <!-- Chat Rooms List -->
+            <div class="chat-list" id="chatList">
+                <!-- Dynamic Javascript Insertion -->
+            </div>
+        </div>
+
+        <!-- Main Workspace Chat Window -->
+        <div class="main-chat">
+            <div class="chat-header">
+                <div class="chat-header-info">
+                    <div class="avatar" id="activeChatAvatar">N</div>
+                    <div>
+                        <div class="chat-header-title" id="activeChatTitle">NOC Critical Escalations</div>
+                        <div class="chat-header-status" id="activeChatStatus">8 Members Online | High Clearance</div>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <button class="icon-btn" title="Search Message"><i data-lucide="search"></i></button>
+                    <button class="icon-btn" title="Attachment Info"><i data-lucide="paperclip"></i></button>
+                    <button class="icon-btn" title="Room Options"><i data-lucide="more-vertical"></i></button>
+                </div>
+            </div>
+
+            <!-- Messages Stream Area -->
+            <div class="message-area" id="messageArea">
+                <!-- Dynamic Messages Rendered via JS -->
+            </div>
+
+            <!-- Footer Input Field -->
+            <div class="chat-footer">
+                <button class="icon-btn" title="Emoji"><i data-lucide="smile"></i></button>
+                <button class="icon-btn" title="Attach Document"><i data-lucide="paperclip"></i></button>
+                <div class="input-wrapper">
+                    <input type="text" id="messageInput" placeholder="Type a message or operation update..." onkeypress="handleKeyPress(event)">
+                </div>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()"><i data-lucide="send"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Sample Mock Data matching Enterprise Roles & WhatsApp Desk Structure
+        const roomsData = [
+            {
+                id: 1,
+                name: "NOC Critical Escalations",
+                category: "noc",
+                roleBadge: "NOC",
+                badgeClass: "badge-noc",
+                time: "10:42 AM",
+                preview: "Core Fiber link down in Sector G-9. Requesting status update.",
+                unread: 3,
+                avatar: "N",
+                members: "14 Members | High Clearance",
+                messages: [
+                    { sender: "Frank Yan", role: "NOC Lead", text: "Team, core gateway router node-04 lost connection.", time: "10:30 AM", type: "incoming" },
+                    { sender: "You", role: "NOC Engineer L1", text: "Checking Palo Alto logs right now. standby.", time: "10:35 AM", type: "outgoing" },
+                    { sender: "Senior Operations Mgr", role: "Manager", text: "Please initiate auto-failover protocol immediately.", time: "10:42 AM", type: "incoming" }
+                ]
+            },
+            {
+                id: 2,
+                name: "Operations Management Core",
+                category: "manager",
+                roleBadge: "Manager",
+                badgeClass: "badge-manager",
+                time: "09:15 AM",
+                preview: "Weekly SLA & Downtime audit report ready for review.",
+                unread: 0,
+                avatar: "M",
+                members: "5 Managers",
+                messages: [
+                    { sender: "Senior Operations Mgr", role: "Manager", text: "SLA compliance for October hit 99.4%. Great work team.", time: "09:15 AM", type: "incoming" }
+                ]
+            },
+            {
+                id: 3,
+                name: "Executive Leadership Desk",
+                category: "leader",
+                roleBadge: "Leader",
+                badgeClass: "badge-leader",
+                time: "Yesterday",
+                preview: "Approved budget allocation for optical fiber expansion.",
+                unread: 0,
+                avatar: "L",
+                members: "3 Executive Leaders",
+                messages: [
+                    { sender: "Director Operations", role: "Leader", text: "The expansion slides were accepted by the board.", time: "Yesterday", type: "incoming" }
+                ]
+            },
+            {
+                id: 4,
+                name: "Childhood Friend (Digi-Touch NOC)",
+                category: "personal",
+                roleBadge: "Personal",
+                badgeClass: "badge-personal",
+                time: "Yesterday",
+                preview: "Tea break at 4 PM near the NOC office?",
+                unread: 1,
+                avatar: "P",
+                messages: [
+                    { sender: "Friend", role: "NOC Tier 2", text: "Tea break at 4 PM near the NOC office?", time: "Yesterday", type: "incoming" }
+                ]
+            }
+        ];
+
+        let activeRoomId = 1;
+        let currentFilter = 'all';
+
+        // DOM Elements
+        const chatListEl = document.getElementById('chatList');
+        const messageAreaEl = document.getElementById('messageArea');
+        const activeChatTitleEl = document.getElementById('activeChatTitle');
+        const activeChatStatusEl = document.getElementById('activeChatStatus');
+        const activeChatAvatarEl = document.getElementById('activeChatAvatar');
+        const messageInputEl = document.getElementById('messageInput');
+
+        // Profile Drawer Controls
+        const profileDrawer = document.getElementById('profileDrawer');
+        const openDrawerBtn = document.getElementById('openDrawerBtn');
+        const settingsIconBtn = document.getElementById('settingsIconBtn');
+        const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+        const avatarContainer = document.getElementById('avatarContainer');
+        const fileInput = document.getElementById('fileInput');
+        const profileImagePreview = document.getElementById('profileImagePreview');
+        const sidebarAvatarImg = document.getElementById('sidebarAvatarImg');
+
+        const userNameInput = document.getElementById('userNameInput');
+        const userRoleSelect = document.getElementById('userRoleSelect');
+        const userBioInput = document.getElementById('userBioInput');
+        const saveProfileBtn = document.getElementById('saveProfileBtn');
+        const sidebarUserName = document.getElementById('sidebarUserName');
+        const sidebarUserRole = document.getElementById('sidebarUserRole');
+
+        // Initialize App
+        function init() {
+            renderChatList();
+            renderActiveRoomMessages();
+            lucide.createIcons();
+        }
+
+        // Render Sidebar Rooms List
+        function renderChatList() {
+            chatListEl.innerHTML = '';
+            const filteredRooms = roomsData.filter(room => {
+                if (currentFilter === 'all') return true;
+                return room.category === currentFilter;
+            });
+
+            filteredRooms.forEach(room => {
+                const item = document.createElement('div');
+                item.className = `chat-item ${room.id === activeRoomId ? 'active' : ''}`;
+                item.onclick = () => selectRoom(room.id);
+
+                item.innerHTML = `
+                    <div class="avatar">${room.avatar}</div>
+                    <div class="chat-details">
+                        <div class="chat-top-row">
+                            <span class="chat-title">${room.name}</span>
+                            <span class="chat-time">${room.time}</span>
+                        </div>
+                        <div class="chat-bottom-row">
+                            <span class="chat-preview">${room.preview}</span>
+                            <span class="role-badge ${room.badgeClass}">${room.roleBadge}</span>
+                            ${room.unread ? `<span class="unread-badge">${room.unread}</span>` : ''}
+                        </div>
+                    </div>
+                `;
+                chatListEl.appendChild(item);
+            });
+        }
+
+        // Render Active Room Messages
+        function renderActiveRoomMessages() {
+            const room = roomsData.find(r => r.id === activeRoomId);
+            if (!room) return;
+
+            activeChatTitleEl.innerText = room.name;
+            activeChatStatusEl.innerText = room.members;
+            activeChatAvatarEl.innerText = room.avatar;
+
+            messageAreaEl.innerHTML = '';
+            room.messages.forEach(msg => {
+                const bubble = document.createElement('div');
+                bubble.className = `message-bubble ${msg.type}`;
+
+                bubble.innerHTML = `
+                    ${msg.type === 'incoming' ? `<div class="message-sender">${msg.sender} • <span style="font-size: 0.65rem; color: var(--text-secondary);">${msg.role}</span></div>` : ''}
+                    <div>${msg.text}</div>
+                    <div class="message-meta">
+                        <span>${msg.time}</span>
+                        ${msg.type === 'outgoing' ? `<i data-lucide="check-check" class="read-receipt" style="width:14px;"></i>` : ''}
+                    </div>
+                `;
+                messageAreaEl.appendChild(bubble);
+            });
+
+            messageAreaEl.scrollTop = messageAreaEl.scrollHeight;
+            lucide.createIcons();
+        }
+
+        // Room Selection
+        function selectRoom(roomId) {
+            activeRoomId = roomId;
+            const room = roomsData.find(r => r.id === roomId);
+            if (room) room.unread = 0;
+            renderChatList();
+            renderActiveRoomMessages();
+        }
+
+        // Filter Tabs Click
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+                currentFilter = e.target.getAttribute('data-filter');
+                renderChatList();
+            });
+        });
+
+        // Send Message Handler
+        function sendMessage() {
+            const text = messageInputEl.value.trim();
+            if (!text) return;
+
+            const room = roomsData.find(r => r.id === activeRoomId);
+            if (room) {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                
+                room.messages.push({
+                    sender: userNameInput.value,
+                    role: userRoleSelect.value,
+                    text: text,
+                    time: timeStr,
+                    type: 'outgoing'
+                });
+                room.preview = `You: ${text}`;
+                room.time = timeStr;
+
+                messageInputEl.value = '';
+                renderActiveRoomMessages();
+                renderChatList();
+            }
+        }
+
+        function handleKeyPress(e) {
+            if (e.key === 'Enter') sendMessage();
+        }
+
+        // Profile Drawer Events
+        openDrawerBtn.onclick = () => profileDrawer.classList.add('open');
+        settingsIconBtn.onclick = () => profileDrawer.classList.add('open');
+        closeDrawerBtn.onclick = () => profileDrawer.classList.remove('open');
+
+        avatarContainer.onclick = () => fileInput.click();
+
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    profileImagePreview.src = event.target.result;
+                    sidebarAvatarImg.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        saveProfileBtn.onclick = () => {
+            sidebarUserName.innerText = userNameInput.value;
+            sidebarUserRole.innerText = userRoleSelect.value;
+            profileDrawer.classList.remove('open');
+        };
+
+        window.onload = init;
+    </script>
+</body>
+</html>

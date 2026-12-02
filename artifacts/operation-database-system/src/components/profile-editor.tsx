@@ -37,14 +37,54 @@ export function ProfileEditor() {
 
   const name = joinName(form?.firstName, form?.lastName) || form?.name || user?.fullName || "";
 
+  const resizeAvatar = async (file: File): Promise<string> => {
+    const raw = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read the selected image."));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(file);
+    });
+    return await new Promise<string>((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("The selected file is not a valid image."));
+      img.onload = () => {
+        const max = 256;
+        const scale = Math.min(1, max / Math.max(img.width || max, img.height || max));
+        const w = Math.max(1, Math.round((img.width || max) * scale));
+        const h = Math.max(1, Math.round((img.height || max) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(raw);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = raw;
+    });
+  };
+
   const uploadPhoto = async (file?: File | null) => {
-    if (!file || !user) return;
+    if (!file) return;
     if (!file.type.startsWith("image/")) return setMsg({ ok: false, text: "Choose an image file." });
     if (file.size > 5 * 1024 * 1024) return setMsg({ ok: false, text: "The image must be 5 MB or smaller." });
     setBusy("photo"); setMsg(null);
     try {
-      await user.setProfileImage({ file });
-      await user.reload();
+      const dataUrl = await resizeAvatar(file);
+      const saved = await apiFetch("/profile", {
+        method: "PUT",
+        body: JSON.stringify({ avatarUrl: dataUrl }),
+      });
+      setForm((f: any) => ({ ...(f || {}), avatarUrl: saved?.avatarUrl || dataUrl }));
+      try {
+        await user?.setProfileImage?.({ file });
+        await user?.reload?.();
+      } catch {
+        /* local profile store already saved the image */
+      }
+      void qc.invalidateQueries({ queryKey: ["profile"] });
+      void qc.invalidateQueries({ queryKey: ["team-me"] });
+      void qc.invalidateQueries({ queryKey: ["people-roster"] });
       setMsg({ ok: true, text: "Profile picture updated." });
     } catch (e) {
       setMsg({ ok: false, text: e?.errors?.[0]?.longMessage || e?.message || "Could not upload the picture." });
@@ -54,11 +94,19 @@ export function ProfileEditor() {
     }
   };
   const removePhoto = async () => {
-    if (!user) return;
     setBusy("photo"); setMsg(null);
     try {
-      await user.setProfileImage({ file: null });
-      await user.reload();
+      await apiFetch("/profile", { method: "PUT", body: JSON.stringify({ avatarUrl: "" }) });
+      setForm((f: any) => ({ ...(f || {}), avatarUrl: "" }));
+      try {
+        await user?.setProfileImage?.({ file: null });
+        await user?.reload?.();
+      } catch {
+        /* ignore */
+      }
+      void qc.invalidateQueries({ queryKey: ["profile"] });
+      void qc.invalidateQueries({ queryKey: ["team-me"] });
+      void qc.invalidateQueries({ queryKey: ["people-roster"] });
       setMsg({ ok: true, text: "Profile picture removed." });
     } catch (e) {
       setMsg({ ok: false, text: e?.message || "Could not remove the picture." });
@@ -100,11 +148,12 @@ export function ProfileEditor() {
   const set = (k: string) => (e: any) => { setMsg(null); setForm((f: any) => ({ ...f, [k]: e.target.value })); };
   const EDITABLE = ["firstName", "lastName", "phone", "jobTitle", "department", "location", "bio"];
   const dirty = Boolean(profile.data) && EDITABLE.some((k) => String(form[k] ?? "") !== String(profile.data[k] ?? ""));
+  const currentAvatar = form?.avatarUrl || (user?.hasImage ? user.imageUrl : "");
 
   return (
     <div className="pf-editor">
       <div className="pf-photo">
-        <UserAvatar name={name} size={84} className="pf-avatar" />
+        <UserAvatar name={name} imageUrl={currentAvatar} size={84} className="pf-avatar" />
         <div>
           <p className="pf-name">{name || "Your name"}</p>
           <p className="pf-role">{roleLabel(form.role)}</p>
@@ -112,7 +161,7 @@ export function ProfileEditor() {
             <button type="button" className="tk-btn tk-btn-ghost" disabled={busy === "photo"} onClick={() => fileInput.current?.click()}>
               {busy === "photo" ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />} Upload picture
             </button>
-            {user?.hasImage && (
+            {Boolean(currentAvatar) && (
               <button type="button" className="tk-btn tk-btn-ghost" disabled={busy === "photo"} onClick={() => void removePhoto()}>
                 <Trash2 size={13} /> Remove
               </button>
@@ -254,7 +303,7 @@ export default function ProfilePage() {
     <div className="tk-page">
       <div className="tk-card pf-page">
         <div className="pf-hero">
-          <UserAvatar name={name} size={96} className="pf-avatar" />
+          <UserAvatar name={name} imageUrl={p?.avatarUrl || undefined} size={96} className="pf-avatar" />
           <div>
             <h1>{name}</h1>
             <p className="pf-role">{p ? roleLabel(p.role) : ""}{p?.jobTitle ? ` · ${p.jobTitle}` : ""}</p>

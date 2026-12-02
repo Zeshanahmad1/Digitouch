@@ -5,7 +5,21 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2 } from "lucide-react";
+import {
+  ExternalLink,
+  Loader2,
+  Search,
+  Plus,
+  MoreVertical,
+  X,
+  FileText,
+  Users,
+  Briefcase,
+  Check,
+  Send,
+  Calendar,
+  Activity,
+} from "lucide-react";
 import { apiFetch, apiUrl } from "@/lib/api-fetch";
 import { TabCount, useTabCounts } from "@/components/nav-badge";
 import { lazy, Suspense } from "react";
@@ -35,7 +49,7 @@ function useRefresh() { const qc = useQueryClient(); return () => qc.invalidateQ
 
 export default function RecruitmentTab({ write, role }: any) {
   const TABCOUNT = useTabCounts("recruitment");
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState("pipeline");
   const [open, setOpen] = useState<number | null>(null);
   const [attempt, setAttempt] = useState<number | null>(null);
   const tabs = [["overview", "Overview"], ["jobs", "Vacancies"], ["pipeline", "Pipeline"], ["interviews", "Interviews"], ["selection", "Selection"], ["offers", "Offers"], ["applicants", "Applicants"], ["assessments", "Assessments"], ["candidates", "Profiles"], ["import", "Import"], ["settings", "Settings"]];
@@ -46,7 +60,7 @@ export default function RecruitmentTab({ write, role }: any) {
         <>
           {tab === "overview" && <Overview />}
           {tab === "jobs" && <Jobs write={write} role={role} />}
-          {tab === "pipeline" && <Pipeline onOpen={setOpen} />}
+          {tab === "pipeline" && <Pipeline write={write} onOpen={setOpen} onGoJobs={() => setTab("jobs")} onGoCandidates={() => setTab("candidates")} />}
           {tab === "interviews" && <Interviews write={write} />}
           {tab === "selection" && <Selection write={write} role={role} />}
           {tab === "offers" && <Offers write={write} />}
@@ -149,23 +163,772 @@ function Jobs({ write, role }: any) {
   );
 }
 
-function Pipeline({ onOpen }: any) {
-  const [jobId, setJobId] = useState("");
-  const jobs = useQuery({ queryKey: ["rc-jobs"], queryFn: () => apiFetch<any[]>("/recruitment/jobs") });
-  const q = useQuery({ queryKey: ["rc-pipeline", jobId], queryFn: () => apiFetch<any[]>(`/recruitment/pipeline${jobId ? `?jobId=${jobId}` : ""}`) });
+const STAGE_DOT: Record<string, string> = {
+  new_application: "#64748b",
+  cv_screening: "#06b6d4",
+  shortlisted: "#3b82f6",
+  hr_interview: "#f59e0b",
+  technical_interview: "#8b5cf6",
+  management_interview: "#a855f7",
+  final_selection: "#6366f1",
+  offer_letter: "#0ea5e9",
+  offer_accepted: "#10b981",
+  background_verification: "#14b8a6",
+  hired: "#16a34a",
+  offer_declined: "#f97316",
+  rejected: "#dc2626",
+  talent_pool: "#6b7280",
+};
+
+const EXTERNAL_MILESTONES = new Set(["new_application", "shortlisted", "hr_interview", "technical_interview", "offer_letter", "offer_accepted", "hired"]);
+
+function relativeAge(iso?: string): string {
+  if (!iso) return "—";
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  return `${Math.round(hrs / 24)}d`;
+}
+
+function Pipeline({ write, onOpen, onGoJobs, onGoCandidates }: any) {
+  const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [vacSearch, setVacSearch] = useState("");
+  const [subTab, setSubTab] = useState<"profile" | "candidates" | "recruitment" | "activities" | "careersite" | "documents">("recruitment");
+  const [stageMode, setStageMode] = useState<"internal" | "external">("internal");
+  const [activeMenuId, setActiveMenuId] = useState<number | null>(null);
+  const [showActivityDrawer, setShowActivityDrawer] = useState(false);
+  const [movePrompt, setMovePrompt] = useState<{ appId: number; name: string; toKey: string; toLabel: string } | null>(null);
+  const [moveReason, setMoveReason] = useState("");
+  const [applyModal, setApplyModal] = useState(false);
+  const [applyCandId, setApplyCandId] = useState("");
+  const [applyJobId, setApplyJobId] = useState("");
+  const [activityCandidateId, setActivityCandidateId] = useState("");
+  const [activityModal, setActivityModal] = useState<string | null>(null);
+  const [activityNote, setActivityNote] = useState("");
+  const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  const jobsQ = useQuery({ queryKey: ["rc-jobs"], queryFn: () => apiFetch<any[]>("/recruitment/jobs") });
+  const pipeQ = useQuery({ queryKey: ["rc-pipeline", selectedJobId], queryFn: () => apiFetch<any[]>(`/recruitment/pipeline${selectedJobId ? `?jobId=${selectedJobId}` : ""}`) });
+  const candsQ = useQuery({ queryKey: ["rc-candidates", selectedJobId], queryFn: () => apiFetch<any[]>(`/recruitment/candidates${selectedJobId ? `?jobId=${selectedJobId}` : ""}`) });
+  const allCandsQ = useQuery({ queryKey: ["rc-candidates", "all"], queryFn: () => apiFetch<any[]>("/recruitment/candidates"), enabled: applyModal || showActivityDrawer });
+  const auditQ = useQuery({ queryKey: ["rc-audit"], queryFn: () => apiFetch<any[]>("/recruitment/audit"), enabled: subTab === "activities" });
+  const docsQ = useQuery({ queryKey: ["rc-docs"], queryFn: () => apiFetch<any[]>("/recruitment/documents"), enabled: subTab === "documents" });
+  const refresh = useRefresh();
+
+  const moveMut = useMutation({
+    mutationFn: ({ appId, stage, reason }: { appId: number; stage: string; reason: string }) =>
+      post(`/recruitment/applications/${appId}/move`, { stage, reason }),
+    onSuccess: () => {
+      setNotice({ tone: "ok", text: "Stage updated." });
+      setMovePrompt(null);
+      setMoveReason("");
+      setActiveMenuId(null);
+      refresh();
+    },
+    onError: (e: any) => setNotice({ tone: "err", text: e?.message || "Could not move candidate." }),
+  });
+
+  const inviteMut = useMutation({
+    mutationFn: ({ appId }: { appId: number }) =>
+      post("/recruitment/assessments/invite", { applicationIds: [appId], deliver: "manual" }),
+    onSuccess: (r: any) => {
+      const first = r?.results?.[0];
+      if (first?.ok) {
+        setNotice({ tone: "ok", text: first.link ? `Assessment link created: ${first.link}` : first.message || "Assessment link created." });
+      } else {
+        setNotice({ tone: "err", text: first?.message || "Could not create assessment invite." });
+      }
+      setActiveMenuId(null);
+      refresh();
+    },
+    onError: (e: any) => setNotice({ tone: "err", text: e?.message || "Assessment invite failed." }),
+  });
+
+  const applyMut = useMutation({
+    mutationFn: () => post("/recruitment/applications", { candidateId: Number(applyCandId), jobId: Number(applyJobId) }),
+    onSuccess: () => {
+      setNotice({ tone: "ok", text: "Candidate added to vacancy pipeline." });
+      setApplyModal(false);
+      setApplyCandId("");
+      setApplyJobId("");
+      refresh();
+    },
+    onError: (e: any) => setNotice({ tone: "err", text: e?.message || "Could not create application." }),
+  });
+
+  const noteMut = useMutation({
+    mutationFn: () => post(`/recruitment/candidates/${Number(activityCandidateId)}/notes`, { text: `[${activityModal || "Note"}] ${activityNote.trim()}` }),
+    onSuccess: () => {
+      setNotice({ tone: "ok", text: `${activityModal || "Activity"} recorded on candidate profile.` });
+      setActivityModal(null);
+      setActivityNote("");
+      refresh();
+    },
+    onError: (e: any) => setNotice({ tone: "err", text: e?.message || "Could not save activity note." }),
+  });
+
+  const serverJobs = jobsQ.data ?? [];
+  const filteredVacancies = serverJobs.filter((j: any) =>
+    !vacSearch ||
+    String(j.title ?? "").toLowerCase().includes(vacSearch.toLowerCase()) ||
+    String(j.department ?? "").toLowerCase().includes(vacSearch.toLowerCase()) ||
+    String(j.location ?? "").toLowerCase().includes(vacSearch.toLowerCase())
+  );
+  const activeVacancy = selectedJobId ? serverJobs.find((j: any) => String(j.id) === selectedJobId) : null;
+
+  const allColumns = pipeQ.data ?? [];
+  const visibleColumns = stageMode === "external"
+    ? allColumns.filter((c: any) => EXTERNAL_MILESTONES.has(c.key))
+    : allColumns;
+
+  const totalAppsInBoard = allColumns.reduce((n: number, c: any) => n + (c.items?.length ?? 0), 0);
+
+  const ACTIVITIES = [
+    { key: "note", label: "General Note", color: "#3b82f6" },
+    { key: "cv_screening", label: "CV Screening Note", color: "#06b6d4" },
+    { key: "hr_interview", label: "HR Screen Feedback", color: "#f59e0b" },
+    { key: "technical_interview", label: "Technical Feedback", color: "#8b5cf6" },
+    { key: "reference_check", label: "Reference Follow-up", color: "#10b981" },
+  ];
+
+  const handleStageSelect = (app: any, stage: any) => {
+    setActiveMenuId(null);
+    const needsPrompt =
+      ["rejected", "offer_declined", "talent_pool", "offer_accepted"].includes(stage.key) ||
+      stage.terminal ||
+      stage.key === "hired";
+    if (needsPrompt) {
+      setMovePrompt({ appId: app.id, name: app.name, toKey: stage.key, toLabel: stage.label });
+      setMoveReason("");
+      return;
+    }
+    moveMut.mutate({ appId: app.id, stage: stage.key, reason: "Updated from pipeline board" });
+  };
+
   return (
-    <div style={{ display: "grid", gap: 8 }}>
-      <label>Vacancy <select value={jobId} onChange={(e) => setJobId(e.target.value)}><option value="">All vacancies</option>{(jobs.data ?? []).map((j: any) => <option key={j.id} value={j.id}>{j.title}</option>)}</select></label>
-      {q.isLoading && <Loader2 className="animate-spin" size={16} />}
-      <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 6 }}>
-        {(q.data ?? []).map((c: any) => (
-          <div key={c.key} className="tk-card tk-detail" style={{ minWidth: 190, flex: "0 0 190px", display: "grid", gap: 6, alignContent: "start" }}>
-            <strong style={{ fontSize: 13 }}>{c.label} <span className="tk-muted">({c.items.length})</span></strong>
-            {c.items.length === 0 && <span className="tk-muted" style={{ fontSize: 12 }}>Empty</span>}
-            {c.items.map((a: any) => <button key={a.id} type="button" className="tk-btn" style={{ textAlign: "left" }} onClick={() => onOpen(a.candidateId)}><strong>{a.name}</strong><div className="tk-muted" style={{ fontSize: 11 }}>{a.job} · {a.reference}</div></button>)}
-          </div>
-        ))}
+    <div className="flex flex-col lg:flex-row gap-4 min-h-[640px] rounded-2xl bg-card border border-border overflow-hidden">
+      {/* 1. Left Vacancy Sidebar */}
+      <div className="w-full lg:w-72 flex-shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-muted/20 flex flex-col p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+            <Briefcase size={14} className="text-primary" /> Vacancies
+          </span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{serverJobs.length} total</span>
+        </div>
+
+        <div className="relative">
+          <Search size={13} className="absolute left-3 top-2.5 text-muted-foreground" />
+          <input
+            value={vacSearch}
+            onChange={(e) => setVacSearch(e.target.value)}
+            placeholder="Filter vacancies…"
+            className="w-full text-xs bg-background border border-border rounded-lg pl-8 pr-3 py-1.5 font-medium outline-none focus:border-primary"
+          />
+        </div>
+
+        <div className="flex-1 space-y-2 overflow-y-auto max-h-[520px] pr-1">
+          <button
+            type="button"
+            onClick={() => setSelectedJobId("")}
+            className={`w-full text-left p-3 rounded-xl border transition-colors ${
+              selectedJobId === ""
+                ? "bg-background border-primary ring-1 ring-primary/30"
+                : "bg-background/60 border-border hover:bg-background"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-xs text-foreground">All vacancies</span>
+              <span className="text-[11px] font-mono text-muted-foreground tabular-nums">{totalAppsInBoard}</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">Combined recruitment pipeline</div>
+          </button>
+
+          {jobsQ.isLoading && <div className="text-xs text-muted-foreground py-2">Loading vacancies…</div>}
+          {!jobsQ.isLoading && filteredVacancies.length === 0 && (
+            <div className="p-3 rounded-xl border border-dashed border-border text-xs text-muted-foreground">
+              No vacancies found. Create and open one on the Vacancies tab.
+            </div>
+          )}
+
+          {filteredVacancies.map((v: any) => {
+            const isSelected = String(v.id) === selectedJobId;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setSelectedJobId(String(v.id))}
+                className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                  isSelected
+                    ? "bg-background border-primary ring-1 ring-primary/30"
+                    : "bg-background/60 border-border hover:bg-background"
+                }`}
+              >
+                <div className="font-semibold text-xs text-foreground leading-snug">{v.title}</div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  {[v.department || "No department", v.location || "Unspecified"].join(" · ")}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted-foreground tabular-nums">
+                  <span>{JSTATUS[v.status as keyof typeof JSTATUS]?.[0] ?? v.status} · {TYPE[v.employmentType as keyof typeof TYPE] ?? v.employmentType}</span>
+                  <span className="flex items-center gap-1 font-semibold text-foreground">
+                    <Users size={11} /> {v.applications ?? 0}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {write && (
+          <button
+            type="button"
+            onClick={() => onGoJobs?.()}
+            className="w-full py-2 px-3 rounded-xl border border-dashed border-border hover:border-primary bg-background/60 text-xs font-semibold text-primary flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus size={14} /> Manage vacancies
+          </button>
+        )}
       </div>
+
+      {/* 2. Main Center Workspace */}
+      <div className="flex-1 flex flex-col min-w-0 bg-background/40">
+        {/* Top Active Header */}
+        <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3 bg-card">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-foreground">
+                {activeVacancy ? activeVacancy.title : "All Open & Historical Vacancies"}
+              </h2>
+              {activeVacancy && <Pill s={activeVacancy.status} />}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {activeVacancy
+                ? `${activeVacancy.department || "General"} · ${activeVacancy.location || "Any location"} · ${activeVacancy.headcount} position${activeVacancy.headcount > 1 ? "s" : ""}`
+                : `${serverJobs.filter((j: any) => j.status === "open").length} open vacancies · ${totalAppsInBoard} active/archived application${totalAppsInBoard === 1 ? "" : "s"}`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {write && (
+              <button
+                type="button"
+                onClick={() => setShowActivityDrawer(!showActivityDrawer)}
+                className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Activity size={13} className="text-primary" />
+                {showActivityDrawer ? "Hide notes" : "Log note"}
+              </button>
+            )}
+            {write && (
+              <button
+                type="button"
+                onClick={() => {
+                  setApplyJobId(selectedJobId || "");
+                  setApplyModal(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 whitespace-nowrap shrink-0"
+              >
+                + Add to pipeline
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Inline Notice Banner */}
+        {notice && (
+          <div
+            role={notice.tone === "err" ? "alert" : "status"}
+            className={`mx-4 mt-3 px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 border ${
+              notice.tone === "err"
+                ? "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300"
+                : "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
+            }`}
+          >
+            <span className="break-all">{notice.text}</span>
+            <button type="button" onClick={() => setNotice(null)} className="p-0.5 hover:opacity-75 shrink-0">
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {/* Sub-navigation tabs & Stage Filter Switcher */}
+        <div className="px-4 py-2 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-muted/10 text-xs">
+          <div className="flex items-center gap-1 overflow-x-auto py-1">
+            {[
+              ["profile", "Profile"],
+              ["candidates", "Candidates"],
+              ["recruitment", "Pipeline board"],
+              ["activities", "Activities"],
+              ["careersite", "Career site"],
+              ["documents", "Documents"],
+            ].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSubTab(k as any)}
+                className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  subTab === k
+                    ? "bg-card border border-border text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {subTab === "recruitment" && (
+            <div className="flex items-center p-0.5 rounded-lg bg-muted/60 border border-border text-xs">
+              <button
+                type="button"
+                onClick={() => setStageMode("internal")}
+                className={`px-3 py-1 rounded-md font-medium whitespace-nowrap shrink-0 ${
+                  stageMode === "internal" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Internal stages
+              </button>
+              <button
+                type="button"
+                onClick={() => setStageMode("external")}
+                className={`px-3 py-1 rounded-md font-medium whitespace-nowrap shrink-0 ${
+                  stageMode === "external" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Core milestones
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Tab Bodies */}
+        {subTab === "recruitment" && (
+          pipeQ.isLoading ? (
+            <div className="p-8 flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="animate-spin" size={16} /> Loading pipeline stages…
+            </div>
+          ) : (
+            <div className="flex-1 p-4 overflow-x-auto flex gap-4 min-h-[480px]">
+              {visibleColumns.map((st: any) => {
+                const stageCards = st.items ?? [];
+                const dotColor = STAGE_DOT[st.key] ?? "#64748b";
+                return (
+                  <div
+                    key={st.key}
+                    className="w-72 flex-shrink-0 flex flex-col rounded-2xl bg-muted/30 border border-border p-3 space-y-3"
+                  >
+                    <div className="flex items-center justify-between pb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                        <span className="font-semibold text-xs text-foreground">{st.label}</span>
+                      </div>
+                      <span className="text-[11px] font-mono font-semibold text-muted-foreground tabular-nums">
+                        {stageCards.length}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[460px] pr-0.5">
+                      {stageCards.map((c: any) => {
+                        const menuOpen = activeMenuId === c.id;
+                        return (
+                          <div
+                            key={c.id}
+                            className="p-3 rounded-xl bg-card border border-border hover:border-primary/40 transition-colors relative"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onOpen?.(c.candidateId)}
+                                className="text-left flex-1 min-w-0"
+                              >
+                                <div className="font-semibold text-xs text-foreground hover:text-primary truncate">
+                                  {c.name}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                                  {c.job || "Vacancy"} · {c.reference}
+                                </div>
+                              </button>
+
+                              {write && (
+                                <div className="relative">
+                                  <button
+                                    type="button"
+                                    aria-label={`Actions for ${c.name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setActiveMenuId(menuOpen ? null : c.id);
+                                    }}
+                                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
+                                  >
+                                    <MoreVertical size={13} />
+                                  </button>
+
+                                  {menuOpen && (
+                                    <div className="absolute right-0 top-6 z-30 w-56 rounded-xl bg-popover border border-border shadow-xl p-1.5 text-xs space-y-0.5 max-h-80 overflow-y-auto">
+                                      <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+                                        Move Stage
+                                      </div>
+                                      {allColumns.map((target: any) => (
+                                        <button
+                                          key={target.key}
+                                          type="button"
+                                          disabled={target.key === st.key || moveMut.isPending}
+                                          onClick={() => handleStageSelect(c, target)}
+                                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center justify-between text-foreground disabled:opacity-50"
+                                        >
+                                          <span className="flex items-center gap-1.5 truncate">
+                                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: STAGE_DOT[target.key] ?? "#64748b" }} />
+                                            <span className="truncate">{target.label}</span>
+                                          </span>
+                                          {target.key === st.key && <Check size={12} className="text-primary shrink-0" />}
+                                        </button>
+                                      ))}
+                                      <div className="border-t border-border my-1" />
+                                      <button
+                                        type="button"
+                                        disabled={inviteMut.isPending}
+                                        onClick={() => inviteMut.mutate({ appId: c.id })}
+                                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground flex items-center gap-1.5"
+                                      >
+                                        <Send size={12} /> Create assessment link
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-border/50 text-[10px] text-muted-foreground tabular-nums">
+                              <span>Applied {new Date(c.appliedAt).toLocaleDateString()}</span>
+                              <span className="font-mono">{relativeAge(c.stageUpdatedAt)} in stage</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {stageCards.length === 0 && (
+                        <div className="p-6 text-center border border-dashed border-border rounded-xl text-[11px] text-muted-foreground">
+                          No candidates in {st.label}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+
+        {subTab === "profile" && (
+          <div className="p-5 space-y-4 text-xs">
+            {!activeVacancy ? (
+              <div className="p-6 rounded-xl border border-dashed border-border text-center text-muted-foreground space-y-2">
+                <p>Select a specific vacancy from the left panel to inspect its description, requirements, and compensation metadata.</p>
+              </div>
+            ) : (
+              <div className="p-5 rounded-xl bg-card border border-border space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-base font-semibold text-foreground">{activeVacancy.title}</h3>
+                  <Pill s={activeVacancy.status} />
+                </div>
+                <div className="text-muted-foreground">
+                  {[activeVacancy.department, TYPE[activeVacancy.employmentType as keyof typeof TYPE], activeVacancy.location, `${activeVacancy.headcount} position${activeVacancy.headcount > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}
+                </div>
+                {activeVacancy.salaryMin != null && (
+                  <div className="tabular-nums">
+                    <strong>Salary range:</strong> {activeVacancy.currency} {Number(activeVacancy.salaryMin).toLocaleString()} – {Number(activeVacancy.salaryMax).toLocaleString()} ({activeVacancy.showSalary ? "Public" : "Internal only"})
+                  </div>
+                )}
+                {activeVacancy.closingDate && (
+                  <div><strong>Closing date:</strong> {activeVacancy.closingDate}</div>
+                )}
+                <div>
+                  <strong>Description</strong>
+                  <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{activeVacancy.description}</p>
+                </div>
+                {activeVacancy.requirements && (
+                  <div>
+                    <strong>Requirements</strong>
+                    <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{activeVacancy.requirements}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === "candidates" && (
+          <div className="p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-foreground">
+                {activeVacancy ? `Candidates for ${activeVacancy.title}` : "All candidates"} ({(candsQ.data ?? []).length})
+              </span>
+              {write && (
+                <button type="button" onClick={() => onGoCandidates?.()} className="tk-btn">
+                  Open full Profiles directory
+                </button>
+              )}
+            </div>
+            {candsQ.isLoading ? (
+              <Loader2 className="animate-spin" size={16} />
+            ) : (candsQ.data ?? []).length === 0 ? (
+              <p className="text-muted-foreground">No candidates linked to this view yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {(candsQ.data ?? []).map((c: any) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onOpen?.(c.id)}
+                    className="w-full text-left p-3 rounded-xl bg-card border border-border hover:border-primary/40 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-semibold text-foreground">{c.name}</div>
+                      <div className="text-muted-foreground">{[c.email, c.phone, c.location].filter(Boolean).join(" · ")}</div>
+                    </div>
+                    <span className="text-muted-foreground whitespace-nowrap shrink-0">
+                      {c.latestStage ? c.latestStage.replace(/_/g, " ") : "No application"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === "activities" && (
+          <div className="p-5 space-y-2 text-xs">
+            <h3 className="font-semibold text-foreground">Recent Recruitment Activity</h3>
+            {auditQ.isLoading ? (
+              <Loader2 className="animate-spin" size={16} />
+            ) : (auditQ.data ?? []).length === 0 ? (
+              <p className="text-muted-foreground">No recruitment actions recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-border rounded-xl border border-border bg-card">
+                {(auditQ.data ?? []).slice(0, 40).map((a: any) => (
+                  <div key={a.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <span><strong>{a.by}</strong> ({a.role}) · {String(a.action).replace(/-/g, " ")}</span>
+                    <span className="text-muted-foreground tabular-nums whitespace-nowrap shrink-0">{when(a.at)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === "careersite" && (
+          <div className="p-5 space-y-3 text-xs">
+            <div className="p-4 rounded-xl bg-card border border-border space-y-2">
+              <strong>Public Careers Portal</strong>
+              <div className="flex items-center gap-2 flex-wrap">
+                <a href={careersBase()} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
+                  {careersBase()} <ExternalLink size={12} />
+                </a>
+                <CopyLink url={careersBase()} label="Copy careers link" />
+              </div>
+              {activeVacancy && activeVacancy.status === "open" && (
+                <div className="pt-2 border-t border-border space-y-1">
+                  <div className="font-medium">Direct Apply Link for {activeVacancy.title}:</div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <a href={`${careersBase()}/${activeVacancy.slug}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
+                      {`${careersBase()}/${activeVacancy.slug}`} <ExternalLink size={12} />
+                    </a>
+                    <CopyLink url={`${careersBase()}/${activeVacancy.slug}`} label="Copy apply link" />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {subTab === "documents" && (
+          <div className="p-5 space-y-2 text-xs">
+            <h3 className="font-semibold text-foreground">Offer Letters &amp; Agreements</h3>
+            {docsQ.isLoading ? (
+              <Loader2 className="animate-spin" size={16} />
+            ) : (docsQ.data ?? []).filter((d: any) => !selectedJobId || String(d.jobId) === selectedJobId).length === 0 ? (
+              <p className="text-muted-foreground">No offer letters or agreements drafted for this selection yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {(docsQ.data ?? [])
+                  .filter((d: any) => !selectedJobId || String(d.jobId) === selectedJobId)
+                  .map((d: any) => (
+                    <div key={d.id} className="p-3 rounded-xl bg-card border border-border flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-foreground flex items-center gap-1.5">
+                          <FileText size={13} /> {d.kindLabel}: {d.candidate}
+                        </div>
+                        <div className="text-muted-foreground">{d.job} · {d.reference} · v{d.version}</div>
+                      </div>
+                      <span className="font-medium text-foreground">{d.status}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Optional Candidate Note Drawer */}
+      {showActivityDrawer && write && (
+        <div className="w-full lg:w-64 flex-shrink-0 border-t lg:border-t-0 lg:border-l border-border bg-card p-4 flex flex-col space-y-3">
+          <div className="flex items-center justify-between pb-2 border-b border-border">
+            <h3 className="text-xs font-semibold text-foreground">Record Note</h3>
+            <button type="button" onClick={() => setShowActivityDrawer(false)} className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted">
+              <X size={14} />
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {ACTIVITIES.map((act) => (
+              <button
+                key={act.key}
+                type="button"
+                onClick={() => setActivityModal(act.label)}
+                className="w-full px-3 py-2 rounded-lg border border-border hover:border-primary/40 bg-muted/20 hover:bg-muted/50 text-xs font-medium text-foreground flex items-center gap-2 text-left"
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: act.color }} />
+                <span>{act.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Stage Move Reason Modal */}
+      {movePrompt && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground">Move {movePrompt.name} to {movePrompt.toLabel}</h3>
+              <button type="button" onClick={() => setMovePrompt(null)} className="p-1 text-muted-foreground hover:text-foreground">
+                <X size={15} />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Enter the confirmation details or reason required for this stage transition (minimum 3 characters).
+            </p>
+            <textarea
+              rows={3}
+              value={moveReason}
+              onChange={(e) => setMoveReason(e.target.value)}
+              placeholder="Write confirmation or reason…"
+              className="w-full text-xs p-2.5 rounded-lg bg-muted/40 border border-border outline-none focus:border-primary text-foreground"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setMovePrompt(null)} className="px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={moveReason.trim().length < 3 || moveMut.isPending}
+                onClick={() => moveMut.mutate({ appId: movePrompt.appId, stage: movePrompt.toKey, reason: moveReason.trim() })}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground disabled:opacity-50"
+              >
+                Confirm move
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Candidate to Pipeline Modal */}
+      {applyModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground">Add Candidate to Vacancy Pipeline</h3>
+              <button type="button" onClick={() => setApplyModal(false)} className="p-1 text-muted-foreground hover:text-foreground">
+                <X size={15} />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <label className="block space-y-1">
+                <span className="font-medium text-foreground">Candidate</span>
+                <select value={applyCandId} onChange={(e) => setApplyCandId(e.target.value)} className="w-full p-2 rounded-lg border border-border bg-background text-foreground">
+                  <option value="">Choose candidate…</option>
+                  {(allCandsQ.data ?? []).map((c: any) => (
+                    <option key={c.id} value={c.id}>{c.name} {c.email ? `(${c.email})` : ""}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="font-medium text-foreground">Approved / Open Vacancy</span>
+                <select value={applyJobId} onChange={(e) => setApplyJobId(e.target.value)} className="w-full p-2 rounded-lg border border-border bg-background text-foreground">
+                  <option value="">Choose vacancy…</option>
+                  {serverJobs.filter((j: any) => j.status === "open" || j.status === "approved").map((j: any) => (
+                    <option key={j.id} value={j.id}>{j.title}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex justify-between items-center pt-1">
+              <button type="button" onClick={() => { setApplyModal(false); onGoCandidates?.(); }} className="text-xs text-primary hover:underline">
+                Create new candidate profile
+              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setApplyModal(false)} className="px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!applyCandId || !applyJobId || applyMut.isPending}
+                  onClick={() => applyMut.mutate()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground disabled:opacity-50"
+                >
+                  Add to pipeline
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Candidate Activity Note Dialog */}
+      {activityModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground">Record {activityModal}</h3>
+              <button type="button" onClick={() => setActivityModal(null)} className="p-1 text-muted-foreground hover:text-foreground">
+                <X size={15} />
+              </button>
+            </div>
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-foreground">Candidate</span>
+              <select
+                value={activityCandidateId}
+                onChange={(e) => setActivityCandidateId(e.target.value)}
+                className="w-full p-2 rounded-lg border border-border bg-background text-foreground"
+              >
+                <option value="">Choose candidate…</option>
+                {(allCandsQ.data ?? []).map((c: any) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <textarea
+              rows={4}
+              value={activityNote}
+              onChange={(e) => setActivityNote(e.target.value)}
+              placeholder="Enter activity description, feedback, or interview outcome…"
+              className="w-full text-xs p-2.5 rounded-lg bg-muted/40 border border-border outline-none focus:border-primary text-foreground"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setActivityModal(null)} className="px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!activityCandidateId || activityNote.trim().length < 2 || noteMut.isPending}
+                onClick={() => noteMut.mutate()}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground disabled:opacity-50"
+              >
+                Save note
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

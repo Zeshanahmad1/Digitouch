@@ -64,6 +64,12 @@ router.get("/access/state", async (req, res) => {
 /* ------------------------------ profile ------------------------------ */
 const PROFILE_LIMITS = { phone: 40, jobTitle: 120, department: 120, location: 120, bio: 600 } as const;
 
+function isValidAvatarUrl(v: string): boolean {
+  if (!v) return true;
+  if (v.length > 350_000) return false;
+  return /^https:\/\/\S+$/.test(v) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v);
+}
+
 function profileView(member: Stored) {
   const p = member.payload;
   return {
@@ -77,6 +83,7 @@ function profileView(member: Stored) {
     department: clean(p.department),
     location: clean(p.location),
     bio: clean(p.bio),
+    avatarUrl: clean(p.avatarUrl),
     lastSeenAt: p.lastSeenAt ?? null,
     memberSince: member.createdAt.toISOString(),
   };
@@ -108,6 +115,14 @@ router.put("/profile", async (req, res) => {
       return;
     }
     next[field] = value;
+  }
+  if (body.avatarUrl !== undefined) {
+    const avatarUrl = clean(body.avatarUrl);
+    if (!isValidAvatarUrl(avatarUrl)) {
+      res.status(400).json({ error: "Profile picture must be a smaller PNG, JPEG, WEBP, or GIF image." });
+      return;
+    }
+    next.avatarUrl = avatarUrl;
   }
   const saved = await update("team-member", member.id, next);
   if (!saved) { res.status(404).json({ error: "Profile not found" }); return; }

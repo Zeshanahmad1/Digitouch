@@ -1,368 +1,702 @@
-/**
- * Utility Center, calculator panels. All of these run in the browser: they call no server and store nothing.
- * Maths lives in src/lib/util-*.ts (unit-tested); this file is only the screens.
- */
 import { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
-import { CopyButton } from "@/components/toolbar-bits";
-import { ErrorLine, Grid, Label, Note, Panel2, Row, btn, field, mono, primary, saveText } from "@/components/utility-ui";
-import * as Net from "@/lib/util-net";
-import * as Cv from "@/lib/util-convert";
-import * as Tc from "@/lib/util-telecom";
-import * as Sla from "@/lib/util-sla";
-import * as Sec from "@/lib/util-security";
-import * as Dt from "@/lib/util-data";
-import { dec } from "@/lib/util-decimal";
+import { RefreshCw } from "lucide-react";
+import { btn, btnPrimary, card, CopyValueButton, field, Note, StatRow } from "@/components/utility-ui";
 
-const isErr = (x: unknown): x is { error: string } => Boolean(x && typeof x === "object" && "error" in (x as object));
-const Sel = ({ value, onChange, items }: { value: string; onChange: (v: string) => void; items: { key: string; label: string }[] }) => (
-  <select className={field} value={value} onChange={(e) => onChange(e.target.value)}>{items.map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}</select>
-);
+/* ------------------------------- 1. IPv4 Subnet ------------------------------- */
+function parseIpv4(ip: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip.trim());
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((n) => n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) >>> 0) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
 
-/* ------------------------------- network calculators ------------------------------- */
+function fmtIpv4(n: number): string {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+}
+
 export function SubnetTool() {
-  const [q, setQ] = useState("192.168.1.10/24");
-  const [split, setSplit] = useState("26");
-  const [a, setA] = useState("10.0.0.0/8"); const [b, setB] = useState("10.5.0.0/16");
-  const [r1, setR1] = useState("10.0.0.1"); const [r2, setR2] = useState("10.0.0.200");
-  const s = useMemo(() => Net.subnet(q), [q]);
-  const parts = useMemo(() => (isErr(s) ? null : Net.splitSubnet(s.cidr, Number(split))), [s, split]);
-  const range = useMemo(() => Net.rangeInfo(r1, r2), [r1, r2]);
-  const overlap = Net.cidrOverlap(a, b);
+  const [input, setInput] = useState("10.24.12.5/24");
+
+  const parsed = useMemo(() => {
+    const [ipStr = "", prefixStr = "24"] = input.trim().split("/");
+    const ip = parseIpv4(ipStr);
+    const prefix = Number(prefixStr);
+    if (ip === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+      return null;
+    }
+    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+    const wildcard = (~mask) >>> 0;
+    const network = (ip & mask) >>> 0;
+    const broadcast = (network | wildcard) >>> 0;
+    const total = 2 ** (32 - prefix);
+    const usable = prefix === 32 ? 1 : prefix === 31 ? 2 : Math.max(0, total - 2);
+    const firstHost = prefix >= 31 ? network : (network + 1) >>> 0;
+    const lastHost = prefix >= 31 ? broadcast : (broadcast - 1) >>> 0;
+    const firstOctet = (network >>> 24) & 255;
+    const secondOctet = (network >>> 16) & 255;
+    const isPrivate =
+      firstOctet === 10 ||
+      (firstOctet === 172 && secondOctet >= 16 && secondOctet <= 31) ||
+      (firstOctet === 192 && secondOctet === 168);
+    const isCgnat = firstOctet === 100 && secondOctet >= 64 && secondOctet <= 127;
+    return {
+      cidr: `${fmtIpv4(network)}/${prefix}`,
+      mask: fmtIpv4(mask),
+      wildcard: fmtIpv4(wildcard),
+      network: fmtIpv4(network),
+      broadcast: fmtIpv4(broadcast),
+      range: `${fmtIpv4(firstHost)} – ${fmtIpv4(lastHost)}`,
+      usable: usable.toLocaleString(),
+      total: total.toLocaleString(),
+      scope: isPrivate ? "RFC 1918 Private" : isCgnat ? "RFC 6598 CGNAT" : "Public / Routable",
+    };
+  }, [input]);
+
   return (
-    <div className="space-y-4">
-      <Panel2 title="IPv4 subnet / CIDR">
-        <Label text="Address with prefix or mask" hint="Examples: 192.168.1.10/24 · 10.0.0.1 255.255.255.0 · 8.8.8.8"><input className={mono} value={q} onChange={(e) => setQ(e.target.value)} /></Label>
-        {isErr(s) ? <ErrorLine text={s.error} /> : (
-          <div>
-            <Row k="Network (CIDR)" v={s.cidr} /><Row k="Subnet mask" v={s.mask} /><Row k="Wildcard mask" v={s.wildcard} /><Row k="Binary mask" v={s.binaryMask} />
-            <Row k="First usable host" v={s.firstHost ?? "—"} /><Row k="Last usable host" v={s.lastHost ?? "—"} /><Row k="Broadcast" v={s.broadcast ?? "—"} copy={s.broadcast !== null} />
-            <Row k="Usable hosts" v={s.usableHosts.toLocaleString()} /><Row k="Total addresses" v={s.totalAddresses.toLocaleString()} />
-            <Row k="Type" v={s.kind} copy={false} /><Row k="Class / scope" v={`Class ${s.ipClass} · ${s.isPrivate ? "private (RFC 1918)" : "not RFC 1918"}`} copy={false} />
-          </div>
-        )}
-      </Panel2>
-      <Panel2 title="Split into smaller subnets">
-        <Label text="New prefix length"><input className={mono} inputMode="numeric" value={split} onChange={(e) => setSplit(e.target.value)} /></Label>
-        {parts === null ? null : isErr(parts) ? <ErrorLine text={parts.error} /> : (
-          <div className="max-h-56 overflow-auto rounded-lg border border-border">
-            <table className="w-full text-left text-xs"><thead className="bg-muted/60"><tr><th className="p-2">Subnet</th><th className="p-2">First</th><th className="p-2">Last</th></tr></thead>
-              <tbody>{parts.map((p) => <tr key={p.cidr} className="border-t border-border/60 font-mono"><td className="p-2">{p.cidr}</td><td className="p-2">{p.first}</td><td className="p-2">{p.last}</td></tr>)}</tbody></table>
-          </div>
-        )}
-      </Panel2>
-      <Panel2 title="IP range to CIDR blocks">
-        <Grid><Label text="First address"><input className={mono} value={r1} onChange={(e) => setR1(e.target.value)} /></Label><Label text="Last address"><input className={mono} value={r2} onChange={(e) => setR2(e.target.value)} /></Label></Grid>
-        {isErr(range) ? <ErrorLine text={range.error} /> : <><Row k="Addresses in range" v={range.count.toLocaleString()} /><Row k="Smallest CIDR cover" v={range.cidrs.join(", ")} /></>}
-      </Panel2>
-      <Panel2 title="Do two networks overlap?">
-        <Grid><Label text="Network A"><input className={mono} value={a} onChange={(e) => setA(e.target.value)} /></Label><Label text="Network B"><input className={mono} value={b} onChange={(e) => setB(e.target.value)} /></Label></Grid>
-        {overlap === null ? <ErrorLine text="Enter two valid networks." /> : <Note tone={overlap ? "amber" : "green"}>{overlap ? "They overlap: they share at least one address." : "They do not overlap."}</Note>}
-      </Panel2>
+    <div className={card}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-[240px] flex-1 space-y-1 text-xs font-semibold">
+          IPv4 address / prefix (CIDR)
+          <input className={`${field} font-mono`} value={input} onChange={(e) => setInput(e.target.value)} placeholder="192.168.10.0/24" />
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {["10.0.0.0/8", "172.16.4.12/22", "192.168.1.40/27", "100.64.10.1/30"].map((ex) => (
+            <button key={ex} type="button" className={btn} onClick={() => setInput(ex)}>{ex}</button>
+          ))}
+        </div>
+      </div>
+      {!parsed ? (
+        <Note tone="amber">Enter a valid IPv4 CIDR block such as 10.24.12.5/24.</Note>
+      ) : (
+        <>
+          <StatRow
+            items={[
+              { label: "Canonical CIDR", value: parsed.cidr, mono: true },
+              { label: "Subnet mask", value: parsed.mask, mono: true },
+              { label: "Wildcard mask", value: parsed.wildcard, mono: true },
+              { label: "Usable hosts", value: parsed.usable, mono: true },
+            ]}
+          />
+          <StatRow
+            items={[
+              { label: "Network ID", value: parsed.network, mono: true },
+              { label: "Broadcast", value: parsed.broadcast, mono: true },
+              { label: "Usable range", value: parsed.range, mono: true },
+              { label: "Address scope", value: parsed.scope },
+            ]}
+          />
+        </>
+      )}
     </div>
   );
+}
+
+/* ------------------------------- 2. IPv6 Tool ------------------------------- */
+function parseIpv6(raw: string): string[] | null {
+  const clean = raw.trim().toLowerCase().split("%")[0].split("/")[0];
+  if (!clean) return null;
+  const halves = clean.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const groups = halves.length === 2 ? [...left, ...Array(missing).fill("0"), ...right] : left;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.map((g) => g.padStart(4, "0"));
+}
+
+function compressIpv6(expanded: string[]): string {
+  const short = expanded.map((g) => g.replace(/^0+/, "") || "0");
+  let bestStart = -1, bestLen = 0, curStart = -1, curLen = 0;
+  for (let i = 0; i < 8; i++) {
+    if (short[i] === "0") {
+      if (curStart === -1) curStart = i;
+      curLen += 1;
+      if (curLen > bestLen) { bestStart = curStart; bestLen = curLen; }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+  if (bestLen < 2) return short.join(":");
+  const before = short.slice(0, bestStart).join(":");
+  const after = short.slice(bestStart + bestLen).join(":");
+  return `${before}::${after}`;
 }
 
 export function Ipv6Tool() {
-  const [q, setQ] = useState("2001:db8:abcd:12::5/64");
-  const i = useMemo(() => Net.ipv6Info(q), [q]);
-  return (
-    <Panel2 title="IPv6 utilities">
-      <Label text="IPv6 address, optionally with /prefix"><input className={mono} value={q} onChange={(e) => setQ(e.target.value)} /></Label>
-      {isErr(i) ? <ErrorLine text={i.error} /> : (
-        <div><Row k="Compressed" v={i.compressed} /><Row k="Expanded" v={i.expanded} /><Row k="Type" v={i.type} copy={false} /><Row k={`Network /${i.prefix}`} v={i.network} /><Row k="Last address" v={i.last} />
-          <Row k="Total addresses" v={i.totalAddresses} /><Row k="/64 subnets inside" v={i.subnets64} /><Row k="Reverse DNS" v={i.reverseDns} /></div>
-      )}
-    </Panel2>
-  );
-}
+  const [input, setInput] = useState("2001:db8:85a3::8a2e:370:7334/64");
 
-export function MacTool() {
-  const [q, setQ] = useState("00-1A-2B-3C-4D-5E");
-  const m = useMemo(() => Net.macInfo(q), [q]);
-  return (
-    <Panel2 title="MAC address formats">
-      <Label text="MAC address (any common format)"><input className={mono} value={q} onChange={(e) => setQ(e.target.value)} /></Label>
-      {isErr(m) ? <ErrorLine text={m.error} /> : (
-        <div><Row k="Colon (lower)" v={m.colon} /><Row k="Colon (upper)" v={m.colonUpper} /><Row k="Hyphen (Windows)" v={m.hyphen} /><Row k="Dotted (Cisco)" v={m.cisco} /><Row k="No separators" v={m.bare} /><Row k="OUI (vendor prefix)" v={m.oui} />
-          <Row k="Flags" v={[m.multicast ? "multicast" : "unicast", m.locallyAdministered ? "locally administered" : "globally unique", m.broadcast ? "broadcast" : ""].filter(Boolean).join(", ")} copy={false} />
-          <p className="mt-2 text-[11px] text-muted-foreground">The vendor name is not looked up here, because that needs an external database.</p></div>
-      )}
-    </Panel2>
-  );
-}
+  const info = useMemo(() => {
+    const [, prefixRaw = "64"] = input.trim().split("/");
+    const prefix = Number(prefixRaw);
+    const expanded = parseIpv6(input);
+    if (!expanded || !Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null;
+    const full = expanded.join(":");
+    const compressed = compressIpv6(expanded);
+    const type =
+      full.startsWith("fe80:") ? "Link-local unicast (fe80::/10)" :
+      full.startsWith("fc") || full.startsWith("fd") ? "Unique local (fc00::/7)" :
+      full.startsWith("ff") ? "Multicast (ff00::/8)" :
+      full === "0000:0000:0000:0000:0000:0000:0000:0001" ? "Loopback (::1)" :
+      full.startsWith("2001:0db8:") ? "Documentation prefix (2001:db8::/32)" :
+      "Global unicast";
+    const sub64Count = prefix <= 64 ? `2^${64 - prefix} /64 subnets` : "Host subnet (< /64)";
+    return { full, compressed: `${compressed}/${prefix}`, type, sub64Count };
+  }, [input]);
 
-/* ------------------------------------ converters ------------------------------------ */
-export function UnitsTool() {
-  const [group, setGroup] = useState<Cv.Group>("rate");
-  const [val, setVal] = useState("100"); const [from, setFrom] = useState("mbps"); const [to, setTo] = useState("gbps");
-  const [tv, setTv] = useState("100"); const [tf, setTf] = useState<"C" | "F" | "K">("C");
-  const [p1, setP1] = useState("15"); const [p2, setP2] = useState("200");
-  const [rA, setRA] = useState("3"); const [rB, setRB] = useState("1");
-  const list = Cv.GROUPS[group];
-  const pick = (g: Cv.Group) => { setGroup(g); setFrom(Cv.GROUPS[g][2].key); setTo(Cv.GROUPS[g][3].key); };
-  const out = Cv.convert(group, val, from, to);
-  const temp = Cv.temperature(tv, tf);
-  const ratio = Cv.ratioToPercent(rA, rB);
   return (
-    <div className="space-y-4">
-      <Panel2 title="Unit & data converter">
-        <div className="flex flex-wrap gap-2">{([["rate", "Speed (Mbps…)"], ["size", "Data size (MB…)"], ["time", "Time"]] as const).map(([k, l]) => <button key={k} type="button" className={group === k ? primary : btn} onClick={() => pick(k)}>{l}</button>)}</div>
-        <Grid cols={3}>
-          <Label text="Value"><input className={mono} value={val} onChange={(e) => setVal(e.target.value)} inputMode="decimal" /></Label>
-          <Label text="From"><Sel value={from} onChange={setFrom} items={list} /></Label>
-          <Label text="To"><Sel value={to} onChange={setTo} items={list} /></Label>
-        </Grid>
-        {isErr(out) ? <ErrorLine text={out.error} /> : <Row k="Result" v={out.text} />}
-        {group === "size" && <Note>MB / GB / TB are decimal (1000), as on vendor sheets. MiB / GiB / TiB are binary (1024), as shown by operating systems. 1 GB is about 0.931 GiB.</Note>}
-        {group === "rate" && <Note>Network speed is in bits per second; file speed is usually in bytes per second. 100 Mbps is 12.5 MB/s.</Note>}
-      </Panel2>
-      <Panel2 title="Temperature">
-        <Grid><Label text="Value"><input className={mono} value={tv} onChange={(e) => setTv(e.target.value)} inputMode="decimal" /></Label><Label text="In"><Sel value={tf} onChange={(v) => setTf(v as "C" | "F" | "K")} items={[{ key: "C", label: "Celsius" }, { key: "F", label: "Fahrenheit" }, { key: "K", label: "Kelvin" }]} /></Label></Grid>
-        {isErr(temp) ? <ErrorLine text={temp.error} /> : <><Row k="Celsius" v={`${temp.C} °C`} /><Row k="Fahrenheit" v={`${temp.F} °F`} /><Row k="Kelvin" v={`${temp.K} K`} /></>}
-      </Panel2>
-      <Panel2 title="Percentage & ratio">
-        <Grid><Label text="A"><input className={mono} value={p1} onChange={(e) => setP1(e.target.value)} inputMode="decimal" /></Label><Label text="B"><input className={mono} value={p2} onChange={(e) => setP2(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Row k={`${p1 || "A"}% of ${p2 || "B"}`} v={Cv.percentOf(p1, p2) ?? "—"} /><Row k={`${p1 || "A"} is what % of ${p2 || "B"}`} v={Cv.whatPercent(p1, p2) ?? "—"} /><Row k={`Change from ${p1 || "A"} to ${p2 || "B"} (%)`} v={Cv.percentChange(p1, p2) ?? "—"} />
-        <Grid><Label text="Ratio first part"><input className={mono} value={rA} onChange={(e) => setRA(e.target.value)} inputMode="decimal" /></Label><Label text="Ratio second part"><input className={mono} value={rB} onChange={(e) => setRB(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Row k="Ratio as percentages" v={ratio ? `${ratio.first}% : ${ratio.second}%` : "—"} />
-      </Panel2>
+    <div className={card}>
+      <label className="block space-y-1 text-xs font-semibold">
+        IPv6 address or prefix
+        <input className={`${field} font-mono`} value={input} onChange={(e) => setInput(e.target.value)} />
+      </label>
+      {!info ? (
+        <Note tone="amber">Enter a valid IPv6 address with optional /prefix length (0–128).</Note>
+      ) : (
+        <StatRow
+          items={[
+            { label: "Compressed notation", value: info.compressed, mono: true },
+            { label: "Expanded 128-bit", value: info.full, mono: true },
+            { label: "Address class", value: info.type },
+            { label: "Routing /64 capacity", value: info.sub64Count },
+          ]}
+        />
+      )}
     </div>
   );
 }
 
-/* ------------------------------------- telecom ------------------------------------- */
-export function SmsTool() {
-  const [text, setText] = useState("");
-  const r = useMemo(() => Tc.smsSegments(text), [text]);
+/* ------------------------------- 3. MAC Tool ------------------------------- */
+export function MacTool() {
+  const [input, setInput] = useState("00:1a:2b:3c:4d:5e");
+
+  const parsed = useMemo(() => {
+    const hex = input.replace(/[^0-9a-f]/gi, "").toUpperCase();
+    if (hex.length !== 12) return null;
+    const octets = hex.match(/.{2}/g)!;
+    const b0 = parseInt(octets[0], 16);
+    const multicast = (b0 & 1) === 1;
+    const local = (b0 & 2) === 2;
+    const euiFirst = (b0 ^ 2).toString(16).padStart(2, "0").toLowerCase();
+    const eui64 = `fe80::${euiFirst}${octets[1].toLowerCase()}:${octets[2].toLowerCase()}ff:fe${octets[3].toLowerCase()}:${octets[4].toLowerCase()}${octets[5].toLowerCase()}`;
+    return {
+      colon: octets.join(":"),
+      hyphen: octets.join("-").toLowerCase(),
+      cisco: `${octets[0]}${octets[1]}.${octets[2]}${octets[3]}.${octets[4]}${octets[5]}`.toLowerCase(),
+      oui: octets.slice(0, 3).join(":"),
+      scope: `${multicast ? "Multicast" : "Unicast"} · ${local ? "Locally administered" : "Universally administered (OUI)"}`,
+      eui64,
+    };
+  }, [input]);
+
   return (
-    <Panel2 title="SMS segment calculator">
-      <Label text="Message text"><textarea className={`${mono} min-h-32`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type or paste the SMS text…" /></Label>
-      <Row k="Encoding" v={r.encoding} copy={false} /><Row k="Characters" v={String(r.characters)} copy={false} /><Row k="Encoded length (units)" v={String(r.units)} copy={false} />
-      <Row k="Segments (billed parts)" v={String(r.segments)} copy={false} /><Row k="Room left in last part" v={String(r.remaining)} copy={false} />
-      {r.nonGsm.length > 0 && <Note tone="amber">These characters force Unicode (UCS-2): {r.nonGsm.slice(0, 12).join(" ")}{r.nonGsm.length > 12 ? " …" : ""}. Replacing them can cut the segment count.</Note>}
-      <p className="text-[11px] text-muted-foreground">{r.note} Carrier rules can differ (for example some routes transliterate characters).</p>
-    </Panel2>
+    <div className={card}>
+      <label className="block space-y-1 text-xs font-semibold">
+        MAC address (any delimiter)
+        <input className={`${field} font-mono`} value={input} onChange={(e) => setInput(e.target.value)} placeholder="00:1a:2b:3c:4d:5e" />
+      </label>
+      {!parsed ? (
+        <Note tone="amber">Enter 12 hexadecimal characters representing a 48-bit MAC address.</Note>
+      ) : (
+        <>
+          <StatRow
+            items={[
+              { label: "Colon format", value: parsed.colon, mono: true },
+              { label: "Hyphen format", value: parsed.hyphen, mono: true },
+              { label: "Cisco dot format", value: parsed.cisco, mono: true },
+              { label: "OUI prefix", value: parsed.oui, mono: true },
+            ]}
+          />
+          <StatRow
+            items={[
+              { label: "Address bit flags", value: parsed.scope },
+              { label: "IPv6 EUI-64 link-local", value: parsed.eui64, mono: true },
+            ]}
+          />
+        </>
+      )}
+    </div>
   );
+}
+
+/* ------------------------------- 4. Data & Bandwidth Units ------------------------------- */
+const BIT_UNITS: Record<string, number> = {
+  bps: 1,
+  Kbps: 1_000,
+  Mbps: 1_000_000,
+  Gbps: 1_000_000_000,
+  Bps: 8,
+  KBps: 8_000,
+  MBps: 8_000_000,
+  MiBps: 8 * 1024 * 1024,
+};
+
+export function UnitsTool() {
+  const [rateVal, setRateVal] = useState("100");
+  const [rateUnit, setRateUnit] = useState("Mbps");
+  const [fileGb, setFileGb] = useState("10");
+
+  const bps = Math.max(0, Number(rateVal) || 0) * (BIT_UNITS[rateUnit] ?? 1);
+  const transferSec = bps > 0 ? ((Math.max(0, Number(fileGb) || 0) * 8 * 1_000_000_000) / bps) : 0;
+
+  return (
+    <div className={card}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="space-y-1 text-xs font-semibold">
+          Throughput value
+          <input type="number" min="0" step="any" className={`${field} font-mono`} value={rateVal} onChange={(e) => setRateVal(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-xs font-semibold">
+          Unit
+          <select className={field} value={rateUnit} onChange={(e) => setRateUnit(e.target.value)}>
+            {Object.keys(BIT_UNITS).map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-xs font-semibold">
+          Payload size (GB, decimal)
+          <input type="number" min="0" step="any" className={`${field} font-mono`} value={fileGb} onChange={(e) => setFileGb(e.target.value)} />
+        </label>
+      </div>
+      <StatRow
+        items={[
+          { label: "Mbps", value: (bps / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 }), mono: true },
+          { label: "Gbps", value: (bps / 1_000_000_000).toLocaleString(undefined, { maximumFractionDigits: 6 }), mono: true },
+          { label: "MB/s (decimal)", value: (bps / 8_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 }), mono: true },
+          { label: "Transfer duration", value: transferSec ? `${Math.floor(transferSec / 60)}m ${Math.round(transferSec % 60)}s` : "—", mono: true },
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ------------------------------- 5. SMS Segment Calculator ------------------------------- */
+const GSM7_RE = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+const GSM7_EXT = new Set(["^", "{", "}", "\\", "[", "~", "]", "|", "€"]);
+
+export function SmsTool() {
+  const [text, setText] = useState("Digi-Touch NOC Alert: Route latency stabilized on Core-01.");
+
+  const stats = useMemo(() => {
+    const isGsm = GSM7_RE.test(text);
+    if (isGsm) {
+      let units = 0;
+      for (const ch of text) units += GSM7_EXT.has(ch) ? 2 : 1;
+      const single = units <= 160;
+      const segments = units === 0 ? 0 : single ? 1 : Math.ceil(units / 153);
+      const limit = single ? 160 : segments * 153;
+      return { encoding: "GSM-7", chars: text.length, units, segments, remaining: Math.max(0, limit - units) };
+    }
+    const chars = text.length;
+    const single = chars <= 70;
+    const segments = chars === 0 ? 0 : single ? 1 : Math.ceil(chars / 67);
+    const limit = single ? 70 : segments * 67;
+    return { encoding: "UCS-2 (Unicode)", chars, units: chars * 2, segments, remaining: Math.max(0, limit - chars) };
+  }, [text]);
+
+  return (
+    <div className={card}>
+      <label className="block space-y-1 text-xs font-semibold">
+        SMS message payload
+        <textarea rows={4} className={field} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type SMS body to inspect encoding and SMPP segment parts…" />
+      </label>
+      <StatRow
+        items={[
+          { label: "Detected charset", value: stats.encoding },
+          { label: "Characters", value: stats.chars, mono: true },
+          { label: "SMPP segments", value: stats.segments, mono: true },
+          { label: "Remaining in part", value: stats.remaining, mono: true },
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ------------------------------- 6. Telecom VoIP & Erlang-B ------------------------------- */
+const CODECS = [
+  { id: "g711", name: "G.711 (64 kbps)", payloadKbps: 64, pps: 50 },
+  { id: "g729", name: "G.729 (8 kbps)", payloadKbps: 8, pps: 50 },
+  { id: "opus32", name: "Opus 32 kbps", payloadKbps: 32, pps: 50 },
+  { id: "amrwb", name: "AMR-WB (23.85 kbps)", payloadKbps: 23.85, pps: 50 },
+];
+
+function erlangB(trunks: number, erlangs: number): number {
+  let invB = 1;
+  for (let n = 1; n <= trunks; n++) {
+    invB = 1 + (n / Math.max(erlangs, 0.0001)) * invB;
+  }
+  return 1 / invB;
 }
 
 export function TelecomTool() {
-  const [cnt, setCnt] = useState("120000"); const [sec, setSec] = useState("600");
-  const [sub, setSub] = useState("100000"); const [del, setDel] = useState("94000"); const [fail, setFail] = useState("4000");
-  const [rate, setRate] = useState("200"); const [hrs, setHrs] = useState("24"); const [days, setDays] = useState("30");
-  const [msgs, setMsgs] = useState("1000000"); const [sell, setSell] = useState("0.0045"); const [cost, setCost] = useState("0.0030"); const [dlv, setDlv] = useState("96");
-  const [vol, setVol] = useState("1000000");
-  const [vend, setVend] = useState([{ name: "Vendor A", rate: "0.0040", currency: "USD" }, { name: "Vendor B", rate: "0.0035", currency: "USD" }, { name: "", rate: "", currency: "USD" }]);
-  const [bw, setBw] = useState("500"); const [bytes, setBytes] = useState("300");
-  const ds = Tc.deliveryStats(sub, del, fail); const tv = Tc.trafficVolume(rate, hrs, days); const rev = Tc.revenueEstimate(msgs, sell, cost, dlv); const cmp = Tc.compareVendors(vend, vol); const bwr = Tc.bandwidthForMessages(bw, bytes);
+  const [codecId, setCodecId] = useState("g711");
+  const [calls, setCalls] = useState(50);
+  const [erlangs, setErlangs] = useState(35);
+  const [trunks, setTrunks] = useState(45);
+
+  const codec = CODECS.find((c) => c.id === codecId) ?? CODECS[0];
+  // Ethernet(14) + IP(20) + UDP(8) + RTP(12) = 54 bytes = 432 bits per packet
+  const overheadKbps = (432 * codec.pps) / 1000;
+  const perCallKbps = codec.payloadKbps + overheadKbps;
+  const totalMbps = (perCallKbps * Math.max(0, calls)) / 1000;
+  const blockingPct = erlangB(Math.max(1, Math.min(1000, trunks)), Math.max(0.1, erlangs)) * 100;
+
   return (
-    <div className="space-y-4">
-      <Note>Quick estimates only. The Traffic &amp; Money billing engine remains the only source of billed figures.</Note>
-      <Panel2 title="TPS (transactions per second)">
-        <Grid><Label text="Messages / requests"><input className={mono} value={cnt} onChange={(e) => setCnt(e.target.value)} inputMode="decimal" /></Label><Label text="Over seconds"><input className={mono} value={sec} onChange={(e) => setSec(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Row k="TPS" v={Tc.tps(cnt, sec) ?? "—"} />
-      </Panel2>
-      <Panel2 title="Delivery rate & failed/success ratio">
-        <Grid cols={3}><Label text="Submitted"><input className={mono} value={sub} onChange={(e) => setSub(e.target.value)} inputMode="numeric" /></Label><Label text="Delivered"><input className={mono} value={del} onChange={(e) => setDel(e.target.value)} inputMode="numeric" /></Label><Label text="Failed"><input className={mono} value={fail} onChange={(e) => setFail(e.target.value)} inputMode="numeric" /></Label></Grid>
-        {isErr(ds) ? <ErrorLine text={ds.error} /> : <><Row k="Delivery rate" v={`${ds.deliveryRate}%`} /><Row k="Failure rate" v={`${ds.failureRate}%`} /><Row k="Pending (no final status)" v={`${ds.pending} (${ds.pendingRate}%)`} /><Row k="Success : failure" v={ds.successToFailRatio} /><Row k="Delivery rate of finished messages" v={ds.deliveryOfFinal === null ? "—" : `${ds.deliveryOfFinal}%`} /></>}
-      </Panel2>
-      <Panel2 title="Traffic volume from a steady rate">
-        <Grid cols={3}><Label text="Messages per second"><input className={mono} value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" /></Label><Label text="Active hours per day"><input className={mono} value={hrs} onChange={(e) => setHrs(e.target.value)} inputMode="decimal" /></Label><Label text="Days"><input className={mono} value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" /></Label></Grid>
-        {isErr(tv) ? <ErrorLine text={tv.error} /> : <><Row k="Per hour" v={Number(tv.perHour).toLocaleString()} /><Row k="Per day" v={Number(tv.perDay).toLocaleString()} /><Row k={`Over ${days} days`} v={Number(tv.perPeriod).toLocaleString()} /></>}
-      </Panel2>
-      <Panel2 title="Revenue estimation">
-        <Grid cols={3}><Label text="Messages submitted"><input className={mono} value={msgs} onChange={(e) => setMsgs(e.target.value)} inputMode="numeric" /></Label><Label text="Sell rate / message"><input className={mono} value={sell} onChange={(e) => setSell(e.target.value)} inputMode="decimal" /></Label><Label text="Cost rate / message"><input className={mono} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Label text="Delivered % (revenue basis)"><input className={mono} value={dlv} onChange={(e) => setDlv(e.target.value)} inputMode="decimal" /></Label>
-        {isErr(rev) ? <ErrorLine text={rev.error} /> : <><Row k="Billable messages" v={Number(rev.billable).toLocaleString()} /><Row k="Revenue" v={rev.revenue} /><Row k="Cost" v={rev.cost} /><Row k="Profit" v={rev.profit} /><Row k="Margin" v={rev.marginPct === null ? "—" : `${rev.marginPct}%`} /><p className="text-[11px] text-muted-foreground">{rev.note}</p></>}
-      </Panel2>
-      <Panel2 title="Vendor rate comparison">
-        <Label text="Message volume"><input className={mono} value={vol} onChange={(e) => setVol(e.target.value)} inputMode="numeric" /></Label>
-        {vend.map((v, i) => (
-          <Grid key={i} cols={3}>
-            <input aria-label={`Vendor ${i + 1} name`} className={field} placeholder="Vendor" value={v.name} onChange={(e) => setVend(vend.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-            <input aria-label={`Vendor ${i + 1} rate`} className={mono} placeholder="Rate / message" inputMode="decimal" value={v.rate} onChange={(e) => setVend(vend.map((x, j) => (j === i ? { ...x, rate: e.target.value } : x)))} />
-            <input aria-label={`Vendor ${i + 1} currency`} className={mono} placeholder="Currency" maxLength={3} value={v.currency} onChange={(e) => setVend(vend.map((x, j) => (j === i ? { ...x, currency: e.target.value } : x)))} />
-          </Grid>
-        ))}
-        <button type="button" className={btn} onClick={() => setVend([...vend, { name: "", rate: "", currency: "USD" }].slice(0, 10))}>Add vendor</button>
-        {isErr(cmp) ? <ErrorLine text={cmp.error} /> : cmp.groups.map((g) => (
-          <div key={g.currency} className="overflow-auto rounded-lg border border-border"><table className="w-full text-left text-xs"><caption className="p-2 text-left font-bold">{g.currency} (currencies are never mixed)</caption>
-            <thead className="bg-muted/60"><tr><th className="p-2">Vendor</th><th className="p-2">Rate</th><th className="p-2">Total</th><th className="p-2">Extra vs cheapest</th></tr></thead>
-            <tbody>{g.rows.map((r) => <tr key={r.name} className={`border-t border-border/60 ${r.best ? "font-extrabold text-emerald-700 dark:text-emerald-300" : ""}`}><td className="p-2">{r.name}{r.best ? " ✓" : ""}</td><td className="p-2 font-mono">{r.rate}</td><td className="p-2 font-mono">{r.total}</td><td className="p-2 font-mono">{r.extraVsBest}</td></tr>)}</tbody></table></div>
-        ))}
-      </Panel2>
-      <Panel2 title="Basic bandwidth">
-        <Grid><Label text="Messages per second"><input className={mono} value={bw} onChange={(e) => setBw(e.target.value)} inputMode="decimal" /></Label><Label text="Bytes per message (on the wire)"><input className={mono} value={bytes} onChange={(e) => setBytes(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Row k="Needed" v={bwr ? `${bwr.mbps} Mbps (${bwr.kbps} Kbps)` : "—"} /><p className="text-[11px] text-muted-foreground">Payload only. Add 20–40% for protocol overhead (TCP/TLS/HTTP) when sizing a link.</p>
-      </Panel2>
+    <div className={card}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="space-y-1 text-xs font-semibold">
+          Voice codec (20ms framing)
+          <select className={field} value={codecId} onChange={(e) => setCodecId(e.target.value)}>
+            {CODECS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-xs font-semibold">
+          Concurrent calls
+          <input type="number" min={1} max={100000} className={`${field} font-mono`} value={calls} onChange={(e) => setCalls(Number(e.target.value))} />
+        </label>
+        <label className="space-y-1 text-xs font-semibold">
+          Offered traffic (Erlangs)
+          <input type="number" min={0.1} step="0.5" className={`${field} font-mono`} value={erlangs} onChange={(e) => setErlangs(Number(e.target.value))} />
+        </label>
+        <label className="space-y-1 text-xs font-semibold">
+          SIP channels / trunks
+          <input type="number" min={1} max={1000} className={`${field} font-mono`} value={trunks} onChange={(e) => setTrunks(Number(e.target.value))} />
+        </label>
+      </div>
+      <StatRow
+        items={[
+          { label: "Wire bandwidth / call", value: `${perCallKbps.toFixed(1)} kbps`, mono: true },
+          { label: "Total bidirectional", value: `${totalMbps.toFixed(2)} Mbps`, mono: true },
+          { label: "Erlang-B blocking", value: `${blockingPct.toFixed(2)}%`, mono: true },
+          { label: "IP/UDP/RTP overhead", value: `${overheadKbps.toFixed(1)} kbps`, mono: true },
+        ]}
+      />
     </div>
   );
 }
 
-/* --------------------------------------- SLA --------------------------------------- */
-const nowLocal = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+/* ------------------------------- 7. SLA Downtime Calculator ------------------------------- */
+function fmtDur(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  return [d && `${d}d`, h && `${h}h`, m && `${m}m`, `${rem}s`].filter(Boolean).join(" ");
+}
+
 export function SlaTool() {
-  const [from, setFrom] = useState(""); const [to, setTo] = useState(nowLocal());
-  const [dm, setDm] = useState("43"); const [pm, setPm] = useState("43200"); const [target, setTarget] = useState("99.9");
-  const [start, setStart] = useState(nowLocal()); const [hours, setHours] = useState("4"); const [mode, setMode] = useState<"calendar" | "business">("calendar"); const [resolved, setResolved] = useState("");
-  const [cal, setCal] = useState<Sla.Calendar>(Sla.DEFAULT_CALENDAR); const [holidays, setHolidays] = useState("");
-  const [ss, setSs] = useState("22:00"); const [se, setSe] = useState("06:00"); const [br, setBr] = useState("30");
-  const [rev, setRev] = useState("1000"); const [cost, setCost] = useState("800");
-  const [nowTick, setNowTick] = useState(() => new Date().toISOString());
-  useEffect(() => { const t = window.setInterval(() => setNowTick(new Date().toISOString()), 30000); return () => window.clearInterval(t); }, []);
-  const diff = from ? Sla.between(new Date(from).toISOString(), new Date(to).toISOString()) : null;
-  const av = Sla.availability(dm, pm);
-  const calendar = { ...cal, holidays: holidays.split(/[\s,]+/).filter((h) => /^\d{4}-\d{2}-\d{2}$/.test(h)) };
-  const st = Sla.slaStatus({ start: new Date(start).toISOString(), targetHours: hours, mode, now: nowTick, resolved: resolved ? new Date(resolved).toISOString() : undefined, calendar });
-  const sh = Sla.shiftLength(ss, se, br); const mg = Sla.margin(rev, cost);
-  const bm = from && !isErr(diff) && diff && !diff.negative ? Sla.businessMinutes(new Date(from).getTime(), new Date(to).getTime(), calendar) : null;
-  const dayChip = (d: number, l: string) => <button key={d} type="button" aria-pressed={cal.days.includes(d)} className={cal.days.includes(d) ? primary : btn} onClick={() => setCal({ ...cal, days: cal.days.includes(d) ? cal.days.filter((x) => x !== d) : [...cal.days, d] })}>{l}</button>;
+  const [pct, setPct] = useState("99.95");
+  const num = Math.max(0, Math.min(100, Number(pct) || 0));
+  const downFrac = Math.max(0, 1 - num / 100);
+
   return (
-    <div className="space-y-4">
-      <Panel2 title="Business calendar used below">
-        <Grid cols={3}><Label text="Time zone (IANA)"><input className={mono} value={cal.timeZone} onChange={(e) => setCal({ ...cal, timeZone: e.target.value })} /></Label><Label text="Opens"><input type="time" className={mono} value={cal.start} onChange={(e) => setCal({ ...cal, start: e.target.value })} /></Label><Label text="Closes"><input type="time" className={mono} value={cal.end} onChange={(e) => setCal({ ...cal, end: e.target.value })} /></Label></Grid>
-        <div className="flex flex-wrap gap-2">{[[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]].map(([d, l]) => dayChip(d as number, l as string))}</div>
-        <Label text="Holidays (YYYY-MM-DD, comma separated)"><input className={mono} value={holidays} onChange={(e) => setHolidays(e.target.value)} placeholder="2026-12-25, 2027-03-23" /></Label>
-        <Note>This page has no saved company calendar. Set the one that applies to the SLA you are checking; it is used only for business-hours results and is not saved.</Note>
-      </Panel2>
-      <Panel2 title="Incident / downtime duration & time difference">
-        <Grid><Label text="From"><input type="datetime-local" className={mono} value={from} onChange={(e) => setFrom(e.target.value)} /></Label><Label text="To"><input type="datetime-local" className={mono} value={to} onChange={(e) => setTo(e.target.value)} /></Label></Grid>
-        {!diff ? <p className="text-xs text-muted-foreground">Enter the start of the incident.</p> : isErr(diff) ? <ErrorLine text={diff.error} /> : <><Row k="Elapsed" v={diff.text} /><Row k="Minutes" v={String(diff.minutes)} /><Row k="Hours" v={diff.hours} />{bm !== null && !isErr(bm) && <Row k="Business time only" v={Sla.fmtDuration((bm as number) * 60000)} />}{bm !== null && isErr(bm) && <ErrorLine text={bm.error} />}{diff.negative && <Note tone="amber">The end is before the start.</Note>}</>}
-      </Panel2>
-      <Panel2 title="SLA deadline, remaining time & breach check">
-        <Grid cols={3}><Label text="Ticket / incident start"><input type="datetime-local" className={mono} value={start} onChange={(e) => setStart(e.target.value)} /></Label><Label text="SLA target (hours)"><input className={mono} value={hours} onChange={(e) => setHours(e.target.value)} inputMode="decimal" /></Label><Label text="Clock"><Sel value={mode} onChange={(v) => setMode(v as "calendar" | "business")} items={[{ key: "calendar", label: "24×7 (calendar)" }, { key: "business", label: "Business hours only" }]} /></Label></Grid>
-        <Label text="Resolved at (leave empty if still open)"><input type="datetime-local" className={mono} value={resolved} onChange={(e) => setResolved(e.target.value)} /></Label>
-        {isErr(st) ? <ErrorLine text={st.error} /> : <><Row k="Deadline" v={new Date(st.deadline).toLocaleString()} copy={false} /><Row k={st.remainingMs >= 0 ? "Time remaining" : "Overdue by"} v={st.remainingMs >= 0 ? st.remainingText : st.remainingText.replace("-", "")} /><Row k="Target used" v={st.pctUsed === null ? "—" : `${st.pctUsed}%`} copy={false} /><Note tone={st.breached ? "red" : st.verdict.startsWith("At risk") ? "amber" : "green"}>{st.verdict}</Note></>}
-        <p className="text-[11px] text-muted-foreground">An estimate from the times you entered. The official SLA status is the one shown on the ticket.</p>
-      </Panel2>
-      <Panel2 title="Availability & allowed downtime">
-        <Grid cols={3}><Label text="Downtime (minutes)"><input className={mono} value={dm} onChange={(e) => setDm(e.target.value)} inputMode="decimal" /></Label><Label text="Period (minutes; 43200 = 30 days)"><input className={mono} value={pm} onChange={(e) => setPm(e.target.value)} inputMode="decimal" /></Label><Label text="Target availability %"><input className={mono} value={target} onChange={(e) => setTarget(e.target.value)} inputMode="decimal" /></Label></Grid>
-        <Row k="Availability" v={isErr(av) ? "—" : `${av.availabilityPct}%`} /><Row k={`Allowed downtime at ${target}%`} v={Sla.allowedDowntime(target, pm) === null ? "—" : `${Sla.allowedDowntime(target, pm)} min`} />
-        {isErr(av) && <ErrorLine text={av.error} />}
-      </Panel2>
-      <Panel2 title="Shift duration">
-        <Grid cols={3}><Label text="Start"><input type="time" className={mono} value={ss} onChange={(e) => setSs(e.target.value)} /></Label><Label text="End"><input type="time" className={mono} value={se} onChange={(e) => setSe(e.target.value)} /></Label><Label text="Unpaid break (min)"><input className={mono} value={br} onChange={(e) => setBr(e.target.value)} inputMode="numeric" /></Label></Grid>
-        {isErr(sh) ? <ErrorLine text={sh.error} /> : <><Row k="Shift length" v={sh.gross} /><Row k="Working time" v={`${sh.net} (${sh.netHours} h)`} />{sh.crossesMidnight && <p className="text-[11px] text-muted-foreground">Crosses midnight.</p>}</>}
-      </Panel2>
-      <Panel2 title="Revenue margin">
-        <Grid><Label text="Revenue"><input className={mono} value={rev} onChange={(e) => setRev(e.target.value)} inputMode="decimal" /></Label><Label text="Cost"><input className={mono} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" /></Label></Grid>
-        {isErr(mg) ? <ErrorLine text={mg.error} /> : <><Row k="Profit" v={mg.profit} /><Row k="Margin (of revenue)" v={mg.marginPct === null ? "—" : `${mg.marginPct}%`} /><Row k="Markup (on cost)" v={mg.markupPct === null ? "—" : `${mg.markupPct}%`} /></>}
-      </Panel2>
+    <div className={card}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="w-48 space-y-1 text-xs font-semibold">
+          Availability target (%)
+          <input type="number" min={90} max={100} step="0.001" className={`${field} font-mono`} value={pct} onChange={(e) => setPct(e.target.value)} />
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {["99.5", "99.9", "99.95", "99.99", "99.999"].map((p) => (
+            <button key={p} type="button" className={btn} onClick={() => setPct(p)}>{p}%</button>
+          ))}
+        </div>
+      </div>
+      <StatRow
+        items={[
+          { label: "Daily outage budget", value: fmtDur(downFrac * 86400), mono: true },
+          { label: "Weekly outage budget", value: fmtDur(downFrac * 7 * 86400), mono: true },
+          { label: "30-day month budget", value: fmtDur(downFrac * 30 * 86400), mono: true },
+          { label: "365-day year budget", value: fmtDur(downFrac * 365 * 86400), mono: true },
+        ]}
+      />
     </div>
   );
 }
 
-/* ------------------------------------ security ------------------------------------ */
+/* ------------------------------- 8. Password Generator ------------------------------- */
+function generateSecret(len: number, upper: boolean, digits: boolean, symbols: boolean): string {
+  const lower = "abcdefghijklmnopqrstuvwxyz";
+  const u = upper ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ" : "";
+  const d = digits ? "0123456789" : "";
+  const s = symbols ? "!@#$%^&*()-_=+[]{}:;?" : "";
+  const pool = lower + u + d + s;
+  const buf = new Uint32Array(len);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => pool[n % pool.length]).join("");
+}
+
 export function PasswordTool() {
-  const [o, setO] = useState<Sec.PwOptions>({ length: 20, lower: true, upper: true, digits: true, symbols: true, avoidAmbiguous: true });
-  const [pw, setPw] = useState(""); const [err, setErr] = useState<string | null>(null);
-  const [check, setCheck] = useState(""); const [show, setShow] = useState(false);
-  const make = () => { try { setPw(Sec.generatePassword(o)); setErr(null); } catch (e) { setErr(e instanceof Error ? e.message : "Could not generate."); } };
-  useEffect(() => { make(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  const s = Sec.passwordStrength(check);
-  const tone = ["red", "red", "amber", "green", "green"][s.score] as "red" | "amber" | "green";
-  const flag = (k: "lower" | "upper" | "digits" | "symbols" | "avoidAmbiguous", label: string) => <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} />{label}</label>;
+  const [len, setLen] = useState(20);
+  const [upper, setUpper] = useState(true);
+  const [digits, setDigits] = useState(true);
+  const [symbols, setSymbols] = useState(true);
+  const [value, setValue] = useState(() => generateSecret(20, true, true, true));
+
+  const regen = () => setValue(generateSecret(len, upper, digits, symbols));
+  const poolSize = 26 + (upper ? 26 : 0) + (digits ? 10 : 0) + (symbols ? 21 : 0);
+  const entropy = Math.round(len * Math.log2(poolSize));
+
   return (
-    <div className="space-y-4">
-      <Panel2 title="Secure password generator">
-        <Label text={`Length: ${o.length}`}><input type="range" min={8} max={64} value={o.length} onChange={(e) => setO({ ...o, length: Number(e.target.value) })} className="w-full" /></Label>
-        <div className="flex flex-wrap gap-4">{flag("lower", "a–z")}{flag("upper", "A–Z")}{flag("digits", "0–9")}{flag("symbols", "Symbols")}{flag("avoidAmbiguous", "Avoid look-alikes (l 1 I O 0)")}</div>
-        <div className="flex gap-2"><input readOnly aria-label="Generated password" className={mono} value={pw} onFocus={(e) => e.currentTarget.select()} /><button type="button" className={primary} onClick={make}>Generate</button><CopyButton text={pw} /></div>
-        <ErrorLine text={err} />
-        <Note>Created in your browser with secure random numbers. It is never sent to the server, saved or logged; it disappears when you leave this page.</Note>
-      </Panel2>
-      <Panel2 title="Password strength check">
-        <div className="flex gap-2"><input className={mono} type={show ? "text" : "password"} autoComplete="off" spellCheck={false} aria-label="Password to check" value={check} onChange={(e) => setCheck(e.target.value)} placeholder="Type a password to test" /><button type="button" className={btn} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button></div>
-        {check && <><Note tone={tone}>{s.label} · about {s.entropyBits} bits</Note>{s.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">• {n}</p>)}</>}
-        <p className="text-[11px] text-muted-foreground">An estimate based on length, variety and common patterns. It cannot tell whether a password has appeared in a data breach. Do not type a password you currently use for a live account.</p>
-      </Panel2>
+    <div className={card}>
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-3">
+        <code className="min-w-0 flex-1 break-all text-sm font-bold text-foreground">{value}</code>
+        <button type="button" className={btnPrimary} onClick={regen}><RefreshCw size={13} /> Regenerate</button>
+        <CopyValueButton text={value} />
+      </div>
+      <div className="flex flex-wrap items-center gap-4 text-xs">
+        <label className="flex items-center gap-2 font-semibold">
+          Length: <span className="font-mono tabular-nums">{len}</span>
+          <input type="range" min={8} max={64} value={len} onChange={(e) => { const n = Number(e.target.value); setLen(n); setValue(generateSecret(n, upper, digits, symbols)); }} />
+        </label>
+        <label className="flex items-center gap-1.5 font-semibold"><input type="checkbox" checked={upper} onChange={(e) => { setUpper(e.target.checked); setValue(generateSecret(len, e.target.checked, digits, symbols)); }} /> A–Z</label>
+        <label className="flex items-center gap-1.5 font-semibold"><input type="checkbox" checked={digits} onChange={(e) => { setDigits(e.target.checked); setValue(generateSecret(len, upper, e.target.checked, symbols)); }} /> 0–9</label>
+        <label className="flex items-center gap-1.5 font-semibold"><input type="checkbox" checked={symbols} onChange={(e) => { setSymbols(e.target.checked); setValue(generateSecret(len, upper, digits, e.target.checked)); }} /> Symbols</label>
+        <span className="ml-auto font-mono text-muted-foreground tabular-nums">~{entropy} bits entropy</span>
+      </div>
     </div>
   );
 }
 
+/* ------------------------------- 9. Hash & Encoding ------------------------------- */
 export function HashTool() {
-  const [text, setText] = useState(""); const [hash, setHash] = useState("");
-  const [bytes, setBytes] = useState("32"); const [tokFmt, setTokFmt] = useState<"hex" | "base64url">("hex"); const [tok, setTok] = useState("");
-  const [enc, setEnc] = useState("Hello, پاکستان ✓"); const [kind, setKind] = useState("base64");
-  useEffect(() => { let live = true; Sec.sha256Hex(text).then((h) => live && setHash(h)).catch(() => live && setHash("Hashing needs a secure (https) page.")); return () => { live = false; }; }, [text]);
-  const encoded = useMemo(() => ({ base64: Sec.base64Encode(enc), base64url: Sec.base64Encode(enc, true), url: Sec.urlEncode(enc), hex: Sec.hexEncode(enc), html: Sec.htmlEscape(enc) }[kind] ?? ""), [enc, kind]);
-  const decoded = useMemo(() => (kind === "base64" || kind === "base64url" ? Sec.base64Decode(enc) : kind === "url" ? Sec.urlDecode(enc) : kind === "hex" ? Sec.hexDecode(enc) : { text: Sec.htmlUnescape(enc) }), [enc, kind]);
+  const [input, setInput] = useState("digi-touch-noc");
+  const [hashes, setHashes] = useState<{ sha256: string; sha512: string }>({ sha256: "", sha512: "" });
+
+  useEffect(() => {
+    let cancelled = false;
+    const enc = new TextEncoder().encode(input);
+    const toHex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+    void Promise.all([crypto.subtle.digest("SHA-256", enc), crypto.subtle.digest("SHA-512", enc)]).then(([a, b]) => {
+      if (!cancelled) setHashes({ sha256: toHex(a), sha512: toHex(b) });
+    });
+    return () => { cancelled = true; };
+  }, [input]);
+
+  const base64 = useMemo(() => {
+    try { return btoa(unescape(encodeURIComponent(input))); } catch { return ""; }
+  }, [input]);
+
+  const urlEncoded = useMemo(() => encodeURIComponent(input), [input]);
+
   return (
-    <div className="space-y-4">
-      <Panel2 title="SHA-256 hash"><Label text="Text"><textarea className={`${mono} min-h-20`} value={text} onChange={(e) => setText(e.target.value)} /></Label><Row k="SHA-256" v={hash} /><p className="text-[11px] text-muted-foreground">Computed locally. A hash is one-way: it cannot be turned back into the text. Do not use plain SHA-256 to store passwords.</p></Panel2>
-      <Panel2 title="Secure random token">
-        <Grid><Label text="Bytes of randomness (8–128)"><input className={mono} value={bytes} onChange={(e) => setBytes(e.target.value)} inputMode="numeric" /></Label><Label text="Format"><Sel value={tokFmt} onChange={(v) => setTokFmt(v as "hex" | "base64url")} items={[{ key: "hex", label: "Hex" }, { key: "base64url", label: "Base64 (URL-safe)" }]} /></Label></Grid>
-        <div className="flex gap-2"><input readOnly aria-label="Generated token" className={mono} value={tok} /><button type="button" className={primary} onClick={() => setTok(Sec.generateToken(Number(bytes) || 32, tokFmt))}>Generate</button><CopyButton text={tok} /></div>
-        <Note>Generated locally and never stored or logged. Copy it now; it cannot be recovered.</Note>
-      </Panel2>
-      <Panel2 title="Encode / decode">
-        <Label text="Type"><Sel value={kind} onChange={setKind} items={[{ key: "base64", label: "Base64" }, { key: "base64url", label: "Base64 URL-safe" }, { key: "url", label: "URL (percent-encoding)" }, { key: "hex", label: "Hex" }, { key: "html", label: "HTML entities" }]} /></Label>
-        <Label text="Input"><textarea className={`${mono} min-h-20`} value={enc} onChange={(e) => setEnc(e.target.value)} /></Label>
-        <Row k="Encoded" v={encoded} />{"error" in decoded ? <Row k="Decoded" v="(input is not valid for decoding)" copy={false} /> : <Row k="Decoded" v={decoded.text} />}
-        <p className="text-[11px] text-muted-foreground">Encoding is not encryption: anyone can reverse it.</p>
-      </Panel2>
+    <div className={card}>
+      <label className="block space-y-1 text-xs font-semibold">
+        Input text (computed locally in browser)
+        <textarea rows={3} className={`${field} font-mono`} value={input} onChange={(e) => setInput(e.target.value)} />
+      </label>
+      {[
+        ["SHA-256", hashes.sha256],
+        ["SHA-512", hashes.sha512],
+        ["Base64", base64],
+        ["URL encoded", urlEncoded],
+      ].map(([label, val]) => (
+        <div key={label} className="flex items-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2">
+          <span className="w-24 shrink-0 text-[11px] font-bold text-muted-foreground">{label}</span>
+          <code className="min-w-0 flex-1 truncate text-xs text-foreground">{val || "—"}</code>
+          <CopyValueButton text={val} />
+        </div>
+      ))}
     </div>
   );
 }
 
-/* --------------------------------------- data --------------------------------------- */
+/* ------------------------------- 10. JSON & XML Formatter ------------------------------- */
+function jsonToXml(val: unknown, tag = "root", depth = 0): string {
+  const pad = "  ".repeat(depth);
+  if (val === null || val === undefined) return `${pad}<${tag} />`;
+  if (Array.isArray(val)) return val.map((item) => jsonToXml(item, tag === "root" ? "item" : tag, depth)).join("\n");
+  if (typeof val === "object") {
+    const inner = Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => jsonToXml(v, k.replace(/[^a-zA-Z0-9_-]/g, "_"), depth + 1))
+      .join("\n");
+    return `${pad}<${tag}>\n${inner}\n${pad}</${tag}>`;
+  }
+  const esc = String(val).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `${pad}<${tag}>${esc}</${tag}>`;
+}
+
 export function JsonXmlTool() {
-  const [mode, setMode] = useState<"json" | "xml">("json"); const [src, setSrc] = useState('{"ok":true,"items":[1,2,3]}'); const [indent, setIndent] = useState(2);
-  const out = mode === "json" ? Dt.formatJson(src, indent) : Dt.formatXml(src, indent);
+  const [raw, setRaw] = useState('{"ticket":"DTT-4821","severity":"P2","carrier":"Alaris Core"}');
+  const [error, setError] = useState("");
+  const [xml, setXml] = useState("");
+
+  const format = (spaces: number) => {
+    try {
+      const parsed = JSON.parse(raw);
+      setRaw(JSON.stringify(parsed, null, spaces));
+      setXml("");
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Invalid JSON");
+    }
+  };
+
+  const toXml = () => {
+    try {
+      const parsed = JSON.parse(raw);
+      setXml(jsonToXml(parsed));
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Invalid JSON");
+    }
+  };
+
   return (
-    <Panel2 title="JSON & XML formatter">
-      <div className="flex flex-wrap gap-2"><button type="button" className={mode === "json" ? primary : btn} onClick={() => setMode("json")}>JSON</button><button type="button" className={mode === "xml" ? primary : btn} onClick={() => setMode("xml")}>XML</button>
-        <select aria-label="Indent" className="rounded-lg border border-input bg-background px-2 text-xs font-bold" value={indent} onChange={(e) => setIndent(Number(e.target.value))}><option value={2}>2 spaces</option><option value={4}>4 spaces</option></select>
-        {mode === "json" && <button type="button" className={btn} onClick={() => { const m = Dt.minifyJson(src); if ("text" in m) setSrc(m.text); }}>Minify</button>}</div>
-      <Label text="Paste here"><textarea className={`${mono} min-h-40`} spellCheck={false} value={src} onChange={(e) => setSrc(e.target.value)} /></Label>
-      {"error" in out ? <ErrorLine text={`Not valid ${mode.toUpperCase()}: ${out.error}${"line" in out && out.line ? ` (line ${out.line}, column ${(out as { column?: number }).column})` : ""}`} /> : <><Note tone="green">Valid {mode.toUpperCase()}{mode === "xml" ? " (well formed; not checked against a schema)" : ""}.</Note><textarea readOnly aria-label="Formatted result" className={`${mono} min-h-40`} value={out.text} /><div className="flex gap-2"><CopyButton text={out.text} /><button type="button" className={btn} onClick={() => saveText(`formatted.${mode}`, out.text)}><Download size={13} />Save</button></div></>}
-    </Panel2>
+    <div className={card}>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btnPrimary} onClick={() => format(2)}>Pretty JSON</button>
+        <button type="button" className={btn} onClick={() => format(0)}>Minify JSON</button>
+        <button type="button" className={btn} onClick={toXml}>Convert to XML</button>
+        <CopyValueButton text={xml || raw} />
+      </div>
+      {error && <Note tone="red">{error}</Note>}
+      <textarea rows={8} className={`${field} font-mono`} value={raw} onChange={(e) => setRaw(e.target.value)} />
+      {xml && <pre className="max-h-64 overflow-auto rounded-xl border border-border bg-muted/40 p-3 text-xs">{xml}</pre>}
+    </div>
   );
+}
+
+/* ------------------------------- 11. CSV Inspector ------------------------------- */
+function parseCsvRows(text: string, sep: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      if (inQuotes && text[i + 1] === '"') { cur += '"'; i += 1; }
+      else inQuotes = !inQuotes;
+    } else if (!inQuotes && c === sep) {
+      row.push(cur);
+      cur = "";
+    } else if (!inQuotes && (c === "\n" || c === "\r")) {
+      if (c === "\r" && text[i + 1] === "\n") i += 1;
+      row.push(cur);
+      if (row.some((x) => x !== "")) rows.push(row);
+      row = [];
+      cur = "";
+    } else {
+      cur += c;
+    }
+  }
+  row.push(cur);
+  if (row.some((x) => x !== "")) rows.push(row);
+  return rows;
 }
 
 export function CsvTool() {
-  const [src, setSrc] = useState(""); const [delim, setDelim] = useState(""); const [err, setErr] = useState<string | null>(null);
-  const parsed = useMemo(() => (src ? Dt.parseCsv(src, delim || undefined) : null), [src, delim]);
-  const open = async (f: File | undefined) => {
-    setErr(null); if (!f) return;
-    if (!/\.(csv|tsv|txt)$/i.test(f.name)) return setErr("Choose a .csv, .tsv or .txt file. For Excel files use CSV / Excel preview.");
-    if (f.size > 5 * 1024 * 1024) return setErr("That file is over 5 MB. Open it in a spreadsheet program instead.");
-    setSrc(await f.text());
-  };
+  const [sep, setSep] = useState(",");
+  const [raw, setRaw] = useState("carrier,asr_pct,acd_sec,margin_usd\nTier1-EU,62.4,195,1420.50\nTier2-MEA,54.1,164,890.15");
+  const rows = useMemo(() => parseCsvRows(raw, sep), [raw, sep]);
+  const headers = rows[0] ?? [];
+  const body = rows.slice(1);
+  const asJson = useMemo(() => {
+    if (!headers.length) return "[]";
+    return JSON.stringify(body.map((r) => Object.fromEntries(headers.map((h, i) => [h || `col_${i + 1}`, r[i] ?? ""]))), null, 2);
+  }, [headers, body]);
+
   return (
-    <Panel2 title="CSV viewer">
-      <Grid><Label text="Open a file (read in your browser only)"><input type="file" accept=".csv,.tsv,.txt,text/csv" className={field} onChange={(e) => void open(e.target.files?.[0])} /></Label>
-        <Label text="Delimiter"><Sel value={delim} onChange={setDelim} items={[{ key: "", label: "Detect automatically" }, { key: ",", label: "Comma" }, { key: ";", label: "Semicolon" }, { key: "\t", label: "Tab" }, { key: "|", label: "Pipe" }]} /></Label></Grid>
-      <Label text="…or paste CSV text"><textarea className={`${mono} min-h-24`} value={src} onChange={(e) => setSrc(e.target.value)} /></Label>
-      <ErrorLine text={err} />
-      {parsed && (<>
-        <p className="text-xs text-muted-foreground">{parsed.rows.length.toLocaleString()} rows{parsed.truncated ? " (showing the first 5,000)" : ""} · delimiter “{parsed.delimiter === "\t" ? "tab" : parsed.delimiter}”</p>
-        <div className="max-h-96 overflow-auto rounded-lg border border-border"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-muted">{parsed.rows[0] && <tr>{parsed.rows[0].map((h, i) => <th key={i} className="whitespace-nowrap p-2">{h}</th>)}</tr>}</thead>
-          <tbody>{parsed.rows.slice(1, 501).map((r, i) => <tr key={i} className="border-t border-border/60">{r.map((c, j) => <td key={j} className="whitespace-nowrap p-2">{c}</td>)}</tr>)}</tbody></table></div>
-        {parsed.rows.length > 501 && <p className="text-[11px] text-muted-foreground">Showing the first 500 data rows on screen.</p>}
-      </>)}
-    </Panel2>
+    <div className={card}>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-xs font-semibold">
+          Delimiter
+          <select className={field} value={sep} onChange={(e) => setSep(e.target.value)}>
+            <option value=",">Comma (,)</option>
+            <option value=";">Semicolon (;)</option>
+            <option value={"\t"}>Tab</option>
+          </select>
+        </label>
+        <span className="text-xs text-muted-foreground tabular-nums">{body.length} rows · {headers.length} columns</span>
+        <div className="ml-auto"><CopyValueButton text={asJson} label="Copy JSON" /></div>
+      </div>
+      <textarea rows={4} className={`${field} font-mono`} value={raw} onChange={(e) => setRaw(e.target.value)} />
+      {!!rows.length && (
+        <div className="max-h-64 overflow-auto rounded-xl border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-muted/50">
+              <tr>{headers.map((h, i) => <th key={i} className="px-3 py-2 font-bold">{h || `Col ${i + 1}`}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {body.slice(0, 100).map((r, ri) => (
+                <tr key={ri}>{headers.map((_, ci) => <td key={ci} className="px-3 py-1.5 font-mono tabular-nums">{r[ci] ?? ""}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
+/* ------------------------------- 12. HTTP / URL / JWT Inspector ------------------------------- */
+function decodeBase64Url(part: string): string {
+  const b64 = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+  return decodeURIComponent(escape(atob(b64)));
+}
+
 export function ApiTool() {
-  const [code, setCode] = useState("404"); const [raw, setRaw] = useState('HTTP/1.1 200 OK\nContent-Type: application/json\n\n{"status":"ok","count":3}');
-  const st = Dt.httpStatus(code); const resp = Dt.formatApiResponse(raw);
+  const [urlInput, setUrlInput] = useState("https://api.example.com/v1/alarms?severity=P1&status=firing");
+  const [jwtInput, setJwtInput] = useState("");
+
+  const urlParsed = useMemo(() => {
+    try {
+      const u = new URL(urlInput.trim());
+      return { origin: u.origin, pathname: u.pathname, params: [...u.searchParams.entries()] };
+    } catch {
+      return null;
+    }
+  }, [urlInput]);
+
+  const jwtParsed = useMemo(() => {
+    const s = jwtInput.trim();
+    if (!s) return null;
+    const parts = s.split(".");
+    if (parts.length < 2) return { error: "A JWT has header.payload.signature segments." };
+    try {
+      const header = JSON.parse(decodeBase64Url(parts[0]));
+      const payload = JSON.parse(decodeBase64Url(parts[1]));
+      return { header, payload };
+    } catch {
+      return { error: "Could not decode JWT Base64Url JSON segments." };
+    }
+  }, [jwtInput]);
+
   return (
     <div className="space-y-4">
-      <Panel2 title="HTTP status interpreter">
-        <Label text="Status code"><input className={mono} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></Label>
-        {isErr(st) ? <ErrorLine text={st.error} /> : <><Row k="Code" v={`${st.code} ${st.name}`} copy={false} /><Row k="Class" v={st.class} copy={false} /><Row k="Meaning" v={st.meaning} copy={false} /><Row k="What to do" v={st.next} copy={false} /></>}
-        <p className="text-[11px] text-muted-foreground">Explained from a built-in table. This tool never sends a request to any address.</p>
-      </Panel2>
-      <Panel2 title="API response formatter">
-        <Label text="Paste a raw response (status line + headers + body, or just a body)"><textarea className={`${mono} min-h-32`} spellCheck={false} value={raw} onChange={(e) => setRaw(e.target.value)} /></Label>
-        {isErr(resp) ? <ErrorLine text={resp.error} /> : <>
-          {resp.status !== null && <Row k="Status" v={`${resp.status}`} copy={false} />}
-          {Object.keys(resp.headers).length > 0 && <div className="rounded-lg border border-border p-2 text-xs">{Object.entries(resp.headers).map(([k, v]) => <p key={k} className="font-mono"><b>{k}</b>: {v}</p>)}</div>}
-          <Note tone={resp.isJson ? "green" : "grey"}>{resp.isJson ? "Body is valid JSON." : "Body is not JSON (shown as text)."}</Note>
-          <textarea readOnly aria-label="Formatted body" className={`${mono} min-h-32`} value={resp.bodyText} /><CopyButton text={resp.bodyText} /></>}
-      </Panel2>
+      <div className={card}>
+        <label className="block space-y-1 text-xs font-semibold">
+          URL & query string parser
+          <input className={`${field} font-mono`} value={urlInput} onChange={(e) => setUrlInput(e.target.value)} />
+        </label>
+        {urlParsed ? (
+          <div className="space-y-2 text-xs">
+            <p className="font-mono text-muted-foreground">Origin: <strong className="text-foreground">{urlParsed.origin}</strong> · Path: <strong className="text-foreground">{urlParsed.pathname}</strong></p>
+            {urlParsed.params.length > 0 && (
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50"><tr><th className="px-3 py-1.5">Parameter</th><th className="px-3 py-1.5">Value</th></tr></thead>
+                  <tbody className="divide-y divide-border">{urlParsed.params.map(([k, v], idx) => <tr key={idx}><td className="px-3 py-1.5 font-mono font-semibold">{k}</td><td className="px-3 py-1.5 font-mono">{v}</td></tr>)}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : <Note tone="amber">Enter a full URL including https:// to parse parameters.</Note>}
+      </div>
+
+      <div className={card}>
+        <label className="block space-y-1 text-xs font-semibold">
+          JWT claim inspector (read-only, client-side decode — does not verify signature)
+          <textarea rows={2} className={`${field} font-mono`} value={jwtInput} onChange={(e) => setJwtInput(e.target.value)} placeholder="Paste a JWT (eyJ…) to inspect header and claims" />
+        </label>
+        {jwtParsed && ("error" in jwtParsed ? <Note tone="amber">{jwtParsed.error}</Note> : (
+          <pre className="max-h-60 overflow-auto rounded-xl border border-border bg-muted/40 p-3 text-xs">{JSON.stringify(jwtParsed, null, 2)}</pre>
+        ))}
+      </div>
     </div>
   );
 }

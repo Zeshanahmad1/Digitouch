@@ -1,83 +1,41 @@
-import path from "path";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
-const rawPort = process.env.PORT || "5000";
-const port = Number(rawPort);
-if (Number.isNaN(port) || port <= 0) {
-  throw new Error(`Invalid PORT value: "${rawPort}"`);
-}
-const basePath = process.env.BASE_PATH || "/";
-// Replit-only dev helpers are loaded lazily and only for `vite dev`, so a
-// production build (CI, Docker) never depends on them being installed.
-const isServe = process.argv.some((a) => a === "dev" || a === "serve") || !process.argv.some((a) => a === "build" || a === "preview");
-const runtimeErrorOverlay = isServe
-  ? await import("@replit/vite-plugin-runtime-error-modal").then((m) => m.default()).catch(() => null)
-  : null;
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const useLocalClerk = !(
+  process.env.USE_EXTERNAL_CLERK === "true" &&
+  process.env.VITE_CLERK_PUBLISHABLE_KEY?.trim().startsWith("pk_") &&
+  process.env.CLERK_SECRET_KEY?.trim().startsWith("sk_")
+);
 
 export default defineConfig({
-  base: basePath,
-  plugins: [
-    react(),
-    tailwindcss({ optimize: false }),
-    ...(runtimeErrorOverlay ? [runtimeErrorOverlay] : []),
-    ...(process.env.NODE_ENV !== "production" &&
-    process.env.REPL_ID !== undefined
-      ? [
-          await import("@replit/vite-plugin-cartographer").then((m) =>
-            m.cartographer({ root: path.resolve(import.meta.dirname, "..") }),
-          ),
-          await import("@replit/vite-plugin-dev-banner").then((m) =>
-            m.devBanner(),
-          ),
-        ]
-      : []),
-  ],
+  root: __dirname,
+  plugins: [react(), tailwindcss({ optimize: false })],
   resolve: {
     alias: {
-      "@": path.resolve(import.meta.dirname, "src"),
-      "@workspace/api-client-react": path.resolve(
-        import.meta.dirname,
-        "src/lib/api-client-react.ts",
-      ),
-      "@assets": path.resolve(
-        import.meta.dirname,
-        "..",
-        "..",
-        "attached_assets",
-      ),
+      "@": path.resolve(__dirname, "src"),
+      "@workspace/api-client-react": path.resolve(__dirname, "src/lib/api-client-react.ts"),
+      "@assets": path.resolve(__dirname, "..", "..", "attached_assets"),
+      ...(useLocalClerk
+        ? {
+            "@clerk/react/internal": path.resolve(__dirname, "src/lib/clerk-shim.tsx"),
+            "@clerk/react": path.resolve(__dirname, "src/lib/clerk-shim.tsx"),
+            "@clerk/themes": path.resolve(__dirname, "src/lib/clerk-shim.tsx"),
+          }
+        : {}),
     },
     dedupe: ["react", "react-dom"],
   },
-  root: path.resolve(import.meta.dirname),
-  build: {
-    outDir: path.resolve(import.meta.dirname, "dist/public"),
-    emptyOutDir: true,
-  },
   server: {
-    port,
-    strictPort: true,
     host: "0.0.0.0",
+    port: 3000,
     allowedHosts: true,
-    proxy: {
-      "/api": {
-        target: process.env.API_SERVER_URL || "http://127.0.0.1:8080",
-        changeOrigin: true,
-        secure: false,
-      },
-    },
-    fs: { strict: true },
   },
-  preview: {
-    port,
-    host: "0.0.0.0",
-    allowedHosts: true,
-    proxy: {
-      "/api": {
-        target: process.env.API_SERVER_URL || "http://127.0.0.1:8080",
-        changeOrigin: true,
-        secure: false,
-      },
-    },
+  build: {
+    outDir: path.resolve(__dirname, "dist"),
+    emptyOutDir: true,
   },
 });

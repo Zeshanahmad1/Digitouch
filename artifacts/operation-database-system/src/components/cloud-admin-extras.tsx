@@ -1,292 +1,639 @@
-// @ts-nocheck -- loosely typed API payloads
-import { downloadStyledRows } from "@/lib/styled-export";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
+import {
+  Activity,
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Megaphone,
+  Plug,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  Webhook,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
-import { slaState } from "@/lib/sla";
-import { filterAudit, healthChecks, inactiveAccounts, summarizeUsers, toCsv } from "@/lib/admin-insights";
-import { CopyButton, toolbarButtonClass } from "@/components/toolbar-bits";
 import { poll } from "@/lib/poll";
 
-const card = "rounded-lg border border-border bg-card";
-const inputCls = "rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary";
-const download = (name: string, text: string, type: string) => {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
-};
-
-function useAdminData() {
-  const members = useQuery({ queryKey: ["ca", "members"], queryFn: () => apiFetch<any[]>("/team/members"), refetchInterval: poll(30000) });
-  const tickets = useQuery({ queryKey: ["ca", "tickets"], queryFn: () => apiFetch<any[]>("/support/tickets"), refetchInterval: poll(30000) });
-  const alarms = useQuery({ queryKey: ["ca", "alarms"], queryFn: () => apiFetch<any>("/v1/alarms"), refetchInterval: 15000, retry: 1 });
-  const inbox = useQuery({ queryKey: ["ca", "inbox"], queryFn: () => apiFetch<any>("/support/inbox/status"), refetchInterval: 30000, retry: 1 });
-  const cloud = useQuery({ queryKey: ["ca", "cloud"], queryFn: () => apiFetch<any>("/cloud/overview"), refetchInterval: 30000, retry: 1 });
-  const integ = useQuery({ queryKey: ["ca", "integrations"], queryFn: () => apiFetch<any>("/v1/integrations/status"), retry: 1 });
-  const log = useQuery({ queryKey: ["ca", "log"], queryFn: () => apiFetch<any[]>("/admin/system-log"), refetchInterval: 30000 });
-  return { members, tickets, alarms, inbox, cloud, integ, log };
-}
-
-const Stat = ({ label, value, tone = "" }: { label: string; value: any; tone?: string }) => (
-  <div className={`${card} p-4`}>
-    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">{label}</p>
-    <p className={`mt-1 text-2xl font-extrabold ${tone}`}>{value}</p>
-  </div>
-);
-
-const StatusIcon = ({ s }: { s: string }) => s === "ok" ? <CheckCircle2 size={15} className="text-emerald-500" /> : s === "warn" ? <AlertTriangle size={15} className="text-amber-500" /> : <Info size={15} className="text-muted-foreground" />;
-
-/** One-screen picture of the whole system, from live data, with a health checklist. */
 export function CommandCenter() {
-  const d = useAdminData();
-  const now = Date.now();
-  const users = useMemo(() => summarizeUsers(d.members.data ?? [], now), [d.members.data]);
-  const overdue = useMemo(() => (d.tickets.data ?? []).filter((t: any) => slaState(t.createdAt, t.priority, t.status)?.tone === "overdue").length, [d.tickets.data]);
-  const openTickets = (d.tickets.data ?? []).filter((t: any) => t.status !== "resolved").length;
-  const signIns24h = (d.log.data ?? []).filter((e: any) => e.action === "User signed in" && now - Date.parse(e.createdAt) < 86_400_000).length;
-  const checks = healthChecks({
-    inboxConnected: d.inbox.data ? Boolean(d.inbox.data.connected) : null,
-    webhookConfigured: d.integ.data ? Boolean(d.integ.data.webhookConfigured) : null,
-    overdueTickets: overdue,
-    p1Alarms: d.alarms.data?.counts?.p1 ?? 0,
-    maintenanceActive: Boolean(d.cloud.data?.maintenance?.active),
-    cloudAdmins: users.byRole.superadmin ?? 0,
-    bootstrapKeyPresent: d.integ.data ? Boolean(d.integ.data.bootstrapKeyPresent) : null,
+  const health = useQuery({
+    queryKey: ["monitoring-health"],
+    queryFn: () =>
+      apiFetch<{
+        checkedAt: string;
+        services: Array<{ service: string; state: string }>;
+        metrics: { activeMembers: number; openTickets: number; uptimeSeconds: number };
+      }>("/monitoring/health"),
+    refetchInterval: poll(15000),
   });
-  const loading = d.members.isLoading || d.tickets.isLoading;
-  const refetchAll = () => Object.values(d).forEach((q: any) => void q.refetch());
-  const snapshot = () => download(`system-snapshot-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({
-    generatedAt: new Date().toISOString(), users, openTickets, overdueTickets: overdue, signIns24h, alarms: d.alarms.data?.counts ?? null,
-    health: checks, roster: (d.members.data ?? []).map((m: any) => ({ name: m.name, email: m.email, role: m.role, status: m.status, lastSeenAt: m.lastSeenAt })),
-  }, null, 2), "application/json");
+
+  const ops = useQuery({
+    queryKey: ["ops-overview"],
+    queryFn: () =>
+      apiFetch<{
+        integrations: { total: number; byStatus: Record<string, number> };
+        devices: { total: number; byStatus: Record<string, number>; stale: number };
+        alarms: { firing: number; p1: number; p2: number };
+        tickets: { open: number; slaBreached: number; openEscalations: number };
+        recent: Array<{ at: string; action: string; category: string; detail: string }>;
+      }>("/ops/overview"),
+    refetchInterval: poll(15000),
+    retry: false,
+  });
+
+  const cloud = useQuery({
+    queryKey: ["cloud-overview"],
+    queryFn: () =>
+      apiFetch<{
+        controls: Array<{ pageId: string; enabled: boolean; locked: boolean; readOnly: boolean }>;
+        maintenance: { active: boolean; enabled: boolean; banner: string };
+      }>("/cloud/overview"),
+    refetchInterval: poll(15000),
+  });
+
+  const services = health.data?.services ?? [];
+  const restrictedPages = (cloud.data?.controls ?? []).filter(
+    (c) => !c.enabled || c.locked || c.readOnly,
+  ).length;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-extrabold">Command center</h2>
-        <div className="flex gap-2">
-          <button type="button" className={toolbarButtonClass} onClick={refetchAll}><RefreshCw size={12} /> Refresh</button>
-          <button type="button" className={toolbarButtonClass} onClick={snapshot} disabled={loading}>Download snapshot (JSON)</button>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Active members</p>
+          <p className="mt-1 text-2xl font-extrabold">{health.data?.metrics?.activeMembers ?? "—"}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Open tickets</p>
+          <p className="mt-1 text-2xl font-extrabold">{ops.data?.tickets?.open ?? health.data?.metrics?.openTickets ?? "—"}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Firing alarms</p>
+          <p className="mt-1 text-2xl font-extrabold">{ops.data?.alarms?.firing ?? 0}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Maintenance mode</p>
+          <p className="mt-1 text-2xl font-extrabold">
+            {cloud.data?.maintenance?.active ? "ON" : "Normal"}
+          </p>
+          <p className="text-[11px] text-muted-foreground">{restrictedPages} page rule(s) active</p>
         </div>
       </div>
-      {loading ? <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Loading…</p> : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Accounts" value={users.total} />
-            <Stat label="Online now" value={users.online} tone="text-emerald-500" />
-            <Stat label="Open tickets" value={openTickets} />
-            <Stat label="Overdue" value={overdue} tone={overdue ? "text-destructive" : ""} />
-            <Stat label="Alarms firing" value={d.alarms.data?.counts?.firing ?? "-"} tone={d.alarms.data?.counts?.p1 ? "text-destructive" : ""} />
-            <Stat label="Sign-ins (24h)" value={signIns24h} />
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="rounded-xl border border-border bg-card">
+          <header className="flex items-center justify-between border-b border-border px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Activity size={15} className="text-primary" />
+              <h3 className="text-sm font-extrabold">Platform services</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => void health.refetch()}
+              className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-bold hover:bg-muted"
+            >
+              <RefreshCw size={11} /> Refresh
+            </button>
+          </header>
+          <div className="divide-y divide-border">
+            {health.isLoading && (
+              <p className="px-4 py-6 text-center text-xs text-muted-foreground">
+                <Loader2 className="inline animate-spin" size={14} /> Checking services…
+              </p>
+            )}
+            {services.map((s) => {
+              const good = ["healthy", "verified", "ready", "running", "connected"].includes(s.state);
+              return (
+                <div key={s.service} className="flex items-center justify-between px-4 py-2.5 text-xs">
+                  <span className="font-bold capitalize">{s.service.replace(/-/g, " ")}</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                      good
+                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    }`}
+                  >
+                    {s.state}
+                  </span>
+                </div>
+              );
+            })}
           </div>
-          <div className="grid gap-5 lg:grid-cols-[1.2fr_.8fr]">
-            <section className={card} aria-label="Health checklist">
-              <h3 className="border-b border-border px-4 py-3 text-sm font-extrabold">Health checklist</h3>
-              <ul className="divide-y divide-border">
-                {checks.map((c) => (
-                  <li key={c.id} className="flex items-start gap-3 px-4 py-3 text-xs">
-                    <StatusIcon s={c.status} />
-                    <div><p className="font-bold">{c.label}</p><p className="text-muted-foreground">{c.detail}</p></div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className={card} aria-label="People by role">
-              <h3 className="border-b border-border px-4 py-3 text-sm font-extrabold">People by role</h3>
-              <ul className="divide-y divide-border text-xs">
-                {Object.entries(users.byRole).map(([role, n]) => (
-                  <li key={role} className="flex justify-between px-4 py-2.5"><span className="font-bold capitalize">{role.replace("_", " ")}</span><span className="font-mono">{n as number}</span></li>
-                ))}
-                <li className="flex justify-between px-4 py-2.5 text-muted-foreground"><span>Suspended</span><span className="font-mono">{users.suspended}</span></li>
-                <li className="flex justify-between px-4 py-2.5 text-muted-foreground"><span>Never signed in</span><span className="font-mono">{users.neverSeen}</span></li>
-              </ul>
-            </section>
+        </section>
+
+        <section className="rounded-xl border border-border bg-card">
+          <header className="border-b border-border px-4 py-3">
+            <h3 className="text-sm font-extrabold">Recent operations feed</h3>
+          </header>
+          <div className="max-h-[340px] divide-y divide-border overflow-y-auto">
+            {!(ops.data?.recent ?? []).length ? (
+              <p className="px-4 py-6 text-center text-xs text-muted-foreground">No recent activity.</p>
+            ) : (
+              ops.data!.recent.map((e, idx) => (
+                <div key={`${e.at}-${idx}`} className="px-4 py-2.5 text-xs">
+                  <p className="font-bold">{e.action}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {e.category}
+                    {e.detail ? ` · ${e.detail}` : ""} · {new Date(e.at).toLocaleString()}
+                  </p>
+                </div>
+              ))
+            )}
           </div>
-        </>
-      )}
+        </section>
+      </div>
     </div>
   );
 }
 
-/** Privileged accounts, inactive accounts (bulk remove) and an audit explorer with CSV export. */
 export function SecurityAccess() {
   const qc = useQueryClient();
-  const d = useAdminData();
-  const members = d.members.data ?? [];
-  const privileged = members.filter((m: any) => ["superadmin", "super_admin", "admin"].includes(m.role));
-  const stale = useMemo(() => inactiveAccounts(members, 30), [d.members.data]);
-  const [sel, setSel] = useState<number[]>([]);
-  const [confirm, setConfirm] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  useEffect(() => { setSel((prev) => prev.filter((id) => stale.some((m: any) => m.id === id))); }, [stale.map((m: any) => m.id).join(",")]);
-  const allSel = stale.length > 0 && sel.length === stale.length;
-  const removeSel = async () => {
-    setBusy(true); setErr("");
-    const res = await Promise.allSettled(sel.map((id) => apiFetch(`/team/members/${id}`, { method: "DELETE" })));
-    const failed = res.filter((r) => r.status === "rejected").length;
-    if (failed) setErr(`${failed} of ${sel.length} could not be removed.`);
-    setSel([]); setConfirm(false); setTyped(""); setBusy(false);
-    await qc.invalidateQueries({ queryKey: ["ca"] });
-  };
+  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
 
-  const [cat, setCat] = useState("all");
-  const [q, setQ] = useState("");
-  const [days, setDays] = useState<number | null>(7);
-  const entries = d.log.data ?? [];
-  const cats = Array.from(new Set(entries.map((e: any) => e.category).filter(Boolean)));
-  const shown = filterAudit(entries, { category: cat, q, sinceDays: days });
-
-  return (
-    <div className="space-y-5">
-      <section className={card} aria-label="Privileged accounts">
-        <h3 className="border-b border-border px-4 py-3 text-sm font-extrabold">Privileged accounts ({privileged.length})</h3>
-        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="text-left text-muted-foreground"><th className="px-4 py-2">Name</th><th>Role</th><th>Status</th><th>Last seen</th></tr></thead>
-          <tbody>{privileged.map((m: any) => (<tr key={m.id} className="border-t border-border"><td className="px-4 py-2"><strong>{m.name}</strong><div className="text-muted-foreground">{m.email}</div></td><td className="capitalize">{String(m.role).replace("_", " ")}</td><td>{m.status ?? "active"}</td><td>{m.lastSeenAt ? new Date(m.lastSeenAt).toLocaleString() : "never"}</td></tr>))}</tbody></table></div>
-      </section>
-
-      <section className={card} aria-label="Inactive accounts">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <h3 className="text-sm font-extrabold">Inactive for 30+ days ({stale.length})</h3>
-          <label className="inline-flex items-center gap-2 text-xs font-bold"><input type="checkbox" aria-label="Select all inactive accounts" checked={allSel} disabled={!stale.length} onChange={() => { setConfirm(false); setSel(allSel ? [] : stale.map((m: any) => m.id)); }} /> Select all</label>
-        </div>
-        {sel.length > 0 && (
-          <div role="status" className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs">
-            <strong>{sel.length} selected</strong>
-            {!confirm ? <button type="button" className={toolbarButtonClass} onClick={() => setConfirm(true)}>Remove selected</button> : (
-              <>
-                <input aria-label="Type DELETE to confirm" className={`${inputCls} w-28`} placeholder="Type DELETE" value={typed} onChange={(e) => setTyped(e.target.value)} />
-                <button type="button" className={toolbarButtonClass} disabled={busy || typed.trim() !== "DELETE"} onClick={() => void removeSel()}>Yes, remove</button>
-                <button type="button" className={toolbarButtonClass} disabled={busy} onClick={() => { setConfirm(false); setTyped(""); }}>Cancel</button>
-              </>
-            )}
-            {err && <span role="alert" className="font-bold text-destructive">{err}</span>}
-          </div>
-        )}
-        {!stale.length ? <p className="px-4 py-5 text-center text-xs text-muted-foreground">No inactive accounts.</p> : (
-          <ul className="divide-y divide-border">{stale.map((m: any) => (
-            <li key={m.id} className="flex items-center gap-3 px-4 py-2.5 text-xs">
-              <input type="checkbox" aria-label={`Select ${m.name}`} checked={sel.includes(m.id)} onChange={() => { setConfirm(false); setSel((p) => (p.includes(m.id) ? p.filter((x) => x !== m.id) : [...p, m.id])); }} />
-              <span className="min-w-0 flex-1 truncate"><strong>{m.name}</strong> <span className="text-muted-foreground">{m.email}</span></span>
-              <span className="text-muted-foreground">{m.lastSeenAt ? `seen ${new Date(m.lastSeenAt).toLocaleDateString()}` : "never signed in"}</span>
-            </li>))}</ul>
-        )}
-        <p className="px-4 py-2 text-[11px] text-muted-foreground">Removing an account deletes its roster entry only; the person can sign up again as a NOC Agent. Cloud Administrator seats are never listed here.</p>
-      </section>
-
-      <section className={card} aria-label="Audit explorer">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-          <h3 className="mr-2 text-sm font-extrabold">Audit explorer</h3>
-          <select aria-label="Category" className={inputCls} value={cat} onChange={(e) => setCat(e.target.value)}><option value="all">All categories</option>{cats.map((c: any) => <option key={c} value={c}>{c}</option>)}</select>
-          <select aria-label="Period" className={inputCls} value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="">All time</option></select>
-          <input aria-label="Search the log" className={`${inputCls} min-w-40 flex-1`} placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button type="button" className={toolbarButtonClass} onClick={() => void d.log.refetch()}><RefreshCw size={12} /> Refresh</button>
-          <button type="button" className={toolbarButtonClass} disabled={cat === "all" && !q && days === 7} onClick={() => { setCat("all"); setQ(""); setDays(7); }}>Clear filters</button>
-          <button type="button" className={toolbarButtonClass} disabled={!shown.length} onClick={() => downloadStyledRows(`audit-${new Date().toISOString().slice(0, 10)}`, [["Time", "Category", "Action", "Detail"], ...shown.map((e: any) => [e.createdAt, e.category, e.action, e.detail])], "Audit log")}>Download Excel</button>
-        </div>
-        <p className="px-4 py-2 text-[11px] text-muted-foreground">{shown.length} of {entries.length} entries</p>
-        <ul className="max-h-96 divide-y divide-border overflow-auto">
-          {shown.slice(0, 200).map((e: any) => (
-            <li key={e.id} className="flex flex-wrap items-baseline gap-x-3 px-4 py-2 text-xs"><span className="font-mono text-[10px] text-muted-foreground">{new Date(e.createdAt).toLocaleString()}</span><span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold">{e.category}</span><strong>{e.action}</strong><span className="text-muted-foreground">{e.detail}</span></li>
-          ))}
-          {!shown.length && <li className="px-4 py-6 text-center text-xs text-muted-foreground">{d.log.isLoading ? "Loading…" : "No entries match."}</li>}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-/** The automatically created webhook token (Cloud Administrator only). */
-function WebhookToken() {
-  const qc = useQueryClient();
-  const [show, setShow] = useState(false);
-  const q = useQuery({ queryKey: ["webhook-setup"], queryFn: () => apiFetch<any>("/integrations/webhook-setup") });
-  const rotate = useMutation({ mutationFn: () => apiFetch<any>("/integrations/webhook-setup/rotate", { method: "POST" }), onSuccess: (d) => qc.setQueryData(["webhook-setup"], d) });
-  if (!q.data) return null;
-  return (
-    <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
-      <p><strong>Token:</strong> {q.data.automatic ? "created automatically, already switched on" : "set in the server secrets (not shown)"}</p>
-      {q.data.automatic && (
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px]">{show ? q.data.token : "•".repeat(24)}</code>
-          <button type="button" className={toolbarButtonClass} onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
-          <CopyButton text={q.data.token} />
-          <button type="button" className={toolbarButtonClass} disabled={rotate.isPending} onClick={() => { if (window.confirm("Create a new token? The old one stops working immediately, so update your monitoring tools.")) rotate.mutate(); }}>New token</button>
-        </div>
-      )}
-      <p className="text-muted-foreground">Send it in the header <code>x-webhook-token</code>. Example: <code>curl -X POST -H "x-webhook-token: TOKEN" -H "content-type: application/json" -d @alarm.json URL</code></p>
-    </div>
-  );
-}
-
-/** Which integrations and secrets are configured (never their values), plus ready-to-copy webhook URLs. */
-export function Integrations() {
-  const d = useAdminData();
-  const base = `${window.location.origin}/api/v1/alarms/webhook`;
-  const rows = [
-    ["Alarm webhook (NMS)", d.integ.data ? (d.integ.data.webhookConfigured ? "Configured" : "Starting up (automatic): restart the server once") : "…", d.integ.data?.webhookConfigured],
-    ["Support inbox (IMAP/SMTP)", d.inbox.data ? (d.inbox.data.connected ? `${d.inbox.data.provider ?? "Mailbox"} connected` : "Not connected") : "…", d.inbox.data?.connected],
-    ["Cloud Administrator email", d.integ.data ? `${d.integ.data.ownerEmail}${d.integ.data.ownerEmailFromSecret ? " (from SUPERADMIN_EMAIL)" : " (built-in default)"}` : "…", true],
-    ["NOC agents may edit the shared mailbox", d.integ.data ? "Yes (setup allowed; only admins can disconnect)" : "…", true],
-    ["Recovery key (SUPERADMIN_BOOTSTRAP_KEY)", d.integ.data ? (d.integ.data.bootstrapKeyPresent ? "Present: remove it after recovery" : "Not set (good)") : "…", d.integ.data ? !d.integ.data.bootstrapKeyPresent : undefined],
-  ];
-  return (
-    <div className="space-y-5">
-      <section className={card} aria-label="Integration status">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3"><h3 className="text-sm font-extrabold">Integration status</h3>
-          <button type="button" className={toolbarButtonClass} onClick={() => { void d.integ.refetch(); void d.inbox.refetch(); }}><RefreshCw size={12} /> Refresh</button></div>
-        <ul className="divide-y divide-border">{rows.map(([label, value, ok]: any) => (
-          <li key={label} className="flex items-start gap-3 px-4 py-3 text-xs"><StatusIcon s={ok === undefined ? "info" : ok ? "ok" : "warn"} /><div><p className="font-bold">{label}</p><p className="text-muted-foreground">{value}</p></div></li>))}</ul>
-        <p className="px-4 py-2 text-[11px] text-muted-foreground">Secrets are changed in your hosting environment (Replit Secrets). Their values are never shown here.</p>
-      </section>
-      <section className={card} aria-label="Webhook addresses">
-        <h3 className="border-b border-border px-4 py-3 text-sm font-extrabold">Webhook addresses</h3>
-        <ul className="divide-y divide-border">{["zabbix", "grafana", "alertmanager", "prtg", "solarwinds", "generic"].map((s) => (
-          <li key={s} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-xs"><span className="w-28 font-bold capitalize">{s}</span><code className="min-w-0 flex-1 truncate font-mono text-[11px]">{`${base}/${s}`}</code><CopyButton text={`${base}/${s}`} /></li>))}</ul>
-        <WebhookToken />
-        <p className="px-4 py-2 text-[11px] text-muted-foreground">Send the header <code>x-webhook-token: &lt;your secret&gt;</code> with each request. Full steps: docs/NOC-PLATFORM-BLUEPRINT.md, section 3.</p>
-      </section>
-    </div>
-  );
-}
-
-const TEMPLATES = [
-  ["Planned maintenance", "Planned maintenance", "A planned maintenance window is scheduled. Some services may be unavailable. Please finish urgent work beforehand and follow updates here.", "high"],
-  ["Service restored", "Service restored", "The earlier disruption has been resolved and services are back to normal. Thank you for your patience.", "normal"],
-  ["Security advisory", "Security advisory", "Please do not share passwords or click unexpected links. Report anything suspicious to the Cloud Administrator immediately.", "critical"],
-];
-
-/** Emergency broadcast to everyone, using the real Notice board (so it appears there, in alerts and in history). */
-export function Broadcast() {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [priority, setPriority] = useState("high");
-  const [ok, setOk] = useState(false);
-  const [sure, setSure] = useState(false);
-  const send = useMutation({
-    mutationFn: () => apiFetch("/notices", { method: "POST", body: JSON.stringify({ title: title.trim(), body: body.trim(), priority, targetRole: "all", broadcast: true }) }),
-    onSuccess: () => { setOk(true); setTitle(""); setBody(""); setSure(false); },
+  const devices = useQuery({
+    queryKey: ["admin-devices"],
+    queryFn: () => apiFetch<{ devices: any[]; blocks: any[] }>("/admin/devices"),
   });
-  const valid = title.trim().length >= 3 && body.trim().length >= 3;
+  const conns = useQuery({
+    queryKey: ["connections-admin"],
+    queryFn: () =>
+      apiFetch<Array<{ id: number; provider: string; accountEmail: string | null; memberName: string; status: string; connectedAt: string }>>("/connections/admin"),
+  });
+  const logs = useQuery({
+    queryKey: ["admin-system-log"],
+    queryFn: () =>
+      apiFetch<Array<{ id: number; action: string; category: string; detail: string | null; createdAt: string }>>("/admin/system-log"),
+  });
+
+  const revoke = useMutation({
+    mutationFn: (id: number) => apiFetch(`/connections/admin/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setConfirmRevokeId(null);
+      void qc.invalidateQueries({ queryKey: ["connections-admin"] });
+    },
+  });
+
+  const securityLogs = (logs.data ?? []).filter(
+    (l) => l.category === "security" || l.category === "auth",
+  );
+
   return (
-    <section className={`${card} p-5`} aria-label="Broadcast">
-      <h3 className="mb-1 text-sm font-extrabold">Broadcast to everyone</h3>
-      <p className="mb-4 text-xs text-muted-foreground">Publishes a notice that every team member sees on the Notice board and in their alerts. Only you (the Cloud Administrator) can delete it later; others cannot. It stays in the notice history.</p>
-      <div className="mb-3 flex flex-wrap gap-2">{TEMPLATES.map(([label, t, b, p]) => (<button key={label} type="button" className={toolbarButtonClass} onClick={() => { setTitle(t); setBody(b); setPriority(p); setOk(false); setSure(false); }}>{label}</button>))}</div>
-      <div className="grid gap-3 sm:max-w-xl">
-        <input aria-label="Title" className={`${inputCls} w-full`} placeholder="Title" maxLength={120} value={title} onChange={(e) => { setTitle(e.target.value); setOk(false); }} />
-        <textarea aria-label="Message" className={`${inputCls} min-h-28 w-full`} placeholder="Message" maxLength={4000} value={body} onChange={(e) => { setBody(e.target.value); setOk(false); }} />
-        <label className="text-xs font-bold">Priority <select className={`${inputCls} ml-2`} value={priority} onChange={(e) => setPriority(e.target.value)}><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this notifies the whole team</label>
-        <div className="flex items-center gap-3">
-          <button type="button" disabled={!valid || !sure || send.isPending} onClick={() => send.mutate()} className="rounded-md bg-primary px-4 py-2 text-xs font-extrabold text-primary-foreground disabled:opacity-50">{send.isPending ? "Sending…" : "Send broadcast"}</button>
-          {send.isError && <span role="alert" className="text-xs font-bold text-destructive">{send.error.message}</span>}
-          {ok && <span role="status" className="text-xs font-bold text-emerald-600">Sent. It is now on the Notice board.</span>}
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Tracked devices</p>
+          <p className="mt-1 text-2xl font-extrabold">{devices.data?.devices?.length ?? 0}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Active IP / device blocks</p>
+          <p className="mt-1 text-2xl font-extrabold">{devices.data?.blocks?.length ?? 0}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">User OAuth grants</p>
+          <p className="mt-1 text-2xl font-extrabold">{conns.data?.length ?? 0}</p>
         </div>
       </div>
-    </section>
+
+      <section className="rounded-xl border border-border bg-card">
+        <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <KeyRound size={15} className="text-primary" />
+          <h3 className="text-sm font-extrabold">Connected user OAuth accounts</h3>
+        </header>
+        <div className="divide-y divide-border">
+          {!(conns.data ?? []).length ? (
+            <p className="px-4 py-6 text-center text-xs text-muted-foreground">No OAuth accounts connected.</p>
+          ) : (
+            conns.data!.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+                <div>
+                  <p className="font-extrabold">
+                    {c.memberName} · <span className="capitalize">{c.provider}</span>
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {c.accountEmail || "No email"} · {c.status} · connected {new Date(c.connectedAt).toLocaleDateString()}
+                  </p>
+                </div>
+                {confirmRevokeId === c.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={revoke.isPending}
+                      onClick={() => revoke.mutate(c.id)}
+                      className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                    >
+                      Confirm revoke
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRevokeId(null)}
+                      className="rounded border border-border px-2 py-1 text-[11px] font-bold"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRevokeId(c.id)}
+                    className="rounded border border-border px-2.5 py-1 text-[11px] font-bold hover:bg-muted"
+                  >
+                    Revoke
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-border bg-card">
+        <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <ShieldAlert size={15} className="text-primary" />
+          <h3 className="text-sm font-extrabold">Security & authentication audit events</h3>
+        </header>
+        <div className="max-h-[360px] divide-y divide-border overflow-y-auto">
+          {!securityLogs.length ? (
+            <p className="px-4 py-6 text-center text-xs text-muted-foreground">No security audit events recorded.</p>
+          ) : (
+            securityLogs.slice(0, 80).map((e) => (
+              <div key={e.id} className="px-4 py-2.5 text-xs">
+                <p className="font-bold">{e.action}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {e.detail || "—"} · {new Date(e.createdAt).toLocaleString()}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function Integrations() {
+  const qc = useQueryClient();
+  const [copied, setCopied] = useState("");
+  const [confirmRotate, setConfirmRotate] = useState(false);
+
+  const status = useQuery({
+    queryKey: ["v1-integrations-status"],
+    queryFn: () =>
+      apiFetch<{
+        webhookConfigured: boolean;
+        ownerEmail: string;
+        ownerEmailFromSecret: boolean;
+        agentsCanEditMailbox: boolean;
+        bootstrapKeyPresent: boolean;
+      }>("/v1/integrations/status"),
+  });
+
+  const webhook = useQuery({
+    queryKey: ["webhook-setup"],
+    queryFn: () =>
+      apiFetch<{
+        configured: boolean;
+        automatic: boolean;
+        token: string | null;
+        header: string;
+        urls: Array<{ source: string; url: string }>;
+        note: string;
+      }>("/integrations/webhook-setup"),
+  });
+
+  const connectors = useQuery({
+    queryKey: ["ops-integrations"],
+    queryFn: () =>
+      apiFetch<Array<{ id: number; name: string; categoryLabel: string; status: string; environment: string }>>("/ops/integrations"),
+  });
+
+  const oauthSetup = useQuery({
+    queryKey: ["connections-setup"],
+    queryFn: () =>
+      apiFetch<{
+        encryptionReady: boolean;
+        providers: Array<{ id: string; label: string; redirectUri: string; ready: boolean; missing: string[] }>;
+      }>("/connections/setup"),
+  });
+
+  const rotate = useMutation({
+    mutationFn: () =>
+      apiFetch("/integrations/webhook-setup/rotate", { method: "POST", body: "{}" }),
+    onSuccess: () => {
+      setConfirmRotate(false);
+      void qc.invalidateQueries({ queryKey: ["webhook-setup"] });
+      void qc.invalidateQueries({ queryKey: ["v1-integrations-status"] });
+    },
+  });
+
+  const copy = async (key: string, val: string) => {
+    await navigator.clipboard?.writeText(val);
+    setCopied(key);
+    window.setTimeout(() => setCopied(""), 1500);
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-xl border border-border bg-card p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div className="flex items-center gap-2">
+            <Webhook size={15} className="text-primary" />
+            <div>
+              <h3 className="text-sm font-extrabold">Alarm webhook ingestion</h3>
+              <p className="text-[11px] text-muted-foreground">{webhook.data?.note}</p>
+            </div>
+          </div>
+          {webhook.data?.automatic &&
+            (confirmRotate ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={rotate.isPending}
+                  onClick={() => rotate.mutate()}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white"
+                >
+                  Confirm rotate token
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRotate(false)}
+                  className="rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-bold"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmRotate(true)}
+                className="rounded-lg border border-border px-3 py-1.5 text-[11px] font-bold hover:bg-muted"
+              >
+                Rotate secret
+              </button>
+            ))}
+        </div>
+
+        <div className="mt-3 space-y-2">
+          {webhook.data?.token && (
+            <div className="flex items-center gap-2">
+              <span className="w-28 shrink-0 font-bold text-muted-foreground">Header token:</span>
+              <code className="flex-1 truncate rounded bg-muted px-2.5 py-1.5 font-mono text-[11px]">
+                {webhook.data.token}
+              </code>
+              <button
+                type="button"
+                onClick={() => void copy("token", webhook.data!.token!)}
+                className="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-[11px] font-bold"
+              >
+                <Copy size={11} /> {copied === "token" ? "Copied" : "Copy"}
+              </button>
+            </div>
+          )}
+          {(webhook.data?.urls ?? []).map((u) => (
+            <div key={u.source} className="flex items-center gap-2">
+              <span className="w-28 shrink-0 font-bold uppercase text-muted-foreground">{u.source}:</span>
+              <code className="flex-1 truncate rounded bg-muted px-2.5 py-1.5 font-mono text-[11px]">
+                {u.url}
+              </code>
+              <button
+                type="button"
+                onClick={() => void copy(u.source, u.url)}
+                className="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-[11px] font-bold"
+              >
+                <Copy size={11} /> {copied === u.source ? "Copied" : "Copy"}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="rounded-xl border border-border bg-card p-4 text-xs">
+          <div className="mb-3 flex items-center gap-2">
+            <Plug size={15} className="text-primary" />
+            <h3 className="text-sm font-extrabold">OAuth & server configuration</h3>
+          </div>
+          <div className="space-y-2">
+            <p>
+              <strong>Encryption key ready:</strong>{" "}
+              {oauthSetup.data?.encryptionReady ? "Yes" : "Missing CONNECTIONS_ENCRYPTION_KEY"}
+            </p>
+            <p>
+              <strong>Owner email:</strong> {status.data?.ownerEmail || "—"}
+            </p>
+            <p>
+              <strong>Agents can edit mailbox:</strong>{" "}
+              {status.data?.agentsCanEditMailbox ? "Enabled" : "Disabled"}
+            </p>
+            <div className="mt-3 divide-y divide-border rounded-lg border border-border">
+              {(oauthSetup.data?.providers ?? []).map((p) => (
+                <div key={p.id} className="p-2.5">
+                  <div className="flex items-center justify-between">
+                    <strong>{p.label}</strong>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        p.ready
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      {p.ready ? "Ready" : `Missing: ${p.missing.join(", ")}`}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+                    {p.redirectUri}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-border bg-card p-4 text-xs">
+          <h3 className="mb-3 text-sm font-extrabold">Registered Cloud Ops connectors</h3>
+          {!(connectors.data ?? []).length ? (
+            <p className="py-6 text-center text-muted-foreground">
+              No external connectors configured yet. Manage connectors in Cloud Ops.
+            </p>
+          ) : (
+            <div className="divide-y divide-border rounded-lg border border-border">
+              {connectors.data!.map((c) => (
+                <div key={c.id} className="flex items-center justify-between p-2.5">
+                  <div>
+                    <p className="font-bold">{c.name}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {c.categoryLabel} · {c.environment}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase">
+                    {c.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function Broadcast() {
+  const qc = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [priority, setPriority] = useState("urgent");
+  const [targetRole, setTargetRole] = useState("all");
+  const [msg, setMsg] = useState("");
+
+  const notices = useQuery({
+    queryKey: ["notices"],
+    queryFn: () =>
+      apiFetch<
+        Array<{
+          id: number;
+          title: string;
+          body: string;
+          priority?: string;
+          targetRole?: string;
+          broadcast?: boolean;
+          authorName?: string;
+          createdAt: string;
+        }>
+      >("/notices"),
+    refetchInterval: poll(15000),
+  });
+
+  const publish = useMutation({
+    mutationFn: () =>
+      apiFetch("/notices", {
+        method: "POST",
+        body: JSON.stringify({ title, body, priority, targetRole, broadcast: true }),
+      }),
+    onSuccess: () => {
+      setTitle("");
+      setBody("");
+      setMsg("Locked Cloud Administrator broadcast published.");
+      void qc.invalidateQueries({ queryKey: ["notices"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Could not publish broadcast."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => apiFetch(`/notices/${id}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["notices"] }),
+  });
+
+  const broadcasts = (notices.data ?? []).filter((n) => n.broadcast === true);
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1fr_1fr]">
+      <section className="rounded-xl border border-border bg-card p-5 text-xs">
+        <div className="mb-4 flex items-center gap-2">
+          <Megaphone size={16} className="text-primary" />
+          <div>
+            <h3 className="text-sm font-extrabold">Publish locked broadcast</h3>
+            <p className="text-[11px] text-muted-foreground">
+              Cloud Administrator broadcasts appear immediately in Notices and can only be deleted by the Cloud Administrator.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <label className="block space-y-1">
+            <span className="text-[10px] font-bold uppercase text-muted-foreground">Headline</span>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Scheduled maintenance window tonight"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 outline-none focus:border-primary"
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Priority</span>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className="w-full rounded-lg border border-input bg-background px-2.5 py-2 outline-none focus:border-primary"
+              >
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Audience</span>
+              <select
+                value={targetRole}
+                onChange={(e) => setTargetRole(e.target.value)}
+                className="w-full rounded-lg border border-input bg-background px-2.5 py-2 outline-none focus:border-primary"
+              >
+                <option value="all">Everyone</option>
+                <option value="member">NOC Agents</option>
+                <option value="admin">Admins</option>
+                <option value="super_admin">Super Admins</option>
+              </select>
+            </label>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-bold uppercase text-muted-foreground">Message</span>
+            <textarea
+              rows={4}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Write the announcement…"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 outline-none focus:border-primary"
+            />
+          </label>
+          {msg && <p className="font-bold text-primary">{msg}</p>}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={!title.trim() || !body.trim() || publish.isPending}
+              onClick={() => publish.mutate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-extrabold text-primary-foreground hover:opacity-90 disabled:opacity-40"
+            >
+              {publish.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+              Publish broadcast
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-5 text-xs">
+        <h3 className="mb-3 text-sm font-extrabold">Active broadcasts ({broadcasts.length})</h3>
+        <div className="divide-y divide-border">
+          {!broadcasts.length ? (
+            <p className="py-6 text-center text-muted-foreground">No active Cloud Administrator broadcasts.</p>
+          ) : (
+            broadcasts.map((n) => (
+              <div key={n.id} className="flex items-start justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-extrabold">
+                    {n.title}{" "}
+                    <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase">
+                      {n.priority || "normal"}
+                    </span>
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap text-[11px] text-muted-foreground">{n.body}</p>
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    {n.authorName || "Cloud Administrator"} · {new Date(n.createdAt).toLocaleString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(n.id)}
+                  aria-label={`Delete broadcast ${n.title}`}
+                  className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
   );
 }

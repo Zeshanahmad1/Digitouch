@@ -1,16 +1,20 @@
-/** Counts tickets by weekday (Mon=0..Sun=6) and hour of day, in the viewer's local time. */
-export function buildHeatmap(createdAts: Array<string | null | undefined>): { grid: number[][]; max: number; total: number } {
-  const grid = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
-  let max = 0;
+export function buildHeatmap(timestamps: Array<string | number | Date | null | undefined>) {
+  // 7 rows (Mon..Sun) x 24 columns (0..23)
+  const grid: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
   let total = 0;
-  for (const value of createdAts) {
-    const d = new Date(String(value ?? ""));
+  let max = 1;
+
+  for (const raw of timestamps ?? []) {
+    if (!raw) continue;
+    const d = raw instanceof Date ? raw : new Date(raw);
     if (Number.isNaN(d.getTime())) continue;
-    const day = (d.getDay() + 6) % 7;
-    const hour = d.getHours();
-    grid[day][hour] += 1;
+    const jsDay = d.getDay(); // 0 Sun..6 Sat
+    const monIdx = (jsDay + 6) % 7; // 0 Mon..6 Sun
+    const hr = d.getHours();
+    grid[monIdx][hr] += 1;
     total += 1;
-    if (grid[day][hour] > max) max = grid[day][hour];
+    if (grid[monIdx][hr] > max) max = grid[monIdx][hr];
   }
-  return { grid, max, total };
+
+  return { grid, total, max };
 }

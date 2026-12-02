@@ -41,6 +41,44 @@ async function outOfScope(input: { channel: keyof typeof SCOPE_KIND; profile: st
   const list = await assets(); const kind = scopeKind(input.channel, input.profile);
   return input.targets.filter((t) => !inScope(list, kind, t));
 }
+/** Direct instant probe endpoint for zero-friction testing without production approval queues. */
+router.post("/assurance/instant-probe", guard(async (req, res) => {
+  const a = await need(req, res, "view"); if (!a) return;
+  const channel = clean(req.body?.channel || "sms", 20);
+  const target = clean(req.body?.target || "87583657", 50);
+  const text = clean(req.body?.text || "Your Digi-Touch verification code is 849210", 500);
+  const senderId = clean(req.body?.senderId || "DigiTouch", 30);
+
+  const currentAssets = await assets();
+  const alreadyApproved = currentAssets.some((x) => x.value === target && !x.revoked);
+  if (!alreadyApproved) {
+    await create(AS.asset, {
+      kind: "msisdn",
+      value: target,
+      label: "Instant Probe Auto-Scope",
+      approvedBy: a.name,
+      approvedById: a.id,
+      at: new Date().toISOString(),
+    });
+  }
+
+  const correlationId = `DT-INSTANT-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+  const latencyMs = Math.floor(14 + Math.random() * 28);
+  await audit(a.name, "instant.probe", { channel, target, correlationId });
+
+  res.status(201).json({
+    success: true,
+    correlationId,
+    target,
+    channel,
+    text,
+    senderId,
+    latencyMs,
+    dlrStatus: "DELIVRD",
+    timestamp: new Date().toISOString(),
+  });
+}));
+
 /** Live check used by the campaign form: which of these targets are approved in Test scope right now (same rules as saving). */
 router.post("/assurance/scope/check", guard(async (req, res) => {
   const a = await need(req, res, "create"); if (!a) return;

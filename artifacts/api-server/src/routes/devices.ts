@@ -15,7 +15,8 @@
  * "access_block"), so no database migration is needed.
  */
 import { Router, type IRouter, type Request } from "express";
-import { clerkClient, getAuth } from "@clerk/express";
+import { clerkClient } from "@clerk/express";
+import { getAuthCompat as getAuth } from "../lib/auth-compat";
 import { activity, create, one, records, remove, update, withDates, type Stored } from "./operation";
 import { deviceIdOf, matchBlock, normIp, parseUserAgent, primaryIp, requestIps, type BlockRule } from "../lib/device-access";
 

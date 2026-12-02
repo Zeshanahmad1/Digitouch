@@ -70,6 +70,7 @@ import financePlusRouter from "./finance-plus";
 import hrPlusRouter from "./hr-plus";
 import directionRouter from "./direction";
 import utilityRouter from "./utility";
+import aiRouter from "./ai";
 
 const router: IRouter = Router();
 
@@ -128,6 +129,7 @@ router.use(telemetryRouter);
 router.use(layerRouter);
 router.use(tasksRouter);
 router.use(assistantRouter);
+router.use(aiRouter);
 router.use(webSearchRouter);
 router.use(opsCenterRouter);
 router.use(connectorsRouter);
