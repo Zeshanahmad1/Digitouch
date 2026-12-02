@@ -27,7 +27,31 @@ export default defineConfig({
           }
         : {}),
     },
-    dedupe: ["react", "react-dom"],
+    dedupe: [
+      "react",
+      "react-dom",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "@tanstack/react-query",
+    ],
+  },
+  optimizeDeps: {
+    include: [
+      "react",
+      "react-dom",
+      "react-dom/client",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "@tanstack/react-query",
+      "lucide-react",
+      "wouter",
+      "sonner",
+      "recharts",
+      "react-resizable-panels",
+      "cmdk",
+      "pdf-lib",
+      "qr",
+    ],
   },
   server: {
     host: "0.0.0.0",

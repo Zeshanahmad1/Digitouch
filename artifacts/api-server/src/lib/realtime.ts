@@ -1,12 +1,21 @@
 // artifacts/api-server/src/lib/realtime.ts
 /**
  * Dual real-time transport: Server-Sent Events (SSE) and WebSockets (/ws).
- * Broadcasts events to all connected clients and supports targeted private
- * message routing (publishTo) for private chats, typing pings, and calls.
+ * Broadcasts events to all connected clients, supports targeted private
+ * message routing (publishTo), and maintains authoritative per-ticket presence
+ * & typing collision leases.
  */
 import type { Response } from "express";
 import type { Server as HttpServer } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
+
+export type TicketPresenceEntry = {
+  memberId: number;
+  memberName: string;
+  role: string;
+  mode: "viewing" | "typing";
+  expiresAt: number;
+};
 
 export type RealtimeEvent =
   | { type: "notice"; id: number; title: string; body: string; authorName: string; createdAt: string }
@@ -17,7 +26,14 @@ export type RealtimeEvent =
   | { type: "followup"; id: number; ticketReference: string | null; from: string }
   | { type: "reply-deleted"; ids: number[] }
   | { type: "support-chat"; kind: "open" | "message"; ticketId: number; ticketReference: string | null; from: string; subject: string }
-  | { type: "tickets-changed"; reason: string; severity?: string }
+  | { type: "tickets-changed"; reason: string; severity?: string; ticketId?: number }
+  | { type: "ticket:created"; ticketId: number; dtReference?: string }
+  | { type: "ticket:updated"; ticketId: number; changes?: Record<string, unknown> }
+  | { type: "ticket:message"; ticketId: number; messageId: number; channel: string; visibility: string }
+  | { type: "ticket:deleted"; ticketId: number }
+  | { type: "ticket:merged"; primaryId: number; mergedIds: number[] }
+  | { type: "ticket:linked"; ticketId: number; targetId: number; linkType: string }
+  | { type: "ticket:presence"; ticketId: number; viewers: TicketPresenceEntry[] }
   | { type: "meeting-ai"; meetingId: number; active: boolean }
   | { type: "access-changed" }
   | { type: "member-changed"; memberId: number }
@@ -42,6 +58,69 @@ const owners = new Map<Response, number>();
 // WebSocket clients
 const wsClients = new Set<WebSocket>();
 const wsOwners = new Map<WebSocket, number>();
+const wsMeta = new Map<WebSocket, { memberId: number; memberName: string; role: string }>();
+
+// Authoritative per-ticket presence leases (collision detection)
+const PRESENCE_TTL_MS = 35_000;
+const ticketPresence = new Map<number, Map<number, TicketPresenceEntry>>();
+const wsTicketRooms = new Map<WebSocket, Set<number>>();
+
+function pruneTicketPresence(ticketId: number): TicketPresenceEntry[] {
+  const room = ticketPresence.get(ticketId);
+  if (!room) return [];
+  const now = Date.now();
+  for (const [mId, entry] of room) {
+    if (entry.expiresAt <= now) room.delete(mId);
+  }
+  if (!room.size) {
+    ticketPresence.delete(ticketId);
+    return [];
+  }
+  return [...room.values()];
+}
+
+export function getTicketPresence(ticketId: number): TicketPresenceEntry[] {
+  return pruneTicketPresence(ticketId);
+}
+
+export function setTicketPresence(
+  ticketId: number,
+  entry: Omit<TicketPresenceEntry, "expiresAt">,
+): TicketPresenceEntry[] {
+  let room = ticketPresence.get(ticketId);
+  if (!room) {
+    room = new Map();
+    ticketPresence.set(ticketId, room);
+  }
+  room.set(entry.memberId, {
+    ...entry,
+    expiresAt: Date.now() + PRESENCE_TTL_MS,
+  });
+  const viewers = pruneTicketPresence(ticketId);
+  publish({ type: "ticket:presence", ticketId, viewers });
+  return viewers;
+}
+
+export function clearTicketPresence(ticketId: number, memberId: number): TicketPresenceEntry[] {
+  const room = ticketPresence.get(ticketId);
+  if (!room) return [];
+  room.delete(memberId);
+  const viewers = pruneTicketPresence(ticketId);
+  publish({ type: "ticket:presence", ticketId, viewers });
+  return viewers;
+}
+
+function cleanupSocketPresence(ws: WebSocket) {
+  const meta = wsMeta.get(ws);
+  const rooms = wsTicketRooms.get(ws);
+  if (meta && rooms) {
+    for (const ticketId of rooms) {
+      clearTicketPresence(ticketId, meta.memberId);
+    }
+  }
+  wsTicketRooms.delete(ws);
+  wsMeta.delete(ws);
+}
 
 export function subscribe(res: Response, memberId?: number): () => void {
   clients.add(res);
@@ -77,6 +156,7 @@ export function publishTo(memberIds: readonly number[], event: RealtimeEvent): v
     } catch {
       wsClients.delete(ws);
       wsOwners.delete(ws);
+      cleanupSocketPresence(ws);
     }
   }
 }
@@ -108,6 +188,7 @@ export function publish(event: RealtimeEvent): void {
     } catch {
       wsClients.delete(ws);
       wsOwners.delete(ws);
+      cleanupSocketPresence(ws);
     }
   }
 }
@@ -120,7 +201,18 @@ export function clientCount(): number {
 export function initWebSocketServer(server: HttpServer): WebSocketServer {
   const wss = new WebSocketServer({ server, path: "/ws" });
 
-  wss.on("connection", (ws, req) => {
+  const pruneTimer = setInterval(() => {
+    for (const ticketId of [...ticketPresence.keys()]) {
+      const before = ticketPresence.get(ticketId)?.size ?? 0;
+      const viewers = pruneTicketPresence(ticketId);
+      if (viewers.length !== before) {
+        publish({ type: "ticket:presence", ticketId, viewers });
+      }
+    }
+  }, 15_000);
+  pruneTimer.unref();
+
+  wss.on("connection", (ws) => {
     wsClients.add(ws);
 
     // Initial ping/ready
@@ -135,6 +227,11 @@ export function initWebSocketServer(server: HttpServer): WebSocketServer {
         const msg = JSON.parse(raw.toString("utf8"));
         if (msg.type === "auth" && Number.isInteger(msg.memberId) && msg.memberId > 0) {
           wsOwners.set(ws, msg.memberId);
+          wsMeta.set(ws, {
+            memberId: msg.memberId,
+            memberName: String(msg.memberName ?? "Operator").slice(0, 80),
+            role: String(msg.role ?? "member").slice(0, 40),
+          });
           ws.send(JSON.stringify({ type: "authenticated", memberId: msg.memberId }));
         } else if (msg.type === "typing" && msg.conversationId && msg.memberId) {
           publishTo([msg.targetMemberId || msg.memberId], {
@@ -143,6 +240,42 @@ export function initWebSocketServer(server: HttpServer): WebSocketServer {
             memberId: msg.memberId,
             name: msg.name || "User",
           });
+        } else if (
+          (msg.type === "ticket:join" || msg.type === "ticket:typing") &&
+          Number.isInteger(Number(msg.ticketId)) &&
+          Number(msg.ticketId) > 0
+        ) {
+          const ticketId = Number(msg.ticketId);
+          const meta = wsMeta.get(ws) ?? {
+            memberId: Number(msg.memberId) || 0,
+            memberName: String(msg.memberName ?? "Operator").slice(0, 80),
+            role: String(msg.role ?? "member").slice(0, 40),
+          };
+          if (meta.memberId > 0) {
+            let rooms = wsTicketRooms.get(ws);
+            if (!rooms) {
+              rooms = new Set();
+              wsTicketRooms.set(ws, rooms);
+            }
+            rooms.add(ticketId);
+            setTicketPresence(ticketId, {
+              memberId: meta.memberId,
+              memberName: meta.memberName,
+              role: meta.role,
+              mode: msg.type === "ticket:typing" ? "typing" : "viewing",
+            });
+          }
+        } else if (
+          msg.type === "ticket:leave" &&
+          Number.isInteger(Number(msg.ticketId)) &&
+          Number(msg.ticketId) > 0
+        ) {
+          const ticketId = Number(msg.ticketId);
+          const meta = wsMeta.get(ws);
+          wsTicketRooms.get(ws)?.delete(ticketId);
+          if (meta && meta.memberId > 0) {
+            clearTicketPresence(ticketId, meta.memberId);
+          }
         } else if (msg.type === "ping") {
           ws.send(JSON.stringify({ type: "pong" }));
         }
@@ -154,11 +287,13 @@ export function initWebSocketServer(server: HttpServer): WebSocketServer {
     ws.on("close", () => {
       wsClients.delete(ws);
       wsOwners.delete(ws);
+      cleanupSocketPresence(ws);
     });
 
     ws.on("error", () => {
       wsClients.delete(ws);
       wsOwners.delete(ws);
+      cleanupSocketPresence(ws);
     });
   });
 

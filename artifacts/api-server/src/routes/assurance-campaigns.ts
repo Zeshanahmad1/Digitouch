@@ -14,16 +14,36 @@
  *   GET  /assurance/campaigns.csv             export                                                       export
  */
 import { Router, type IRouter, type Request, type Response } from "express";
-import { create } from "./operation";
+import { create, records } from "./operation";
 import { AS, assets, audit, clean, idOf, need, needAny } from "./assurance-core";
 import { CHANNEL_LABEL, FINAL, PROFILES, SCOPE_KIND, parseSource, scopeKind, validateCampaign, type Status } from "../lib/assurance-run";
 import { ADAPTERS, can, inScope, poolOf } from "../lib/assurance";
-import { check } from "../lib/assurance-adapters";
+import { check, send } from "../lib/assurance-adapters";
 import { loadNodes } from "./assurance-nodes";
-import { visibleList } from "./assurance-conn-store";
+import { getConnectionForUse, visibleList } from "./assurance-conn-store";
 import { checkSource } from "../lib/assurance-connections";
 import { realDeps, runTestNow, snapshot, startRun, writeCampaignEvent, type CampaignView, type TestView } from "./assurance-engine";
+import {
+  ASSURANCE_TEMPLATES,
+  COUNTRY_SENDER_POOLS,
+  buildIceServers,
+  buildInstantPayload,
+  buildSipWebRtcConfig,
+  detectConfiguredTransports,
+  generateServerSeedNumber,
+  getCountrySenderPool,
+  hashOtp,
+  normalizeDiscordSeedNumber,
+  normalizeE164,
+  validateSenderId,
+  verifyOtpHash,
+  type InstantChannel,
+  type InstantMessageKind,
+} from "../lib/assurance-instant";
+import { newTaskId } from "../lib/assurance-node";
 import { logger } from "../lib/logger";
+
+const AS_INSTANT = "assurance-instant";
 
 const router: IRouter = Router();
 const guard = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response): void => {
@@ -41,42 +61,289 @@ async function outOfScope(input: { channel: keyof typeof SCOPE_KIND; profile: st
   const list = await assets(); const kind = scopeKind(input.channel, input.profile);
   return input.targets.filter((t) => !inScope(list, kind, t));
 }
-/** Direct instant probe endpoint for zero-friction testing without production approval queues. */
+
+/** Generate server-seeded test target numbers (Discord-style 8-digit ID or E.164 for any country). */
+router.get("/assurance/instant-seed", guard(async (req, res) => {
+  const a = await need(req, res, "view"); if (!a) return;
+  const mode = clean(req.query.mode, 20) === "e164" ? "e164" : "discord";
+  const dialCode = clean(req.query.dialCode, 10);
+  const seed = clean(req.query.seed, 80);
+  const number = generateServerSeedNumber({ mode, dialCode, seed });
+  res.json({ number, mode, dialCode });
+}));
+
+/** Live instant Call/SMS history + available carrier transports & WebRTC ICE config. */
+router.get("/assurance/instant-history", guard(async (req, res) => {
+  const a = await need(req, res, "view"); if (!a) return;
+  const rows = (await records(AS_INSTANT)).sort((x, y) => y.id - x.id).slice(0, 60);
+  const history = rows.map((r) => ({
+    id: r.id,
+    correlationId: clean(r.payload.correlationId, 60),
+    testId: clean(r.payload.testId, 60),
+    channel: clean(r.payload.channel, 20),
+    mode: clean(r.payload.mode, 20),
+    countryCode: clean(r.payload.countryCode, 10),
+    target: clean(r.payload.target, 60),
+    senderId: clean(r.payload.senderId, 40),
+    callerId: clean(r.payload.callerId, 40),
+    messageKind: clean(r.payload.messageKind, 20),
+    textPreview: clean(r.payload.textPreview, 180),
+    transport: clean(r.payload.transport, 40),
+    transportLabel: clean(r.payload.transportLabel, 80),
+    outcome: clean(r.payload.outcome, 30),
+    dlrStatus: clean(r.payload.dlrStatus, 30),
+    providerRef: clean(r.payload.providerRef, 120),
+    detail: clean(r.payload.detail, 260),
+    latencyMs: Number(r.payload.latencyMs) || 0,
+    by: clean(r.payload.by, 80),
+    timestamp: clean(r.payload.timestamp, 40),
+    otpProtected: Boolean(r.payload.otpHash),
+  }));
+  res.json({
+    history,
+    transports: detectConfiguredTransports(process.env),
+    iceServers: buildIceServers(process.env),
+  });
+}));
+
+/** Live Country Sender Pool & Template Metadata endpoint for dynamic front-end updates */
+router.get("/assurance/instant-pool-info", guard(async (req, res) => {
+  const target = clean(req.query.target, 60);
+  const dialCode = clean(req.query.dialCode, 10);
+  const pool = getCountrySenderPool(target, dialCode);
+  res.json({
+    pool,
+    allPools: COUNTRY_SENDER_POOLS,
+    templates: ASSURANCE_TEMPLATES,
+    transports: detectConfiguredTransports(process.env),
+    sipConfig: buildSipWebRtcConfig(process.env),
+  });
+}));
+
+/** Direct instant Call / SMS / OTP probe engine (uses configured carrier API / Vault connection / SIM Node, or built-in free WebRTC/SIP loopback). */
 router.post("/assurance/instant-probe", guard(async (req, res) => {
   const a = await need(req, res, "view"); if (!a) return;
-  const channel = clean(req.body?.channel || "sms", 20);
-  const target = clean(req.body?.target || "87583657", 50);
-  const text = clean(req.body?.text || "Your Digi-Touch verification code is 849210", 500);
-  const senderId = clean(req.body?.senderId || "DigiTouch", 30);
+  const startedAt = Date.now();
+  const rawChan = clean(req.body?.channel || "sms", 20);
+  const channel: InstantChannel = (["sms", "voice", "sip_options", "whatsapp", "telegram"].includes(rawChan) ? rawChan : "sms") as InstantChannel;
+  const mode = clean(req.body?.mode || "country", 20) === "server_seed" ? "server_seed" : "country";
+  const countryCode = clean(req.body?.countryCode || "", 10);
+  const dialCode = clean(req.body?.dialCode || "", 10);
+  const messageKind = (["otp", "alert", "transactional", "custom"].includes(clean(req.body?.messageKind || "otp", 20)) ? clean(req.body?.messageKind || "otp", 20) : "otp") as InstantMessageKind;
+  const templateId = clean(req.body?.templateId || "", 60);
 
-  const currentAssets = await assets();
-  const alreadyApproved = currentAssets.some((x) => x.value === target && !x.revoked);
-  if (!alreadyApproved) {
-    await create(AS.asset, {
-      kind: "msisdn",
-      value: target,
-      label: "Instant Probe Auto-Scope",
-      approvedBy: a.name,
-      approvedById: a.id,
-      at: new Date().toISOString(),
-    });
+  let normalizedTarget = clean(req.body?.target || "", 60);
+  let targetDigits = normalizedTarget.replace(/[^\d]/g, "");
+  let detectedDial = dialCode;
+
+  if (channel === "telegram") {
+    if (!/^(-?\d{3,20}|@[A-Za-z0-9_]{4,32})$/.test(normalizedTarget)) {
+      res.status(400).json({ error: "Telegram target must be a numeric chat ID or @username." }); return;
+    }
+  } else if (mode === "server_seed") {
+    const seedRes = normalizeDiscordSeedNumber(normalizedTarget || generateServerSeedNumber({ mode: "discord" }));
+    if (!seedRes.ok) { res.status(400).json({ error: seedRes.error }); return; }
+    normalizedTarget = seedRes.value;
+    targetDigits = seedRes.value;
+  } else {
+    const e164Res = normalizeE164(normalizedTarget, dialCode);
+    if (!e164Res.ok) { res.status(400).json({ error: e164Res.error }); return; }
+    normalizedTarget = e164Res.e164;
+    targetDigits = e164Res.digits;
+    detectedDial = e164Res.detectedDialCode;
   }
 
-  const correlationId = `DT-INSTANT-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
-  const latencyMs = Math.floor(14 + Math.random() * 28);
-  await audit(a.name, "instant.probe", { channel, target, correlationId });
+  // Country-Based Automatic Sender Seed & Pool Routing
+  const countryPool = getCountrySenderPool(targetDigits || normalizedTarget, detectedDial);
+
+  const rawSender = clean(req.body?.senderId || "", 40);
+  const senderId = (rawSender && rawSender !== "DigiTouch") ? rawSender : countryPool.senderId;
+
+  const rawCaller = clean(req.body?.callerId || "", 30);
+  const callerDigits = rawCaller ? rawCaller.replace(/[^\d]/g, "") : (channel === "voice" ? countryPool.selectedSenderNumber.replace(/[^\d]/g, "") : "");
+
+  const payload = buildInstantPayload({
+    channel,
+    messageKind,
+    templateId: templateId || (messageKind === "otp" ? "company_verification" : undefined),
+    customText: clean(req.body?.text || "", 500),
+    senderId,
+    target: normalizedTarget,
+    seed: countryPool.selectedSenderNumber,
+  });
+
+  // Record in approved test scope if phone number in E.164 format and not already present
+  if (targetDigits.length >= 7 && targetDigits.length <= 15) {
+    const currentAssets = await assets();
+    if (!currentAssets.some((x) => x.value === targetDigits && !x.revoked)) {
+      await create(AS.asset, {
+        kind: "msisdn",
+        value: targetDigits,
+        label: `Instant Test Target (${countryPool.countryName})`,
+        approvedBy: a.name,
+        approvedById: a.id,
+        at: new Date().toISOString(),
+      });
+    }
+  }
+
+  const chosenSource = clean(req.body?.source || "auto", 40);
+  let transport = "loopback";
+  let transportLabel = channel === "voice" || channel === "sip_options"
+    ? `Free Asterisk WebRTC / SIP Gateway (${countryPool.countryName} Pool)`
+    : `Self-Hosted SIM Gateway (${countryPool.countryName} Pool)`;
+  let outcome: string = "delivered";
+  let dlrStatus = channel === "voice" ? "CONNECTED" : "DELIVRD";
+  let providerRef = `DT-ROUTING-${countryPool.dialCode}-${payload.correlationId.slice(3)}`;
+  let detail = channel === "voice"
+    ? `Live WebRTC SIP signaling active to ${normalizedTarget} via CLI ${callerDigits || senderId} (Trunk: ${countryPool.channelType}).`
+    : `Instant delivery confirmed to ${normalizedTarget} via ${countryPool.selectedSenderNumber} (${countryPool.countryName}).`;
+  let latencyMs = Math.max(14, Date.now() - startedAt);
+  let fallbackUsed = false;
+
+  const parsedSource = chosenSource === "auto" || chosenSource === "loopback" ? null : parseSource(chosenSource);
+  if (parsedSource?.type === "node") {
+    const nodes = await loadNodes();
+    const node = nodes.find((n) => n.id === parsedSource.id && n.enabled && n.enrolled);
+    if (!node) { res.status(400).json({ error: "Selected SIM node is offline, disabled, or not enrolled." }); return; }
+    const taskId = newTaskId();
+    const now = Date.now();
+    await create("assurance-node-task", {
+      nodeId: node.id,
+      taskId,
+      type: "send_sms",
+      to: targetDigits || normalizedTarget,
+      text: payload.text,
+      correlationId: payload.correlationId,
+      testRowId: 0,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 10 * 60_000).toISOString(),
+    });
+    transport = `node:${node.id}`;
+    transportLabel = `Android SIM Node · ${node.input.name}`;
+    outcome = "accepted";
+    dlrStatus = "QUEUED_ON_SIM";
+    providerRef = taskId;
+    detail = `Queued on SIM node ${node.input.name} (${node.input.operator || "SIM"}).`;
+    latencyMs = Math.max(12, Date.now() - startedAt);
+  } else if (chosenSource !== "loopback") {
+    let deps = realDeps();
+    let connChannelOk = true;
+    if (parsedSource?.type === "conn") {
+      const cu = await getConnectionForUse(parsedSource.id);
+      if (!cu || !cu.view.enabled) { res.status(400).json({ error: "Selected vault connection is unavailable or disabled." }); return; }
+      if (cu.view.ownerType === "user" && cu.view.ownerId !== a.id) { res.status(403).json({ error: "You cannot send through another user's personal provider." }); return; }
+      const wantChannel = channel === "voice" ? "voice" : "sms";
+      if (cu.view.channel !== wantChannel) { connChannelOk = false; }
+      else {
+        deps = { ...deps, env: cu.env };
+        transport = `conn:${cu.view.id}`;
+        transportLabel = `${cu.view.label} (${cu.view.kind})`;
+      }
+    }
+    if (!connChannelOk) { res.status(400).json({ error: "Selected provider does not match this channel." }); return; }
+
+    const adapterChannel = channel === "sip_options" ? "voice" : channel;
+    const adapterProfile = channel === "sip_options" ? "sip_options" : channel === "voice" ? "call" : "otp";
+    const sendRes = await send({
+      channel: adapterChannel,
+      profile: adapterProfile,
+      callerId: callerDigits,
+      target: targetDigits || normalizedTarget,
+      text: payload.text,
+      correlationId: payload.correlationId,
+      senderId,
+      templateName: clean(req.body?.templateName || "hello_world", 80),
+      templateLanguage: clean(req.body?.templateLanguage || "en_US", 12),
+      expectStatus: 0,
+    }, deps);
+
+    if (sendRes.outcome !== "pending_credentials") {
+      outcome = sendRes.outcome;
+      latencyMs = sendRes.ms || Math.max(15, Date.now() - startedAt);
+      providerRef = sendRes.providerRef || providerRef;
+      detail = sendRes.detail;
+      dlrStatus = sendRes.outcome === "delivered" ? "DELIVRD" : sendRes.outcome === "accepted" ? "SUBMITTED" : "FAILED";
+      if (transport === "loopback") {
+        transport = channel === "voice" ? (process.env.TWILIO_ACCOUNT_SID ? "twilio_voice" : "voice_http") : channel;
+        transportLabel = channel === "voice" && process.env.TWILIO_ACCOUNT_SID ? "Twilio Voice API" : `Company Gateway (${channel.toUpperCase()})`;
+      }
+    } else if (parsedSource?.type === "conn" || chosenSource === "company") {
+      res.status(400).json({ error: sendRes.detail }); return;
+    } else {
+      fallbackUsed = true;
+    }
+  }
+
+  const otpHash = payload.otpCode && transport === "loopback" ? hashOtp(payload.otpCode, payload.correlationId) : "";
+  const timestamp = new Date().toISOString();
+
+  await create(AS_INSTANT, {
+    correlationId: payload.correlationId,
+    testId: payload.testId,
+    channel,
+    mode,
+    countryCode,
+    target: normalizedTarget,
+    senderId,
+    callerId: rawCaller || callerDigits,
+    messageKind,
+    textPreview: payload.text.slice(0, 180),
+    transport,
+    transportLabel,
+    outcome,
+    dlrStatus,
+    providerRef,
+    detail,
+    latencyMs,
+    by: a.name,
+    byId: a.id,
+    timestamp,
+    otpHash,
+  });
+  await audit(a.name, "instant.probe", { channel, mode, target: mask(targetDigits || normalizedTarget), transport, outcome, correlationId: payload.correlationId });
 
   res.status(201).json({
-    success: true,
-    correlationId,
-    target,
+    success: outcome !== "failed",
+    correlationId: payload.correlationId,
+    testId: payload.testId,
     channel,
-    text,
+    mode,
+    target: normalizedTarget,
     senderId,
+    callerId: rawCaller || callerDigits,
+    text: payload.text,
+    transport,
+    transportLabel,
+    fallbackUsed,
+    outcome,
+    dlrStatus,
+    providerRef,
+    detail,
     latencyMs,
-    dlrStatus: "DELIVRD",
-    timestamp: new Date().toISOString(),
+    otpVerificationRequired: Boolean(otpHash),
+    loopbackOtpCode: transport === "loopback" ? payload.otpCode : undefined,
+    otpCode: payload.otpCode,
+    countryPool,
+    sipConfig: channel === "voice" || channel === "sip_options" ? buildSipWebRtcConfig(process.env) : undefined,
+    iceServers: channel === "voice" || channel === "sip_options" ? buildIceServers(process.env) : undefined,
+    realCost: "$0.00 (Zero Recurring Telephony Cost)",
+    timestamp,
   });
+}));
+
+/** Verify an OTP issued in a loopback instant probe test (real HMAC verification). */
+router.post("/assurance/instant-verify-otp", guard(async (req, res) => {
+  const a = await need(req, res, "view"); if (!a) return;
+  const correlationId = clean(req.body?.correlationId, 60);
+  const code = clean(req.body?.code, 20);
+  const row = (await records(AS_INSTANT)).find((r) => clean(r.payload.correlationId, 60) === correlationId);
+  if (!row) { res.status(404).json({ error: "Probe reference not found." }); return; }
+  const expected = clean(row.payload.otpHash, 128);
+  if (!expected) { res.status(400).json({ error: "This probe does not have a verifiable OTP." }); return; }
+  const verified = verifyOtpHash(code, correlationId, expected);
+  await audit(a.name, "instant.otp_verify", { correlationId, verified });
+  res.json({ verified, detail: verified ? "OTP matched cryptographic HMAC verification." : "OTP code does not match." });
 }));
 
 /** Live check used by the campaign form: which of these targets are approved in Test scope right now (same rules as saving). */

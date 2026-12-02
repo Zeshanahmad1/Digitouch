@@ -132,6 +132,14 @@ publicSupportChatRouter.post("/public/support-chat/:token/messages", async (req,
   const p = found.ticket.payload;
   const name = clean(p.requesterName || p.senderName || p.requesterEmail || p.customerEmail) || "Guest";
   const msg = await create(CHAT_MESSAGE_ENTITY, { ticketId: found.ticketId, from: "guest", name, body });
+  void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyMessage(found.ticketId, {
+    channel: "live_chat",
+    direction: "inbound",
+    senderName: name,
+    senderRole: "customer",
+    bodyText: body,
+    deliveryStatus: "received",
+  })).catch(() => undefined);
   publish({
     type: "support-chat",
     kind: "message",
@@ -243,9 +251,19 @@ agentSupportChatRouter.post("/support/chat/:ticketId/messages", async (req, res)
   const body = clean(req.body?.body).slice(0, MAX_BODY);
   if (!body) { res.status(400).json({ error: "Type a message first." }); return; }
   const member = (req as Request & { member?: Stored }).member;
+  const senderName = clean(member?.payload.name) || "Support";
   const msg = await create(CHAT_MESSAGE_ENTITY, {
-    ticketId, from: "agent", name: clean(member?.payload.name) || "Support", body,
+    ticketId, from: "agent", name: senderName, body,
   });
+  void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyMessage(ticketId, {
+    channel: "live_chat",
+    direction: "outbound",
+    senderName,
+    senderEmail: clean(member?.payload.email) || null,
+    senderRole: clean(member?.payload.role) || "member",
+    bodyText: body,
+    deliveryStatus: "delivered",
+  })).catch(() => undefined);
   res.status(201).json(publicMessage(msg));
 });
 

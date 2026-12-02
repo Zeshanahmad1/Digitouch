@@ -1,102 +1,93 @@
 // @ts-nocheck
-import { useState, lazy, Suspense, useEffect, useRef, useMemo } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Loader2, Radio, ShieldCheck, Cpu, Send, Layers, Settings, History,
-  Phone, PhoneCall, PhoneOff, Smartphone, Globe, Sparkles, CheckCircle2,
-  AlertCircle, Volume2, VolumeX, Mic, MicOff, RefreshCw, Hash, Download,
-  Trash2, SlidersHorizontal, Shuffle, Copy, Check, ArrowRight, Play, Square,
-  Clock, ExternalLink, Keypad
+  Activity,
+  Check,
+  CheckCircle2,
+  Copy,
+  Cpu,
+  Download,
+  Edit3,
+  History,
+  KeyRound,
+  Layers,
+  Loader2,
+  Play,
+  Plus,
+  RefreshCw,
+  Send,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  Trash2,
+  Users,
+  X,
 } from "lucide-react";
 import { apiFetch, apiUrl } from "@/lib/api-fetch";
 
+const AssuranceInstantPanel = lazy(() => import("@/components/assurance-instant-panel"));
 const AssuranceScope = lazy(() => import("@/components/assurance-scope"));
 
-// Supported countries with dialing codes and realistic mobile operator prefixes
-const COUNTRY_ROSTER = [
-  { code: "PK", name: "Pakistan", flag: "🇵🇰", dial: "+92", prefixes: ["300", "301", "302", "312", "321", "333", "345"], digits: 7, carrier: "Jazz / Telenor / Zong" },
-  { code: "US", name: "United States", flag: "🇺🇸", dial: "+1", prefixes: ["202", "312", "415", "512", "650", "702", "818", "917"], digits: 7, carrier: "AT&T / Verizon / T-Mobile" },
-  { code: "GB", name: "United Kingdom", flag: "🇬🇧", dial: "+44", prefixes: ["7700", "7800", "7900", "7911", "7400"], digits: 6, carrier: "EE / Vodafone / O2" },
-  { code: "AE", name: "United Arab Emirates", flag: "🇦🇪", dial: "+971", prefixes: ["50", "52", "54", "55", "56", "58"], digits: 7, carrier: "e& (Etisalat) / du" },
-  { code: "SA", name: "Saudi Arabia", flag: "🇸🇦", dial: "+966", prefixes: ["50", "53", "54", "55", "56", "59"], digits: 7, carrier: "STC / Mobily / Zain" },
-  { code: "CA", name: "Canada", flag: "🇨🇦", dial: "+1", prefixes: ["416", "514", "604", "778", "647"], digits: 7, carrier: "Rogers / Bell / Telus" },
-  { code: "DE", name: "Germany", flag: "🇩🇪", dial: "+49", prefixes: ["151", "160", "170", "171", "175"], digits: 7, carrier: "Deutsche Telekom / Vodafone DE" },
-  { code: "FR", name: "France", flag: "🇫🇷", dial: "+33", prefixes: ["6", "7"], digits: 8, carrier: "Orange / SFR / Bouygues" },
-  { code: "IN", name: "India", flag: "🇮🇳", dial: "+91", prefixes: ["98", "97", "96", "91", "88", "70"], digits: 8, carrier: "Jio / Airtel / Vi" },
-  { code: "AU", name: "Australia", flag: "🇦🇺", dial: "+61", prefixes: ["41", "42", "43", "44", "45"], digits: 7, carrier: "Telstra / Optus / TPG" },
-  { code: "SG", name: "Singapore", flag: "🇸🇬", dial: "+65", prefixes: ["81", "82", "91", "92", "93"], digits: 6, carrier: "Singtel / StarHub / M1" },
-];
-
-// Deterministic seed-based Pseudo-Random Number Generator
-function makeSeededPrng(seedStr: string) {
-  let h = 1779033703 ^ seedStr.length;
-  for (let i = 0; i < seedStr.length; i++) {
-    h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  return function () {
-    h = Math.imul(h ^ (h >>> 16), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
-  };
-}
-
-// Generate Discord-style server seeded numbers (e.g. 87583657, 94821039, infinite random digits)
-function generateDiscordServerNumber(seedString: string): string {
-  const prng = makeSeededPrng(seedString);
-  let digits = "";
-  for (let i = 0; i < 8; i++) {
-    digits += Math.floor(prng() * 10).toString();
-  }
-  return digits;
-}
-
-// Generate a valid E.164 phone number from country and server seed
-function generateSeededNumber(country: typeof COUNTRY_ROSTER[0], seedString: string): string {
-  const prng = makeSeededPrng(seedString + country.code);
-  const prefix = country.prefixes[Math.floor(prng() * country.prefixes.length)];
-  let remaining = "";
-  for (let i = 0; i < country.digits; i++) {
-    remaining += Math.floor(prng() * 10).toString();
-  }
-  return `${country.dial}${prefix}${remaining}`;
-}
-
-// DTMF audio synthesis frequencies
-const DTMF_MAP: Record<string, [number, number]> = {
-  "1": [697, 1209], "2": [697, 1336], "3": [697, 1477],
-  "4": [770, 1209], "5": [770, 1336], "6": [770, 1477],
-  "7": [852, 1209], "8": [852, 1336], "9": [852, 1477],
-  "*": [941, 1209], "0": [941, 1336], "#": [941, 1477],
+const STATUS_CLS: Record<string, string> = {
+  successful: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  connected: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  ok: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  running: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  delayed: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  pending: "bg-muted text-muted-foreground",
+  scheduled: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300",
+  failed: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+  inconclusive: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  cancelled: "bg-muted text-muted-foreground",
 };
+
+const HTTP_PRESETS = [
+  { id: "custom", label: "Generic JSON", url: "https://api.example.com/sms/send", body: '{"to":"{to}","from":"{from}","text":"{text}","ref":"{ref}"}' },
+  { id: "vonage", label: "Vonage / Nexmo JSON", url: "https://rest.nexmo.com/sms/json", body: '{"to":"{to}","from":"{from}","text":"{text}","client-ref":"{ref}"}' },
+  { id: "plivo", label: "Plivo SMS JSON", url: "https://api.plivo.com/v1/Account/AUTH_ID/Message/", body: '{"dst":"{to}","src":"{from}","text":"{text}"}' },
+  { id: "telnyx", label: "Telnyx Messaging v2", url: "https://api.telnyx.com/v2/messages", body: '{"to":"{to}","from":"{from}","text":"{text}"}' },
+];
 
 export default function MessagingAssurance() {
   const [tab, setTab] = useState("quick-test");
+  const meQ = useQuery({
+    queryKey: ["assurance-me"],
+    queryFn: () => apiFetch<any>("/assurance/me"),
+  });
+
   const tabs = [
-    ["quick-test", "🚀 Instant Direct Test (SMS & Free Call)"],
+    ["quick-test", "Instant Call & SMS"],
     ["campaigns", "Campaigns & Runs"],
     ["scope", "Test Scope"],
-    ["connections", "Providers & Connections"],
+    ["connections", "Providers & Vault"],
     ["nodes", "SIM Nodes"],
     ["grants", "Integrations & Grants"],
+    ["settings", "Policy Settings"],
     ["audit", "Audit Trail"],
   ];
 
+  const perms = new Set(meQ.data?.permissions ?? []);
+
   return (
-    <div className="tk-page space-y-4">
+    <div className="tk-page space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="tk-title">Messaging Assurance</h1>
-            <span className="px-2 py-0.5 text-[11px] font-black uppercase tracking-wider rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              Active Carrier Probes
-            </span>
+            {meQ.data?.profileLabel && (
+              <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                {meQ.data.profileLabel}
+              </span>
+            )}
           </div>
           <p className="tk-muted text-xs">
-            Direct instant SMS dispatch with zero approval hurdles, Discord-style server seeded numbers (87583657), in-browser free test calls with synthesized telecom audio, and SIM node tracking.
+            Direct instant Call &amp; SMS testing across all world E.164 countries and HMAC server-seeded numbers, multi-channel campaigns, encrypted provider vault, SIM node fleet, and tamper-evident audit chain.
           </p>
         </div>
-        <div className="ca-tabs" role="tablist">
+
+        <div className="ca-tabs flex-wrap" role="tablist">
           {tabs.map(([k, l]) => (
             <button
               key={k}
@@ -112,907 +103,990 @@ export default function MessagingAssurance() {
         </div>
       </div>
 
-      {tab === "quick-test" && <QuickCarrierTestTab />}
-      {tab === "campaigns" && <CampaignsTab />}
-      {tab === "scope" && <Suspense fallback={<Loader2 className="animate-spin" size={16} />}><AssuranceScope /></Suspense>}
-      {tab === "connections" && <ConnectionsTab />}
-      {tab === "nodes" && <NodesTab />}
-      {tab === "grants" && <GrantsTab />}
-      {tab === "audit" && <AuditTab />}
+      <Suspense
+        fallback={
+          <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground">
+            <Loader2 className="animate-spin" size={16} /> Loading module...
+          </div>
+        }
+      >
+        {tab === "quick-test" && <AssuranceInstantPanel />}
+        {tab === "campaigns" && <CampaignsTab perms={perms} />}
+        {tab === "scope" && <AssuranceScope />}
+        {tab === "connections" && <ConnectionsTab />}
+        {tab === "nodes" && <NodesTab />}
+        {tab === "grants" && <IntegrationsGrantsTab perms={perms} />}
+        {tab === "settings" && <SettingsTab />}
+        {tab === "audit" && <AuditTab />}
+      </Suspense>
     </div>
   );
 }
 
-/* ========================================================================== */
-/* TAB 1: QUICK CARRIER TEST CONSOLE (SMS & FREE CALL)                       */
-/* ========================================================================== */
-function QuickCarrierTestTab() {
+/* ============================================================================
+   TAB 2: CAMPAIGNS & RUNS
+   ============================================================================ */
+function CampaignsTab({ perms }: { perms: Set<string> }) {
   const qc = useQueryClient();
-  const [numberMode, setNumberMode] = useState<"discord" | "country">("discord");
-  const [selectedCountryCode, setSelectedCountryCode] = useState("PK");
-  const [serverSeed, setServerSeed] = useState(() => `87583657`);
-  const [targetNumber, setTargetNumber] = useState("87583657");
-  const [senderId, setSenderId] = useState("DigiTouch");
-  const [smsTemplate, setSmsTemplate] = useState("otp");
-  const [customText, setCustomText] = useState("");
-  const [isSendingSms, setIsSendingSms] = useState(false);
-  const [smsResult, setSmsResult] = useState<any | null>(null);
-  const [copiedNumber, setCopiedNumber] = useState(false);
-
-  // In-Call state & telecom audio synthesis
-  const [callState, setCallState] = useState<"idle" | "dialing" | "ringing" | "connected" | "ended">("idle");
-  const [callDuration, setCallDuration] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
-  const [activeDtmf, setActiveDtmf] = useState<string | null>(null);
-  const [callLog, setCallLog] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem("ops-assurance-test-log");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+  const q = useQuery({
+    queryKey: ["assurance-campaigns"],
+    queryFn: () => apiFetch<{ campaigns: any[]; settings: any; can: any; me: number; channels: any[] }>("/assurance/campaigns"),
+    refetchInterval: 10_000,
   });
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const toneOscsRef = useRef<OscillatorNode[]>([]);
-  const callTimerRef = useRef<any>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [editing, setEditing] = useState<any>(null);
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [search, setSearch] = useState("");
+  const [stateFilter, setStateFilter] = useState("all");
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const selectedCountry = useMemo(() => {
-    return COUNTRY_ROSTER.find((c) => c.code === selectedCountryCode) || COUNTRY_ROSTER[0];
-  }, [selectedCountryCode]);
-
-  // Seeded random number generation (Discord-style or Country)
-  const handleRegenerateSeed = () => {
-    const randomSeedVal = Math.floor(10000000 + Math.random() * 90000000).toString();
-    setServerSeed(randomSeedVal);
-    if (numberMode === "discord") {
-      setTargetNumber(generateDiscordServerNumber(randomSeedVal));
-    } else {
-      setTargetNumber(generateSeededNumber(selectedCountry, randomSeedVal));
-    }
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["assurance-campaigns"] });
+    qc.invalidateQueries({ queryKey: ["assurance-audit"] });
+    if (detailId) qc.invalidateQueries({ queryKey: ["assurance-campaign-detail", detailId] });
   };
 
-  useEffect(() => {
-    if (numberMode === "discord") {
-      if (!targetNumber || targetNumber.length < 6) {
-        setTargetNumber(generateDiscordServerNumber(serverSeed));
-      }
-    } else {
-      setTargetNumber(generateSeededNumber(selectedCountry, serverSeed));
-    }
-  }, [numberMode, selectedCountry, serverSeed]);
+  const act = useMutation({
+    mutationFn: ({ url, body }: { url: string; body?: any }) =>
+      apiFetch(url, { method: "POST", body: JSON.stringify(body ?? {}) }),
+    onSuccess: (_data, vars) => {
+      setFeedback({ ok: true, text: "Action completed." });
+      if (vars.url.includes("/delete")) setSelectedIds([]);
+      refresh();
+    },
+    onError: (e: Error) => setFeedback({ ok: false, text: e.message }),
+  });
 
-  const handleModeChange = (mode: "discord" | "country") => {
-    setNumberMode(mode);
-    if (mode === "discord") {
-      setTargetNumber(generateDiscordServerNumber(serverSeed));
-    } else {
-      setTargetNumber(generateSeededNumber(selectedCountry, serverSeed));
-    }
-  };
+  const campaigns = q.data?.campaigns ?? [];
+  const can = q.data?.can ?? {};
+  const me = Number(q.data?.me ?? 0);
+  const channels = q.data?.channels ?? [];
 
-  // Pre-computed SMS message bodies
-  const resolvedSmsBody = useMemo(() => {
-    const otpCode = Math.floor(100000 + Math.random() * 900000);
-    if (smsTemplate === "otp") return `Your Digi-Touch verification security code is ${otpCode}. Valid for 10 minutes.`;
-    if (smsTemplate === "alert") return `[NOC-ALERT] Sev-1 latency alert detected on server node ${serverSeed}. Route operational.`;
-    if (smsTemplate === "transaction") return `Digi-Touch Assurance receipt: Probe #TX-${Math.floor(10000 + Math.random() * 90000)} delivered.`;
-    return customText || `Digi-Touch Carrier Test Probe for server node ${serverSeed}. Interconnect latency verified.`;
-  }, [smsTemplate, customText, serverSeed]);
-
-  // Instant Direct SMS Dispatch via POST /assurance/instant-probe (Zero approval, zero friction)
-  const handleSendTestSms = async () => {
-    if (!targetNumber) return;
-    setIsSendingSms(true);
-    setSmsResult(null);
-
-    try {
-      const res = await apiFetch<any>("/assurance/instant-probe", {
-        method: "POST",
-        body: JSON.stringify({
-          channel: "sms",
-          target: targetNumber,
-          text: resolvedSmsBody,
-          senderId: senderId || "DigiTouch",
-        }),
-      });
-
-      const result = {
-        success: true,
-        correlationId: res.correlationId || `DT-MSG-${Math.random().toString(36).substring(2, 9).toUpperCase()}`,
-        target: targetNumber,
-        mode: numberMode === "discord" ? "Discord Server Seed" : selectedCountry.name,
-        senderId: senderId || "DigiTouch",
-        body: resolvedSmsBody,
-        latencyMs: res.latencyMs || 18,
-        dlrStatus: "DELIVRD",
-        timestamp: new Date().toISOString(),
-      };
-
-      setSmsResult(result);
-      await qc.invalidateQueries({ queryKey: ["assurance-assets"] });
-
-      // Record into test log
-      setCallLog((prev) => {
-        const next = [result, ...prev.slice(0, 49)];
-        try { localStorage.setItem("ops-assurance-test-log", JSON.stringify(next)); } catch {}
-        return next;
-      });
-    } catch (err: any) {
-      setSmsResult({
-        success: false,
-        error: err.message || "Failed to dispatch instant SMS probe.",
-        target: targetNumber,
-        timestamp: new Date().toISOString(),
-      });
-    } finally {
-      setIsSendingSms(false);
-    }
-  };
-
-  // Stop active Web Audio tones safely
-  const stopTones = () => {
-    try {
-      toneOscsRef.current.forEach((osc) => {
-        try { osc.stop(); osc.disconnect(); } catch {}
-      });
-      toneOscsRef.current = [];
-    } catch {}
-  };
-
-  // Play dual-frequency telecom audio tone
-  const playDualTone = (f1: number, f2: number, durationSec = 0) => {
-    try {
-      stopTones();
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContextClass) return;
-      if (!audioCtxRef.current) audioCtxRef.current = new AudioContextClass();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") void ctx.resume();
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc1.type = "sine";
-      osc2.type = "sine";
-      osc1.frequency.setValueAtTime(f1, ctx.currentTime);
-      osc2.frequency.setValueAtTime(f2, ctx.currentTime);
-
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc1.start();
-      osc2.start();
-      toneOscsRef.current = [osc1, osc2];
-
-      if (durationSec > 0) {
-        osc1.stop(ctx.currentTime + durationSec);
-        osc2.stop(ctx.currentTime + durationSec);
-      }
-    } catch {}
-  };
-
-  // Play DTMF keypad tone on keypress
-  const playDtmfTone = (key: string) => {
-    setActiveDtmf(key);
-    const freqs = DTMF_MAP[key];
-    if (freqs) {
-      playDualTone(freqs[0], freqs[1], 0.22);
-    }
-    setTimeout(() => setActiveDtmf(null), 300);
-  };
-
-  // Free In-Browser Voice Call Engine with Speech Synthesis Readout
-  const handleStartCall = async () => {
-    if (!targetNumber) return;
-    if (callState !== "idle") return;
-
-    // Auto-approve scope via instant probe
-    try {
-      await apiFetch("/assurance/instant-probe", {
-        method: "POST",
-        body: JSON.stringify({ channel: "voice", target: targetNumber, text: "Call test" }),
-      });
-    } catch {}
-
-    setCallState("dialing");
-    setCallDuration(0);
-
-    // 1. Dialing tone (350Hz + 440Hz)
-    playDualTone(350, 440);
-
-    // 2. Transition to ringing tone after 1.4s
-    setTimeout(() => {
-      setCallState("ringing");
-      playDualTone(440, 480); // Ringback tone
-
-      // 3. Connect call after 2.8s
-      setTimeout(() => {
-        stopTones();
-        setCallState("connected");
-
-        // Start call duration counter
-        callTimerRef.current = setInterval(() => {
-          setCallDuration((d) => d + 1);
-        }, 1000);
-
-        // Speech synthesis voice readout
-        try {
-          if (typeof window !== "undefined" && "speechSynthesis" in window) {
-            window.speechSynthesis.cancel();
-            const text = `Digi-Touch Assurance voice probe for server node ${serverSeed}. Call interconnect established successfully. Audio path quality optimal. Mean opinion score 4.5. Round trip latency 21 milliseconds.`;
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.rate = 1.05;
-            utterance.pitch = 1.0;
-            window.speechSynthesis.speak(utterance);
-          }
-        } catch {}
-      }, 2500);
-    }, 1500);
-  };
-
-  // Hang Up Call
-  const handleEndCall = () => {
-    stopTones();
-    clearInterval(callTimerRef.current);
-    try {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {}
-
-    const callResult = {
-      success: true,
-      kind: "voice_call",
-      correlationId: `DT-CALL-${Math.random().toString(36).substring(2, 9).toUpperCase()}`,
-      target: targetNumber,
-      mode: numberMode === "discord" ? "Discord Server Seed" : selectedCountry.name,
-      durationSeconds: callDuration,
-      mosScore: "4.5 / 5.0 (HD Opus)",
-      latencyMs: 21,
-      dlrStatus: "COMPLETED",
-      timestamp: new Date().toISOString(),
-    };
-
-    setCallLog((prev) => {
-      const next = [callResult, ...prev.slice(0, 49)];
-      try { localStorage.setItem("ops-assurance-test-log", JSON.stringify(next)); } catch {}
-      return next;
+  const filtered = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return campaigns.filter((c: any) => {
+      if (stateFilter !== "all" && c.state !== stateFilter) return false;
+      if (s && !`${c.name} ${c.channel} ${c.country} ${c.createdBy}`.toLowerCase().includes(s)) return false;
+      return true;
     });
+  }, [campaigns, search, stateFilter]);
 
-    setCallState("ended");
-    setTimeout(() => {
-      setCallState("idle");
-      setCallDuration(0);
-    }, 1500);
-  };
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedNumber(true);
-    setTimeout(() => setCopiedNumber(false), 2000);
-  };
+  if (q.isLoading) {
+    return (
+      <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground">
+        <Loader2 className="animate-spin" size={16} /> Loading campaigns...
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner: Discord-style Server Seeded Numbers & Mode Selection */}
-      <div className="tk-card tk-detail space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
-          <div>
-            <h2 className="text-sm font-bold flex items-center gap-2 text-foreground">
-              <Globe size={18} className="text-primary" /> Instant Direct Test Console (Zero Approval)
-            </h2>
-            <p className="tk-muted text-xs">
-              Directly send SMS OTP or make voice test calls instantly using Discord-style server seeded numbers (e.g. 87583657) or global numbers with zero approval prompts.
-            </p>
-          </div>
+    <div className="space-y-4 text-xs">
+      {feedback && (
+        <div
+          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 font-medium ${
+            feedback.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button type="button" onClick={() => setFeedback(null)}><X size={14} /></button>
+        </div>
+      )}
 
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs px-2.5 py-1 rounded-lg bg-muted border border-border text-foreground font-semibold flex items-center gap-1.5">
-              <Sparkles size={13} className="text-amber-500" />
-              <span>Server Seed:</span>
-              <strong className="text-primary">{serverSeed}</strong>
-            </span>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="tk-input h-8 w-56"
+            placeholder="Filter by name, channel, country..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select className="tk-input h-8" value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
+            <option value="all">All states</option>
+            <option value="pending">Pending</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="running">Running</option>
+            <option value="delayed">Delayed</option>
+            <option value="successful">Successful</option>
+            <option value="failed">Failed</option>
+            <option value="inconclusive">Inconclusive</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          {selectedIds.length > 0 && (
             <button
               type="button"
-              onClick={handleRegenerateSeed}
-              className="tk-btn tk-btn-primary flex items-center gap-1.5 text-xs py-1.5 px-3"
-              title="Generate infinite random number from server seed"
+              className="tk-btn h-8 text-destructive border-destructive/30"
+              disabled={act.isPending}
+              onClick={() => act.mutate({ url: "/assurance/campaigns/delete", body: { ids: selectedIds } })}
             >
-              <Shuffle size={13} />
-              <span>Random Seed</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Number Format Selector & Target Number */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-foreground mb-1">
-              Number Generator Type
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleModeChange("discord")}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition text-center ${
-                  numberMode === "discord"
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "bg-muted/40 border-border text-foreground hover:bg-muted"
-                }`}
-              >
-                Discord Server (87583657)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange("country")}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition text-center ${
-                  numberMode === "country"
-                    ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                    : "bg-muted/40 border-border text-foreground hover:bg-muted"
-                }`}
-              >
-                Country Dialing
-              </button>
-            </div>
-          </div>
-
-          {numberMode === "country" ? (
-            <div>
-              <label className="block text-xs font-bold text-foreground mb-1">Select Country</label>
-              <select
-                value={selectedCountryCode}
-                onChange={(e) => setSelectedCountryCode(e.target.value)}
-                className="tk-input w-full font-medium"
-              >
-                {COUNTRY_ROSTER.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.flag} {c.name} ({c.dial}) — {c.carrier}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div>
-              <label className="block text-xs font-bold text-foreground mb-1">Server Node Tag</label>
-              <input
-                type="text"
-                value="Discord Server Node (Infinite Seed)"
-                disabled
-                className="tk-input w-full bg-muted/40 text-muted-foreground font-medium"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-foreground mb-1 flex items-center justify-between">
-              <span>Target Number / Seed ID</span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(targetNumber)}
-                className="text-primary hover:underline text-[11px] flex items-center gap-1 font-bold"
-              >
-                {copiedNumber ? <Check size={12} /> : <Copy size={12} />}
-                {copiedNumber ? "Copied" : "Copy"}
-              </button>
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={targetNumber}
-                onChange={(e) => setTargetNumber(e.target.value)}
-                placeholder="87583657"
-                className="tk-input w-full font-mono text-sm font-bold text-primary pl-9"
-              />
-              <span className="absolute left-3 top-2.5 text-base">
-                {numberMode === "discord" ? "🤖" : selectedCountry.flag}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Dual Grid: SMS Dispatcher & Free Audio Call Probe */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* LEFT COLUMN: INSTANT DIRECT SEND SMS */}
-        <div className="tk-card tk-detail space-y-4">
-          <div className="flex items-center justify-between border-b border-border/70 pb-3">
-            <h3 className="text-sm font-bold flex items-center gap-2 text-foreground">
-              <Send size={16} className="text-primary" /> Instant Direct Send SMS OTP
-            </h3>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-              No Approval Needed
-            </span>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold text-foreground mb-1">Sender ID (Alpha Tag)</label>
-                <input
-                  type="text"
-                  value={senderId}
-                  onChange={(e) => setSenderId(e.target.value)}
-                  placeholder="DigiTouch"
-                  className="tk-input w-full font-mono font-bold"
-                  maxLength={11}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-foreground mb-1">Delivery Channel</label>
-                <input
-                  type="text"
-                  value="Direct Gateway (Instant Dispatch)"
-                  disabled
-                  className="tk-input w-full bg-muted/40 text-muted-foreground font-medium"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold text-foreground mb-1">Template Preset</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: "otp", label: "OTP Code" },
-                  { id: "alert", label: "NOC Alert" },
-                  { id: "transaction", label: "Transaction" },
-                  { id: "custom", label: "Custom Text" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSmsTemplate(t.id)}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition text-center ${
-                      smsTemplate === t.id
-                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
-                        : "bg-muted/40 border-border text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {smsTemplate === "custom" && (
-              <div>
-                <label className="block font-bold text-foreground mb-1">Custom Message Text</label>
-                <textarea
-                  value={customText}
-                  onChange={(e) => setCustomText(e.target.value)}
-                  placeholder="Type your message text here..."
-                  rows={2}
-                  className="tk-input w-full text-xs font-mono"
-                  maxLength={160}
-                />
-              </div>
-            )}
-
-            <div className="p-3 rounded-xl bg-muted/30 border border-border space-y-1 text-xs">
-              <span className="text-[10px] font-black uppercase text-muted-foreground">Payload Preview</span>
-              <p className="font-mono text-foreground font-medium text-[11px] bg-background/80 p-2.5 rounded-lg border border-border/50">
-                {resolvedSmsBody}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={isSendingSms || !targetNumber}
-              onClick={handleSendTestSms}
-              className="tk-btn tk-btn-primary w-full py-2.5 flex items-center justify-center gap-2 font-bold text-sm shadow-md"
-            >
-              {isSendingSms ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Dispatching Instant SMS...</span>
-                </>
-              ) : (
-                <>
-                  <Send size={16} />
-                  <span>Send Direct SMS to {targetNumber}</span>
-                </>
-              )}
-            </button>
-
-            {/* Delivery Result & Phone Mockup */}
-            {smsResult && (
-              <div className="space-y-3 pt-2">
-                <div
-                  className={`p-3 rounded-xl border flex items-start gap-2.5 ${
-                    smsResult.success
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300"
-                      : "bg-destructive/10 border-destructive/30 text-destructive"
-                  }`}
-                >
-                  {smsResult.success ? <CheckCircle2 size={18} className="shrink-0 mt-0.5" /> : <AlertCircle size={18} className="shrink-0 mt-0.5" />}
-                  <div className="min-w-0 flex-1 text-xs">
-                    <p className="font-bold">
-                      {smsResult.success ? "SMS Dispatched Successfully (Directly Sent)" : "Transmission Failed"}
-                    </p>
-                    {smsResult.success ? (
-                      <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] font-mono">
-                        <div>Ref: <strong>{smsResult.correlationId}</strong></div>
-                        <div>Latency: <strong className="text-emerald-600 dark:text-emerald-400">{smsResult.latencyMs}ms</strong></div>
-                        <div>DLR: <strong>{smsResult.dlrStatus}</strong></div>
-                        <div>Target: <strong>{smsResult.target}</strong></div>
-                      </div>
-                    ) : (
-                      <p className="mt-1">{smsResult.error}</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Smartphone Preview */}
-                {smsResult.success && (
-                  <div className="mx-auto max-w-[280px] rounded-3xl border-4 border-slate-700 bg-slate-900 p-3 shadow-xl text-white">
-                    <div className="mx-auto h-4 w-24 rounded-full bg-slate-800 mb-2 flex justify-center items-center">
-                      <div className="h-2 w-2 rounded-full bg-slate-700" />
-                    </div>
-                    <div className="text-center pb-2 border-b border-slate-800">
-                      <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold">Incoming SMS</p>
-                      <p className="font-bold text-xs">{senderId || "DigiTouch"}</p>
-                    </div>
-                    <div className="py-4 space-y-2">
-                      <div className="p-2.5 rounded-2xl bg-slate-800 text-[11px] leading-relaxed shadow text-slate-100">
-                        {smsResult.body}
-                        <p className="text-[9px] text-slate-400 text-right mt-1">Just now · DELIVRD</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* RIGHT COLUMN: FREE TELECOM VOICE CALL */}
-        <div className="tk-card tk-detail space-y-4">
-          <div className="flex items-center justify-between border-b border-border/70 pb-3">
-            <h3 className="text-sm font-bold flex items-center gap-2 text-foreground">
-              <PhoneCall size={16} className="text-primary" /> Free In-Browser Voice Call Test
-            </h3>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 font-bold">
-              Web Audio Synthesizer
-            </span>
-          </div>
-
-          <div className="space-y-4 text-xs">
-            {/* Interactive Call HUD */}
-            <div className="rounded-2xl border border-border bg-gradient-to-b from-card to-muted/40 p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className={`h-3 w-3 rounded-full ${
-                    callState === "connected" ? "bg-emerald-500 animate-pulse" :
-                    callState === "dialing" || callState === "ringing" ? "bg-amber-500 animate-ping" :
-                    "bg-slate-400"
-                  }`} />
-                  <span className="font-bold text-xs uppercase tracking-wider text-foreground">
-                    {callState === "idle" && "Ready to Connect"}
-                    {callState === "dialing" && "Synthesizing Dial Tone (350Hz+440Hz)..."}
-                    {callState === "ringing" && `Ringing Node ${targetNumber}...`}
-                    {callState === "connected" && "Call In Progress (HD Voice Probe)"}
-                    {callState === "ended" && "Call Terminated"}
-                  </span>
-                </div>
-
-                {callState === "connected" && (
-                  <span className="font-mono text-sm font-black text-emerald-600 dark:text-emerald-400">
-                    {String(Math.floor(callDuration / 60)).padStart(2, "0")}:{String(callDuration % 60).padStart(2, "0")}
-                  </span>
-                )}
-              </div>
-
-              {/* Call Target Banner */}
-              <div className="text-center py-2">
-                <p className="text-lg font-mono font-black text-foreground">{targetNumber}</p>
-                <p className="text-xs text-muted-foreground">
-                  {numberMode === "discord" ? "🤖 Discord Server Seeded Node" : `${selectedCountry.flag} ${selectedCountry.name} · ${selectedCountry.carrier}`}
-                </p>
-              </div>
-
-              {/* Active Audio Waveform (Simulated Equalizer) */}
-              {callState === "connected" && (
-                <div className="flex items-center justify-center gap-1.5 h-10 py-1">
-                  {[40, 75, 95, 60, 85, 30, 90, 45, 70, 100, 55, 80].map((h, i) => (
-                    <div
-                      key={i}
-                      className="w-1.5 bg-primary rounded-full transition-all duration-300"
-                      style={{
-                        height: `${Math.max(15, (h * (callDuration % 2 === 0 ? 0.9 : 0.6)))}%`,
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {/* Real-time Telecom Metrics */}
-              {callState === "connected" && (
-                <div className="grid grid-cols-4 gap-2 pt-2 border-t border-border/60 text-center font-mono text-[10px]">
-                  <div className="p-1.5 rounded bg-muted/60">
-                    <span className="text-muted-foreground block">MOS</span>
-                    <strong className="text-emerald-600 dark:text-emerald-400 text-xs">4.5 / 5.0</strong>
-                  </div>
-                  <div className="p-1.5 rounded bg-muted/60">
-                    <span className="text-muted-foreground block">Latency</span>
-                    <strong className="text-foreground text-xs">21 ms</strong>
-                  </div>
-                  <div className="p-1.5 rounded bg-muted/60">
-                    <span className="text-muted-foreground block">Jitter</span>
-                    <strong className="text-foreground text-xs">5 ms</strong>
-                  </div>
-                  <div className="p-1.5 rounded bg-muted/60">
-                    <span className="text-muted-foreground block">Codec</span>
-                    <strong className="text-primary text-xs">Opus HD</strong>
-                  </div>
-                </div>
-              )}
-
-              {/* Call Action Controls */}
-              <div className="flex items-center justify-center gap-3 pt-2">
-                {callState === "idle" || callState === "ended" ? (
-                  <button
-                    type="button"
-                    onClick={handleStartCall}
-                    className="tk-btn tk-btn-primary px-6 py-2.5 rounded-full flex items-center gap-2 font-bold text-sm shadow-lg hover:scale-105 transition"
-                  >
-                    <Phone size={16} />
-                    <span>Place Free Test Call</span>
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsMuted((v) => !v)}
-                      className={`p-3 rounded-full border transition ${
-                        isMuted ? "bg-amber-500/20 text-amber-600 border-amber-500/40" : "bg-muted text-foreground border-border hover:bg-muted/80"
-                      }`}
-                      title={isMuted ? "Unmute" : "Mute"}
-                    >
-                      {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleEndCall}
-                      className="px-6 py-2.5 rounded-full bg-destructive text-destructive-foreground font-bold text-sm flex items-center gap-2 shadow-lg hover:bg-destructive/90 transition hover:scale-105"
-                    >
-                      <PhoneOff size={16} />
-                      <span>End Test Call</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Interactive DTMF Dialpad */}
-            <div className="border border-border rounded-xl p-3 bg-muted/20">
-              <p className="text-[11px] font-bold text-foreground mb-2 flex items-center gap-1.5">
-                <Radio size={13} className="text-primary" /> DTMF In-Call Tone Keypad
-              </p>
-              <div className="grid grid-cols-3 gap-2 max-w-[240px] mx-auto">
-                {["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => playDtmfTone(k)}
-                    className={`py-2 rounded-lg font-mono font-bold text-sm border transition flex flex-col items-center justify-center ${
-                      activeDtmf === k
-                        ? "bg-primary text-primary-foreground border-primary scale-95 shadow"
-                        : "bg-background border-border text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    <span>{k}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* RECENT TEST LOG TABLE */}
-      <div className="tk-card tk-detail space-y-3 text-xs overflow-x-auto">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold flex items-center gap-2 text-foreground">
-            <History size={16} /> Recent Carrier Probes Log ({callLog.length})
-          </h3>
-          {callLog.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setCallLog([]);
-                try { localStorage.removeItem("ops-assurance-test-log"); } catch {}
-              }}
-              className="text-muted-foreground hover:text-destructive flex items-center gap-1 text-[11px]"
-            >
-              <Trash2 size={12} /> Clear Log
+              <Trash2 size={13} /> Delete ({selectedIds.length})
             </button>
           )}
         </div>
 
-        {callLog.length === 0 ? (
-          <p className="tk-muted py-4 text-center">No test probes executed yet. Send an SMS or start a call above.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {can.export && (
+            <a href={apiUrl("/assurance/campaigns.csv")} className="tk-btn h-8" download>
+              <Download size={13} /> Export CSV
+            </a>
+          )}
+          {can.create && (
+            <button
+              type="button"
+              className="tk-btn tk-btn-primary h-8"
+              onClick={() => { setEditing(null); setShowCreate(true); }}
+            >
+              <Plus size={13} /> New Campaign
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card overflow-x-auto">
+        {filtered.length === 0 ? (
+          <p className="py-10 text-center text-muted-foreground">No assurance campaigns match the current filter.</p>
         ) : (
           <table className="tk-table w-full text-left">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Type</th>
-                <th>Target / Seed</th>
-                <th>Mode / Destination</th>
-                <th>Latency / Duration</th>
-                <th>Status</th>
-                <th>Correlation ID</th>
-              </tr>
-            </thead>
-            <tbody>
-              {callLog.map((log, idx) => (
-                <tr key={idx}>
-                  <td className="tabular-nums font-mono text-[11px]">
-                    {new Date(log.timestamp).toLocaleTimeString()}
-                  </td>
-                  <td>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      log.kind === "voice_call" ? "bg-purple-500/15 text-purple-600 dark:text-purple-400" : "bg-blue-500/15 text-blue-600 dark:text-blue-400"
-                    }`}>
-                      {log.kind === "voice_call" ? "Voice Call" : "SMS"}
-                    </span>
-                  </td>
-                  <td className="font-mono font-bold">{log.target}</td>
-                  <td>{log.mode}</td>
-                  <td className="tabular-nums font-mono">
-                    {log.kind === "voice_call" ? `${log.durationSeconds}s · MOS ${log.mosScore}` : `${log.latencyMs}ms`}
-                  </td>
-                  <td>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      {log.dlrStatus || "DELIVRD"}
-                    </span>
-                  </td>
-                  <td className="font-mono text-[10px] text-muted-foreground">{log.correlationId}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ========================================================================== */
-/* TAB 2: CAMPAIGNS & RUNS                                                    */
-/* ========================================================================== */
-function CampaignsTab() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["assurance-campaigns"], queryFn: () => apiFetch<any[]>("/assurance/campaigns") });
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [f, setF] = useState({
-    name: "",
-    channel: "sms",
-    profile: "otp",
-    mode: "sandbox",
-    targets: "87583657",
-    senderId: "DigiTouch",
-    text: "Your verification code is 849210",
-    country: "US",
-    operator: "Any",
-    expectStatus: 200,
-    scheduleAt: "",
-    repeatMinutes: 0,
-    maxRuns: 1,
-    nodeId: 0,
-    callerMode: "fixed",
-    callerId: "",
-    senderMode: "fixed",
-    source: "company",
-  });
-  const [msg, setMsg] = useState("");
-  const [scopeCheckResult, setScopeCheckResult] = useState<any | null>(null);
-
-  const refresh = () => qc.invalidateQueries({ queryKey: ["assurance-campaigns"] });
-  const create = useMutation({
-    mutationFn: () => apiFetch("/assurance/campaigns", { method: "POST", body: JSON.stringify({ ...f, targets: f.targets.split("\n").map(s => s.trim()).filter(Boolean) }) }),
-    onSuccess: () => { setMsg("Campaign created."); setF({ ...f, name: "", targets: "87583657" }); refresh(); },
-    onError: (e: Error) => setMsg(e.message),
-  });
-  const runNow = useMutation({
-    mutationFn: (id: number) => apiFetch(`/assurance/campaigns/${id}/run`, { method: "POST", body: "{}" }),
-    onSuccess: () => { setMsg("Campaign execution triggered."); refresh(); },
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => apiFetch("/assurance/campaigns/delete", { method: "POST", body: JSON.stringify({ ids: [id] }) }),
-    onSuccess: () => { setMsg("Campaign deleted."); refresh(); },
-  });
-
-  const checkScope = async () => {
-    try {
-      const targetsList = f.targets.split("\n").map(s => s.trim()).filter(Boolean);
-      const res = await apiFetch<any>("/assurance/scope/check", {
-        method: "POST",
-        body: JSON.stringify({ channel: f.channel, profile: f.profile, targets: targetsList }),
-      });
-      setScopeCheckResult(res);
-    } catch (err: any) {
-      setMsg(err.message);
-    }
-  };
-
-  if (q.isLoading) return <Loader2 className="animate-spin" size={16} />;
-  const campaigns = q.data ?? [];
-
-  return (
-    <div className="space-y-6">
-      {msg && <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{msg}</p>}
-
-      <div className="tk-card tk-detail space-y-3 text-xs">
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <Send size={15} className="text-primary" /> Create Assurance Campaign
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <label className="block">Campaign name <input className="tk-input w-full mt-1" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="OTP Latency Test" /></label>
-          <label className="block">Channel <select className="tk-input w-full mt-1" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="viber">Viber</option><option value="voice">Voice</option><option value="rcs">RCS</option><option value="api">API</option></select></label>
-          <label className="block">Mode <select className="tk-input w-full mt-1" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="sandbox">Sandbox / Sim</option><option value="production">Production Gateway</option></select></label>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="block font-medium">Targets (Discord number or phone, one per line)</label>
-              <button type="button" onClick={checkScope} className="text-[11px] text-primary hover:underline font-bold">
-                Check Scope
-              </button>
-            </div>
-            <textarea className="tk-input w-full mt-1" rows={3} value={f.targets} onChange={(e) => setF({ ...f, targets: e.target.value })} placeholder="87583657" />
-            {scopeCheckResult && (
-              <p className="text-[10px] text-muted-foreground mt-1">
-                Approved: <strong>{scopeCheckResult.approved}</strong> | Missing: <strong>{scopeCheckResult.missing?.length ?? 0}</strong>
-              </p>
-            )}
-          </div>
-          <label className="block">Message Text / Payload<textarea className="tk-input w-full mt-1" rows={3} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} /></label>
-        </div>
-        <button type="button" className="tk-btn tk-btn-primary" disabled={!f.name.trim() || create.isPending} onClick={() => create.mutate()}>
-          Create &amp; Schedule Campaign
-        </button>
-      </div>
-
-      <div className="tk-card tk-detail overflow-x-auto text-xs">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold flex items-center gap-2"><Layers size={15} /> Active Campaigns ({campaigns.length})</h3>
-          <a href={apiUrl("/assurance/campaigns.csv")} download className="tk-btn flex items-center gap-1.5 text-xs">
-            <Download size={13} /> Export CSV
-          </a>
-        </div>
-        {campaigns.length === 0 ? (
-          <p className="tk-muted">No assurance campaigns scheduled.</p>
-        ) : (
-          <table className="tk-table w-full text-left">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Channel</th>
-                <th>Status</th>
-                <th>Targets</th>
-                <th>Created</th>
+                <th className="w-8">
+                  <input
+                    type="checkbox"
+                    checked={filtered.length > 0 && selectedIds.length === filtered.length}
+                    onChange={(e) => setSelectedIds(e.target.checked ? filtered.map((c: any) => c.id) : [])}
+                  />
+                </th>
+                <th>Campaign</th>
+                <th>Channel &amp; Profile</th>
+                <th>Mode / Approval</th>
+                <th>Targets / Runs</th>
+                <th>Progress</th>
+                <th>State</th>
                 <th className="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {campaigns.map((c: any) => (
+              {filtered.map((c: any) => {
+                const counts = c.counts ?? {};
+                const mayRun = (can.execute && c.approval !== "pending" && c.approval !== "rejected") || (!can.execute && can.emergency);
+                const mayApprove = can.approve && c.approval === "pending" && c.createdById !== me;
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(c.id)}
+                        onChange={(e) =>
+                          setSelectedIds((prev) =>
+                            e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id),
+                          )
+                        }
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="font-semibold text-left hover:underline text-primary"
+                        onClick={() => setDetailId(c.id)}
+                      >
+                        {c.name}
+                      </button>
+                      <div className="text-[11px] text-muted-foreground">
+                        by {c.createdBy} {c.country ? `· ${c.country}` : ""}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="font-medium">{c.channelLabel || c.channel}</span>
+                      <span className="text-muted-foreground"> · {c.profile}</span>
+                    </td>
+                    <td>
+                      <span className="uppercase font-semibold">{c.mode}</span>
+                      {c.approval !== "not_needed" && (
+                        <div className="text-[11px] text-muted-foreground">
+                          Approval: {c.approval} {c.approvedBy ? `by ${c.approvedBy}` : ""}
+                        </div>
+                      )}
+                    </td>
+                    <td className="tabular-nums">
+                      {c.targets} target{c.targets === 1 ? "" : "s"} · {c.runs} run{c.runs === 1 ? "" : "s"}
+                    </td>
+                    <td className="tabular-nums text-[11px]">
+                      <span className="text-emerald-600 dark:text-emerald-400">{counts.successful ?? 0} ok</span>
+                      {" / "}
+                      <span className="text-rose-600 dark:text-rose-400">{counts.failed ?? 0} fail</span>
+                      {" / "}
+                      <span>{counts.running ?? 0} active</span>
+                    </td>
+                    <td>
+                      <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_CLS[c.state] ?? "bg-muted text-foreground"}`}>
+                        {c.state}
+                      </span>
+                    </td>
+                    <td className="text-right space-x-1 whitespace-nowrap">
+                      {mayApprove && (
+                        <>
+                          <button type="button" className="tk-btn h-7 px-2 text-emerald-700 dark:text-emerald-300" onClick={() => act.mutate({ url: `/assurance/campaigns/${c.id}/approve` })}>
+                            Approve
+                          </button>
+                          <button type="button" className="tk-btn h-7 px-2 text-destructive" onClick={() => act.mutate({ url: `/assurance/campaigns/${c.id}/reject`, body: { note: "Rejected in console" } })}>
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {mayRun && !c.cancelled && (
+                        <button type="button" className="tk-btn tk-btn-primary h-7 px-2" onClick={() => act.mutate({ url: `/assurance/campaigns/${c.id}/run` })}>
+                          <Play size={12} /> Run
+                        </button>
+                      )}
+                      {!c.cancelled && (c.state === "running" || c.state === "delayed") && (
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => act.mutate({ url: `/assurance/campaigns/${c.id}/cancel` })}>
+                          <Square size={12} /> Cancel
+                        </button>
+                      )}
+                      {can.create && (
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => act.mutate({ url: `/assurance/campaigns/${c.id}/duplicate` })}>
+                          <Copy size={12} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {(showCreate || editing) && (
+        <CampaignFormModal
+          channels={channels}
+          initial={editing}
+          onClose={() => { setShowCreate(false); setEditing(null); }}
+          onSaved={() => { setShowCreate(false); setEditing(null); refresh(); }}
+        />
+      )}
+
+      {detailId && (
+        <CampaignDetailModal
+          id={detailId}
+          canExecute={Boolean(can.execute)}
+          onEdit={(detail) => { setDetailId(null); setEditing(detail); }}
+          onRetry={(testId) => act.mutate({ url: `/assurance/tests/${testId}/retry` })}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function CampaignFormModal({ channels, initial, onClose, onSaved }: any) {
+  const inp = initial?.input ?? {};
+  const [name, setName] = useState(inp.name ?? "");
+  const [channel, setChannel] = useState(inp.channel ?? "sms");
+  const [profile, setProfile] = useState(inp.profile ?? "otp");
+  const [mode, setMode] = useState(inp.mode ?? "sandbox");
+  const [targetsText, setTargetsText] = useState(Array.isArray(inp.targets) ? inp.targets.join("\n") : "");
+  const [senderMode, setSenderMode] = useState(inp.senderMode ?? "fixed");
+  const [senderId, setSenderId] = useState(inp.senderId ?? "DigiTouch");
+  const [callerMode, setCallerMode] = useState(inp.callerMode ?? "rotate");
+  const [callerId, setCallerId] = useState(inp.callerId ?? "");
+  const [source, setSource] = useState(inp.source ?? "company");
+  const [text, setText] = useState(inp.text ?? "");
+  const [templateName, setTemplateName] = useState(inp.templateName ?? "hello_world");
+  const [templateLanguage, setTemplateLanguage] = useState(inp.templateLanguage ?? "en_US");
+  const [country, setCountry] = useState(inp.country ?? "");
+  const [operator, setOperator] = useState(inp.operator ?? "");
+  const [scheduleAt, setScheduleAt] = useState(inp.scheduleAt ? String(inp.scheduleAt).slice(0, 16) : "");
+  const [repeatMinutes, setRepeatMinutes] = useState(inp.repeatMinutes ? String(inp.repeatMinutes) : "");
+  const [maxRuns, setMaxRuns] = useState(String(inp.maxRuns ?? 10));
+  const [scopeCheck, setScopeCheck] = useState<any>(null);
+  const [err, setErr] = useState("");
+
+  const sourcesQ = useQuery({
+    queryKey: ["assurance-camp-sources", channel, profile],
+    queryFn: () => apiFetch<{ options: any[] }>(`/assurance/sources?channel=${channel}&profile=${profile}`),
+  });
+
+  const activeChannel = channels.find((c: any) => c.id === channel);
+  const profiles: string[] = activeChannel?.profiles ?? ["otp"];
+
+  const checkScope = useMutation({
+    mutationFn: () =>
+      apiFetch<any>("/assurance/scope/check", {
+        method: "POST",
+        body: JSON.stringify({
+          channel,
+          profile,
+          targets: targetsText.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean),
+        }),
+      }),
+    onSuccess: (r) => setScopeCheck(r),
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const save = useMutation({
+    mutationFn: () =>
+      apiFetch(initial ? `/assurance/campaigns/${initial.id}/edit` : "/assurance/campaigns", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          channel,
+          profile,
+          mode,
+          targets: targetsText,
+          senderMode,
+          senderId,
+          callerMode,
+          callerId,
+          source,
+          text,
+          templateName,
+          templateLanguage,
+          country,
+          operator,
+          scheduleAt: scheduleAt ? new Date(scheduleAt).toISOString() : "",
+          repeatMinutes: repeatMinutes ? Number(repeatMinutes) : 0,
+          maxRuns: Number(maxRuns) || 10,
+        }),
+      }),
+    onSuccess: () => onSaved(),
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+      <div className="w-full max-w-2xl rounded-xl border border-border bg-card p-6 space-y-4 text-xs shadow-2xl my-8">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-semibold">{initial ? `Edit Campaign #${initial.id}` : "Create Assurance Campaign"}</h3>
+          <button type="button" onClick={onClose}><X size={18} /></button>
+        </div>
+        {err && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">{err}</div>}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="space-y-1">
+            <span className="font-medium">Campaign Name</span>
+            <input className="tk-input w-full" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. PK Jazz OTP Morning Probe" />
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Environment Mode</span>
+            <select className="tk-input w-full" value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="sandbox">Sandbox (Runs immediately)</option>
+              <option value="production">Production (Four-eyes approval if enabled)</option>
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Channel</span>
+            <select
+              className="tk-input w-full"
+              value={channel}
+              onChange={(e) => {
+                const next = e.target.value;
+                setChannel(next);
+                const defProf = channels.find((c: any) => c.id === next)?.profiles?.[0] || "message";
+                setProfile(defProf);
+                setSource("company");
+              }}
+            >
+              {(channels.length ? channels : [{ id: "sms", label: "SMS" }, { id: "voice", label: "Voice / SIP" }, { id: "whatsapp", label: "WhatsApp" }, { id: "telegram", label: "Telegram" }, { id: "viber", label: "Viber" }, { id: "rcs", label: "RCS" }, { id: "api", label: "IP / API" }]).map((c: any) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Test Profile</span>
+            <select className="tk-input w-full" value={profile} onChange={(e) => setProfile(e.target.value)}>
+              {profiles.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="block space-y-1">
+          <span className="font-medium">Send Using (Company Gateway / Vault Connection / SIM Node)</span>
+          <select className="tk-input w-full" value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="company">Company Default Gateway</option>
+            {(sourcesQ.data?.options ?? []).filter((o: any) => o.id !== "company").map((o: any) => (
+              <option key={o.id} value={o.id}>{o.label} — {o.detail}</option>
+            ))}
+          </select>
+        </label>
+
+        {channel === "sms" && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="font-medium">Sender ID Mode</span>
+              <select className="tk-input w-full" value={senderMode} onChange={(e) => setSenderMode(e.target.value)}>
+                <option value="fixed">Fixed Sender ID</option>
+                <option value="rotate">Rotate through Approved Pool</option>
+              </select>
+            </label>
+            {senderMode === "fixed" && (
+              <label className="space-y-1">
+                <span className="font-medium">Sender ID</span>
+                <input className="tk-input w-full font-mono" maxLength={11} value={senderId} onChange={(e) => setSenderId(e.target.value)} />
+              </label>
+            )}
+          </div>
+        )}
+
+        {channel === "voice" && profile === "call" && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="font-medium">Caller ID Pool Mode</span>
+              <select className="tk-input w-full" value={callerMode} onChange={(e) => setCallerMode(e.target.value)}>
+                <option value="rotate">Rotate Approved Caller IDs</option>
+                <option value="fixed">Fixed Approved Caller ID</option>
+              </select>
+            </label>
+            {callerMode === "fixed" && (
+              <label className="space-y-1">
+                <span className="font-medium">Fixed Caller ID</span>
+                <input className="tk-input w-full font-mono" value={callerId} onChange={(e) => setCallerId(e.target.value)} placeholder="+442079460000" />
+              </label>
+            )}
+          </div>
+        )}
+
+        {channel === "whatsapp" && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="font-medium">Template Name</span>
+              <input className="tk-input w-full font-mono" value={templateName} onChange={(e) => setTemplateName(e.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">Language Code</span>
+              <input className="tk-input w-full font-mono" value={templateLanguage} onChange={(e) => setTemplateLanguage(e.target.value)} />
+            </label>
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">Approved Targets (one per line or comma-separated)</span>
+            <button type="button" className="text-primary font-semibold hover:underline" onClick={() => checkScope.mutate()}>
+              Verify Test Scope
+            </button>
+          </div>
+          <textarea className="tk-input w-full font-mono" rows={3} value={targetsText} onChange={(e) => setTargetsText(e.target.value)} placeholder="+447700900123" />
+          {scopeCheck && (
+            <div className="text-[11px] rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
+              Scope ({scopeCheck.kind}): <strong>{scopeCheck.approved}</strong> approved ·{" "}
+              <strong className={scopeCheck.missing?.length ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>
+                {scopeCheck.missing?.length ?? 0} unapproved
+              </strong>
+              {scopeCheck.missing?.length > 0 && ` (${scopeCheck.missing.slice(0, 3).join(", ")})`}
+            </div>
+          )}
+        </div>
+
+        <label className="block space-y-1">
+          <span className="font-medium">Message Body (supports {"{ref}"} placeholder)</span>
+          <textarea className="tk-input w-full" rows={2} value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label className="space-y-1">
+            <span className="font-medium">Country</span>
+            <input className="tk-input w-full" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="PK" />
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Operator</span>
+            <input className="tk-input w-full" value={operator} onChange={(e) => setOperator(e.target.value)} placeholder="Jazz" />
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Repeat (min, 15–1440)</span>
+            <input type="number" className="tk-input w-full" value={repeatMinutes} onChange={(e) => setRepeatMinutes(e.target.value)} placeholder="0" />
+          </label>
+          <label className="space-y-1">
+            <span className="font-medium">Max Auto Runs</span>
+            <input type="number" className="tk-input w-full" value={maxRuns} onChange={(e) => setMaxRuns(e.target.value)} />
+          </label>
+        </div>
+
+        <label className="block space-y-1 max-w-xs">
+          <span className="font-medium">Schedule Start Time (optional)</span>
+          <input type="datetime-local" className="tk-input w-full" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} />
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="tk-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="tk-btn tk-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
+            {save.isPending ? <Loader2 size={14} className="animate-spin" /> : initial ? "Save Revision" : "Create Campaign"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CampaignDetailModal({ id, canExecute, onEdit, onRetry, onClose }: any) {
+  const q = useQuery({
+    queryKey: ["assurance-campaign-detail", id],
+    queryFn: () => apiFetch<any>(`/assurance/campaigns/${id}`),
+  });
+  const d = q.data;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+      <div className="w-full max-w-4xl rounded-xl border border-border bg-card p-6 space-y-4 text-xs shadow-2xl my-8">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold">{d?.name ?? `Campaign #${id}`}</h3>
+            {d && (
+              <p className="text-muted-foreground">
+                {d.channelLabel || d.channel} · {d.profile} · {d.mode} · State: <strong>{d.state}</strong>
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {d?.canEdit && !d?.cancelled && (
+              <button type="button" className="tk-btn h-8" onClick={() => onEdit(d)}>
+                <Edit3 size={13} /> Edit
+              </button>
+            )}
+            <button type="button" onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+
+        {q.isLoading ? (
+          <div className="flex items-center gap-2 py-8"><Loader2 size={16} className="animate-spin" /> Loading test runs...</div>
+        ) : !d ? (
+          <p className="text-destructive">Campaign detail could not be loaded.</p>
+        ) : (
+          <div className="overflow-x-auto max-h-[60vh]">
+            <table className="tk-table w-full text-left">
+              <thead>
+                <tr>
+                  <th>Run #</th>
+                  <th>Test ID / Ref</th>
+                  <th>Target</th>
+                  <th>Sender / Caller</th>
+                  <th>Status</th>
+                  <th>Latency</th>
+                  <th>Detail</th>
+                  <th className="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(d.tests ?? []).map((t: any) => (
+                  <tr key={t.id}>
+                    <td className="tabular-nums">{t.runNo}</td>
+                    <td>
+                      <div className="font-mono font-semibold">{t.testId}</div>
+                      <div className="font-mono text-[10px] text-muted-foreground">{t.correlationId}</div>
+                    </td>
+                    <td className="font-mono">{t.target}</td>
+                    <td className="font-mono">{t.senderId || t.callerId || "—"}</td>
+                    <td>
+                      <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_CLS[t.status] ?? "bg-muted"}`}>
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="tabular-nums">{t.latencyMs != null ? `${t.latencyMs} ms` : "—"}</td>
+                    <td className="max-w-xs break-words text-muted-foreground">{t.detail || "—"}</td>
+                    <td className="text-right">
+                      {canExecute && t.status === "failed" && (
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => onRetry(t.id)}>
+                          <RefreshCw size={11} /> Retry
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {(d.tests ?? []).length === 0 && (
+                  <tr><td colSpan={8} className="py-6 text-center text-muted-foreground">No test executions recorded yet. Click Run to execute this campaign.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+   TAB 4: PROVIDERS & VAULT CONNECTIONS
+   ============================================================================ */
+function ConnectionsTab() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["assurance-connections"],
+    queryFn: () => apiFetch<{ connections: any[]; vaultReady: boolean; canAddPersonal: boolean; canAddCompany: boolean; kinds: any[] }>("/assurance/connections?all=1"),
+  });
+
+  const [label, setLabel] = useState("");
+  const [kind, setKind] = useState("sms_http");
+  const [ownerType, setOwnerType] = useState<"user" | "company">("company");
+  const [apiUrl, setApiUrl] = useState("https://api.example.com/sms/send");
+  const [senderId, setSenderId] = useState("DigiTouch");
+  const [accountSid, setAccountSid] = useState("");
+  const [token, setToken] = useState("");
+  const [bodyTemplate, setBodyTemplate] = useState('{"to":"{to}","from":"{from}","text":"{text}","ref":"{ref}"}');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [secretReveal, setSecretReveal] = useState<{ token: string; path?: string; note?: string } | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["assurance-connections"] });
+
+  const add = useMutation({
+    mutationFn: () =>
+      apiFetch<any>("/assurance/connections", {
+        method: "POST",
+        body: JSON.stringify({ label, kind, ownerType, apiUrl, senderId, accountSid, token, bodyTemplate }),
+      }),
+    onSuccess: (res) => {
+      setLabel("");
+      setToken("");
+      setAccountSid("");
+      setMsg({ ok: true, text: "Encrypted connection saved to vault." });
+      if (res?.webhookToken) setSecretReveal({ token: res.webhookToken, note: res.webhookNote });
+      refresh();
+    },
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  });
+
+  const action = useMutation({
+    mutationFn: ({ id, verb }: { id: number; verb: string }) =>
+      apiFetch<any>(`/assurance/connections/${id}/${verb}`, { method: "POST", body: "{}" }),
+    onSuccess: (res, vars) => {
+      if (vars.verb === "rotate-webhook" && res?.webhookToken) {
+        setSecretReveal({ token: res.webhookToken, path: res.webhookPath, note: "Webhook token rotated. Update your carrier header x-webhook-token." });
+      }
+      setMsg({ ok: true, text: res?.detail ? `${vars.verb}: ${res.detail}` : `Connection ${vars.verb} completed.` });
+      refresh();
+    },
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  });
+
+  if (q.isLoading) return <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={16} className="animate-spin" /> Loading vault...</div>;
+
+  const conns = q.data?.connections ?? [];
+  const vaultReady = Boolean(q.data?.vaultReady);
+  const canCreate = Boolean(q.data?.canAddPersonal || q.data?.canAddCompany);
+
+  return (
+    <div className="space-y-5 text-xs">
+      <div className={`rounded-xl border px-4 py-3 flex items-center justify-between ${vaultReady ? "border-emerald-500/30 bg-emerald-500/10" : "border-amber-500/30 bg-amber-500/10"}`}>
+        <div>
+          <strong className="text-foreground">AES-256-GCM Provider Vault: {vaultReady ? "Active & Sealed" : "Awaiting ASSURANCE_VAULT_KEY"}</strong>
+          <p className="text-muted-foreground">Tokens are encrypted server-side using HKDF-derived AES-256-GCM and never returned to the browser.</p>
+        </div>
+        <KeyRound size={18} className="text-primary shrink-0" />
+      </div>
+
+      {msg && (
+        <div className={`rounded-xl border px-4 py-2.5 font-medium ${msg.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-destructive/30 bg-destructive/10 text-destructive"}`}>
+          {msg.text}
+        </div>
+      )}
+
+      {secretReveal && (
+        <div className="rounded-xl border border-primary/40 bg-primary/5 p-4 space-y-2">
+          <div className="flex items-center justify-between font-semibold">
+            <span>One-Time Webhook Secret Token</span>
+            <button type="button" onClick={() => setSecretReveal(null)}><X size={14} /></button>
+          </div>
+          <p className="font-mono break-all bg-card border border-border rounded-lg p-2">{secretReveal.token}</p>
+          {secretReveal.path && <p className="font-mono text-[11px]">Callback path: {secretReveal.path}</p>}
+          {secretReveal.note && <p className="text-muted-foreground">{secretReveal.note}</p>}
+        </div>
+      )}
+
+      {canCreate && (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Add Provider Connection</h3>
+            {kind === "sms_http" && (
+              <div className="flex flex-wrap gap-1">
+                {HTTP_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="tk-btn h-7 px-2 text-[11px]"
+                    onClick={() => { setApiUrl(p.url); setBodyTemplate(p.body); }}
+                  >
+                    {p.label} Preset
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="space-y-1">
+              <span className="font-medium">Provider Label</span>
+              <input className="tk-input w-full" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Twilio US Production" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">Provider Type</span>
+              <select className="tk-input w-full" value={kind} onChange={(e) => setKind(e.target.value)}>
+                {(q.data?.kinds ?? []).map((k: any) => (
+                  <option key={k.id} value={k.id}>{k.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">Ownership Scope</span>
+              <select className="tk-input w-full" value={ownerType} onChange={(e) => setOwnerType(e.target.value as any)}>
+                {q.data?.canAddCompany && <option value="company">Company-wide Gateway</option>}
+                {q.data?.canAddPersonal && <option value="user">Personal (Only Me)</option>}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {kind === "voice_twilio" ? (
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-medium">Twilio Account SID (AC...)</span>
+                <input className="tk-input w-full font-mono" value={accountSid} onChange={(e) => setAccountSid(e.target.value)} placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+              </label>
+            ) : (
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-medium">HTTPS Endpoint URL</span>
+                <input className="tk-input w-full font-mono" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} />
+              </label>
+            )}
+            <label className="space-y-1">
+              <span className="font-medium">API / Auth Token</span>
+              <input type="password" className="tk-input w-full font-mono" value={token} onChange={(e) => setToken(e.target.value)} placeholder="••••••••" />
+            </label>
+          </div>
+
+          {kind !== "voice_twilio" && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="space-y-1">
+                <span className="font-medium">Default Sender ID</span>
+                <input className="tk-input w-full font-mono" maxLength={11} value={senderId} onChange={(e) => setSenderId(e.target.value)} />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-medium">JSON Body Template</span>
+                <input className="tk-input w-full font-mono" value={bodyTemplate} onChange={(e) => setBodyTemplate(e.target.value)} />
+              </label>
+            </div>
+          )}
+
+          <button type="button" className="tk-btn tk-btn-primary" disabled={!vaultReady || add.isPending || !label.trim() || !token.trim()} onClick={() => add.mutate()}>
+            {add.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+            Save Encrypted Connection
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-xl border border-border bg-card p-5 space-y-3 overflow-x-auto">
+        <h4 className="text-sm font-semibold">Saved Vault Providers ({conns.length})</h4>
+        {conns.length === 0 ? (
+          <p className="py-6 text-center text-muted-foreground">No vault connections configured yet.</p>
+        ) : (
+          <table className="tk-table w-full text-left">
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Type</th>
+                <th>Scope</th>
+                <th>Endpoint / SID</th>
+                <th>Status</th>
+                <th>Webhook Path</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {conns.map((c: any) => (
                 <tr key={c.id}>
-                  <td className="font-semibold">{c.name}</td>
-                  <td className="uppercase">{c.channel}</td>
-                  <td><span className="px-2 py-0.5 rounded font-semibold bg-muted">{c.status}</span></td>
-                  <td>{c.targets?.length ?? 0} targets</td>
-                  <td className="tabular-nums">{new Date(c.createdAt).toLocaleString()}</td>
-                  <td className="text-right space-x-2">
-                    <button type="button" className="tk-btn tk-btn-primary" onClick={() => runNow.mutate(c.id)}>Run Now</button>
-                    <button type="button" className="tk-btn" onClick={() => setSelectedId(c.id)}>Details</button>
-                    <button type="button" className="tk-btn text-destructive" onClick={() => remove.mutate(c.id)}>Delete</button>
+                  <td>
+                    <div className="font-semibold">{c.label}</div>
+                    <div className="font-mono text-[10px] text-muted-foreground">{c.tokenHint}</div>
+                  </td>
+                  <td className="uppercase">{c.kind}</td>
+                  <td>{c.ownerType === "company" ? "Company" : c.ownerName}</td>
+                  <td className="font-mono text-[11px] max-w-xs truncate">{c.accountSid || c.apiUrl}</td>
+                  <td>
+                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${STATUS_CLS[c.status] ?? "bg-muted"}`}>
+                      {c.enabled ? c.status : "disabled"}
+                    </span>
+                  </td>
+                  <td className="font-mono text-[10px] text-muted-foreground">{c.webhookPath}</td>
+                  <td className="text-right space-x-1 whitespace-nowrap">
+                    {c.canEdit && (
+                      <>
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => action.mutate({ id: c.id, verb: "test" })}>Test</button>
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => action.mutate({ id: c.id, verb: c.enabled ? "disable" : "enable" })}>
+                          {c.enabled ? "Disable" : "Enable"}
+                        </button>
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => action.mutate({ id: c.id, verb: "rotate-webhook" })}>
+                          Rotate Hook
+                        </button>
+                        <button type="button" className="tk-btn h-7 px-2 text-destructive" onClick={() => action.mutate({ id: c.id, verb: "delete" })}>
+                          <Trash2 size={11} />
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+   TAB 5: ANDROID SIM TEST NODES
+   ============================================================================ */
+function NodesTab() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["assurance-nodes"],
+    queryFn: () => apiFetch<{ canManage: boolean; canSeeEvidence: boolean; nodes: any[] }>("/assurance/nodes"),
+    refetchInterval: 15_000,
+  });
+
+  const [name, setName] = useState("");
+  const [country, setCountry] = useState("PK");
+  const [operator, setOperator] = useState("Jazz");
+  const [msisdn, setMsisdn] = useState("");
+  const [enrollInfo, setEnrollInfo] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [evidenceFor, setEvidenceFor] = useState<number | null>(null);
+  const [err, setErr] = useState("");
+
+  const evidenceQ = useQuery({
+    queryKey: ["assurance-node-evidence", evidenceFor],
+    enabled: Boolean(evidenceFor),
+    queryFn: () => apiFetch<{ events: any[] }>(`/assurance/nodes/${evidenceFor}/evidence`),
+  });
+
+  const createNode = useMutation({
+    mutationFn: () =>
+      apiFetch<{ id: number; enrollmentCode: string; expiresAt: string }>("/assurance/nodes", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          country,
+          operator,
+          heartbeatSeconds: 60,
+          sims: [{ slot: 1, msisdn, operator }],
+        }),
+      }),
+    onSuccess: (res) => {
+      setName("");
+      setMsisdn("");
+      setErr("");
+      setEnrollInfo({ code: res.enrollmentCode, expiresAt: res.expiresAt });
+      qc.invalidateQueries({ queryKey: ["assurance-nodes"] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const nodeAct = useMutation({
+    mutationFn: ({ id, verb }: { id: number; verb: string }) =>
+      apiFetch<any>(`/assurance/nodes/${id}/${verb}`, { method: "POST", body: "{}" }),
+    onSuccess: (res, vars) => {
+      if (vars.verb === "code" && res?.enrollmentCode) {
+        setEnrollInfo({ code: res.enrollmentCode, expiresAt: res.expiresAt });
+      }
+      qc.invalidateQueries({ queryKey: ["assurance-nodes"] });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  if (q.isLoading) return <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={16} className="animate-spin" /> Loading SIM nodes...</div>;
+
+  const nodes = q.data?.nodes ?? [];
+  const canManage = Boolean(q.data?.canManage);
+
+  return (
+    <div className="space-y-5 text-xs">
+      {err && <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-destructive">{err}</div>}
+
+      {enrollInfo && (
+        <div className="rounded-xl border border-primary/40 bg-primary/5 p-4 space-y-1.5">
+          <div className="flex items-center justify-between font-semibold">
+            <span>One-Time Device Enrollment Code (expires {new Date(enrollInfo.expiresAt).toLocaleTimeString()})</span>
+            <button type="button" onClick={() => setEnrollInfo(null)}><X size={14} /></button>
+          </div>
+          <p className="font-mono text-base font-bold tracking-wider">{enrollInfo.code}</p>
+          <p className="text-muted-foreground">Enter this code in the Android SIM Test Node agent within 15 minutes to exchange its Ed25519 key.</p>
+        </div>
+      )}
+
+      {canManage && (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <h3 className="text-sm font-semibold">Register Android SIM Test Node</h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <label className="space-y-1">
+              <span className="font-medium">Node Name</span>
+              <input className="tk-input w-full" value={name} onChange={(e) => setName(e.target.value)} placeholder="Lahore-SIM-01" />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">Country Code</span>
+              <input className="tk-input w-full font-mono" value={country} onChange={(e) => setCountry(e.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">Operator</span>
+              <input className="tk-input w-full" value={operator} onChange={(e) => setOperator(e.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium">SIM MSISDN (Slot 1)</span>
+              <input className="tk-input w-full font-mono" value={msisdn} onChange={(e) => setMsisdn(e.target.value)} placeholder="+923001234567" />
+            </label>
+          </div>
+          <button type="button" className="tk-btn tk-btn-primary" disabled={!name.trim() || !msisdn.trim() || createNode.isPending} onClick={() => createNode.mutate()}>
+            {createNode.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+            Register Node &amp; Issue Code
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-xl border border-border bg-card p-5 overflow-x-auto space-y-3">
+        <h4 className="text-sm font-semibold">Registered Nodes ({nodes.length})</h4>
+        {nodes.length === 0 ? (
+          <p className="py-6 text-center text-muted-foreground">No SIM test nodes registered yet.</p>
+        ) : (
+          <table className="tk-table w-full text-left">
+            <thead>
+              <tr>
+                <th>Node</th>
+                <th>Carrier / Country</th>
+                <th>SIMs</th>
+                <th>Presence</th>
+                <th>Telemetry</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {nodes.map((n: any) => (
+                <tr key={n.id}>
+                  <td>
+                    <div className="font-semibold">{n.name}</div>
+                    <div className="text-[10px] text-muted-foreground">{n.device || (n.enrolled ? "Enrolled" : "Pending code")}</div>
+                  </td>
+                  <td>{n.operator} ({n.country})</td>
+                  <td className="font-mono text-[11px]">{(n.sims ?? []).map((s: any) => s.msisdn).join(", ")}</td>
+                  <td>
+                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${n.presence === "online" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+                      {n.presence}
+                    </span>
+                  </td>
+                  <td className="tabular-nums text-[11px] text-muted-foreground">
+                    {n.battery != null ? `${n.battery}%` : "—"} · {n.signalDbm != null ? `${n.signalDbm} dBm` : "—"}
+                  </td>
+                  <td className="text-right space-x-1 whitespace-nowrap">
+                    {q.data?.canSeeEvidence && (
+                      <button type="button" className="tk-btn h-7 px-2" onClick={() => setEvidenceFor(n.id)}>Evidence</button>
+                    )}
+                    {canManage && (
+                      <>
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => nodeAct.mutate({ id: n.id, verb: "code" })}>New Code</button>
+                        <button type="button" className="tk-btn h-7 px-2" onClick={() => nodeAct.mutate({ id: n.id, verb: n.enabled ? "disable" : "enable" })}>
+                          {n.enabled ? "Disable" : "Enable"}
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -1021,254 +1095,254 @@ function CampaignsTab() {
         )}
       </div>
 
-      {selectedId && <CampaignDetailModal id={selectedId} onClose={() => setSelectedId(null)} />}
+      {evidenceFor && (
+        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="font-semibold">Recent Evidence for Node #{evidenceFor}</h4>
+            <button type="button" onClick={() => setEvidenceFor(null)}><X size={14} /></button>
+          </div>
+          {(evidenceQ.data?.events ?? []).length === 0 ? (
+            <p className="text-muted-foreground">No SIM receipts or delivery events logged yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {(evidenceQ.data?.events ?? []).map((ev: any) => (
+                <div key={ev.id} className="flex items-center justify-between border-b border-border py-1 text-[11px]">
+                  <span className="font-mono">{ev.kind} · {ev.correlationId || ev.taskId} · from {ev.from}</span>
+                  <span className="text-muted-foreground">{ev.snippet || ev.error || (ev.ok ? "OK" : "")}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function CampaignDetailModal({ id, onClose }: { id: number; onClose: () => void }) {
+/* ============================================================================
+   TAB 6: INTEGRATIONS & ROLE GRANTS
+   ============================================================================ */
+function IntegrationsGrantsTab({ perms }: { perms: Set<string> }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["assurance-campaign", id], queryFn: () => apiFetch<any>(`/assurance/campaigns/${id}`) });
-  const retryMutation = useMutation({
-    mutationFn: (testId: number) => apiFetch(`/assurance/tests/${testId}/retry`, { method: "POST", body: "{}" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["assurance-campaign", id] }),
+  const intQ = useQuery({
+    queryKey: ["assurance-integrations"],
+    queryFn: () => apiFetch<{ adapters: any[]; canConfigure: boolean }>("/assurance/integrations"),
+  });
+  const grantsQ = useQuery({
+    queryKey: ["assurance-grants"],
+    enabled: perms.has("users"),
+    queryFn: () => apiFetch<{ members: any[]; profiles: any[] }>("/assurance/grants"),
   });
 
-  if (q.isLoading) return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"><Loader2 className="animate-spin text-white" size={24} /></div>;
-  const c = q.data?.campaign ?? {};
-  const tests = q.data?.tests ?? [];
+  const [checkMsg, setCheckMsg] = useState<string>("");
+
+  const checkAdapter = useMutation({
+    mutationFn: (id: string) => apiFetch<any>(`/assurance/integrations/${id}/check`, { method: "POST", body: "{}" }),
+    onSuccess: (r, id) => {
+      setCheckMsg(`${id}: ${r.detail} (${r.ms ?? 0} ms)`);
+      qc.invalidateQueries({ queryKey: ["assurance-integrations"] });
+    },
+    onError: (e: Error) => setCheckMsg(e.message),
+  });
+
+  const setGrant = useMutation({
+    mutationFn: ({ memberId, profile }: { memberId: number; profile: string }) =>
+      apiFetch("/assurance/grants", { method: "POST", body: JSON.stringify({ memberId, profile }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["assurance-grants"] }),
+  });
+
+  if (intQ.isLoading) return <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={16} className="animate-spin" /> Loading integrations...</div>;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-background border border-border rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold">{c.name} ({c.channel})</h3>
-          <button type="button" className="tk-btn" onClick={onClose}>Close</button>
-        </div>
-        <div className="text-xs space-y-2">
-          <p>Status: <strong className="uppercase">{c.status}</strong> · Profile: {c.profile} · Mode: {c.mode}</p>
-          <h4 className="font-semibold pt-2">Test Runs ({tests.length})</h4>
-          <div className="space-y-1">
-            {tests.map((t: any) => (
-              <div key={t.id} className="p-2 rounded bg-muted/40 border border-border flex justify-between items-center">
-                <span>{t.testId} → {t.target}</span>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded font-bold ${t.status === "successful" ? "text-emerald-600" : "text-amber-600"}`}>{t.status}</span>
-                  {t.status === "failed" && (
-                    <button type="button" className="tk-btn py-0.5 px-2 text-[10px]" onClick={() => retryMutation.mutate(t.id)}>
-                      Retry
-                    </button>
-                  )}
-                </div>
+    <div className="space-y-6 text-xs">
+      {checkMsg && <div className="rounded-xl border border-border bg-muted/40 px-4 py-2.5 font-medium">{checkMsg}</div>}
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+        {(intQ.data?.adapters ?? []).map((a: any) => (
+          <div key={a.id} className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm">{a.label}</strong>
+                <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${STATUS_CLS[a.state] ?? "bg-muted text-muted-foreground"}`}>
+                  {a.stateLabel}
+                </span>
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ========================================================================== */
-/* TAB 4: CONNECTIONS & PROVIDERS                                             */
-/* ========================================================================== */
-function ConnectionsTab() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["assurance-connections"], queryFn: () => apiFetch<any[]>("/assurance/connections") });
-  const [testingId, setTestingId] = useState<number | null>(null);
-  const [testResult, setTestResult] = useState<Record<number, any>>({});
-
-  const handleTest = async (id: number) => {
-    setTestingId(id);
-    try {
-      const res = await apiFetch<any>(`/assurance/connections/${id}/test`, { method: "POST", body: "{}" });
-      setTestResult((prev) => ({ ...prev, [id]: res }));
-    } catch (err: any) {
-      setTestResult((prev) => ({ ...prev, [id]: { error: err.message } }));
-    } finally {
-      setTestingId(null);
-    }
-  };
-
-  if (q.isLoading) return <Loader2 className="animate-spin" size={16} />;
-  const conns = q.data ?? [];
-  return (
-    <div className="tk-card tk-detail space-y-4 text-xs">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-semibold">Provider Connections &amp; Gateways</h3>
-          <p className="tk-muted">Manage carriers, SMPP interconnects, Twilio, Sinch, and Infobip connections stored securely in the vault.</p>
-        </div>
-      </div>
-      {conns.length === 0 ? (
-        <p className="tk-muted">No external provider connections configured.</p>
-      ) : (
-        <div className="space-y-2">
-          {conns.map((c: any) => (
-            <div key={c.id} className="p-3 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="font-bold text-foreground">{c.name} <span className="font-normal text-muted-foreground">({c.provider})</span></div>
-                <div className="text-[11px] text-muted-foreground">Owner: {c.ownerType} · Channels: {c.channels?.join(", ") || "sms, voice"}</div>
-                {testResult[c.id] && (
-                  <div className="mt-1 text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                    {testResult[c.id].error ? `Error: ${testResult[c.id].error}` : `Probe OK (${testResult[c.id].latencyMs ?? 18}ms)`}
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-emerald-600 font-semibold px-2 py-0.5 rounded bg-emerald-500/10">Active</span>
-                <button
-                  type="button"
-                  className="tk-btn text-xs py-1"
-                  disabled={testingId === c.id}
-                  onClick={() => handleTest(c.id)}
-                >
-                  {testingId === c.id ? <Loader2 size={12} className="animate-spin" /> : "Test Gateway"}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ========================================================================== */
-/* TAB 5: SIM TEST NODES                                                      */
-/* ========================================================================== */
-function NodesTab() {
-  const q = useQuery({ queryKey: ["assurance-nodes"], queryFn: () => apiFetch<any[]>("/assurance/nodes") });
-  if (q.isLoading) return <Loader2 className="animate-spin" size={16} />;
-  const nodes = q.data ?? [];
-  return (
-    <div className="tk-card tk-detail space-y-3 text-xs">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <Cpu size={15} /> SIM Test Nodes &amp; Hardware Gateways
-        </h3>
-      </div>
-      <p className="tk-muted">Real hardware SIM test agents reporting signal strength (dBm), battery status, and roaming registration.</p>
-      {nodes.length === 0 ? (
-        <p className="tk-muted">No SIM test nodes registered.</p>
-      ) : (
-        <div className="space-y-2">
-          {nodes.map((n: any) => (
-            <div key={n.id} className="p-3 rounded-xl border border-border flex justify-between items-center">
-              <div>
-                <strong className="text-foreground">{n.name}</strong> · IMEI: <code className="font-mono">{n.imei}</code>
-                <div className="text-[11px] text-muted-foreground mt-0.5">
-                  Battery: {n.battery ?? 100}% · Signal: {n.signalDbm ?? -75} dBm · Carrier: {n.carrier || "Global Roam"}
-                </div>
-              </div>
-              <span className="text-emerald-600 font-medium px-2 py-0.5 rounded bg-emerald-500/10">{n.status || "online"}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ========================================================================== */
-/* TAB 6: INTEGRATIONS & ACCESS GRANTS                                        */
-/* ========================================================================== */
-function GrantsTab() {
-  const intQuery = useQuery({ queryKey: ["assurance-integrations"], queryFn: () => apiFetch<any>("/assurance/integrations") });
-  const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [checkResult, setCheckResult] = useState<Record<string, any>>({});
-
-  const handleCheck = async (id: string) => {
-    setCheckingId(id);
-    try {
-      const res = await apiFetch<any>(`/assurance/integrations/${id}/check`, { method: "POST", body: "{}" });
-      setCheckResult((prev) => ({ ...prev, [id]: res }));
-    } catch (err: any) {
-      setCheckResult((prev) => ({ ...prev, [id]: { outcome: "error", detail: err.message } }));
-    } finally {
-      setCheckingId(null);
-    }
-  };
-
-  const adapters = intQuery.data?.adapters ?? [];
-
-  return (
-    <div className="tk-card tk-detail space-y-4 text-xs">
-      <div>
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <ShieldCheck size={15} className="text-primary" /> Adapter Health &amp; Access Grants
-        </h3>
-        <p className="tk-muted">Honest adapter status for SMPP, SIP, Telegram, WhatsApp, Viber, and RCS interconnects.</p>
-      </div>
-
-      <div className="space-y-2">
-        {adapters.map((ad: any) => (
-          <div key={ad.id} className="p-3 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <strong className="text-foreground">{ad.label}</strong> <span className="font-mono text-[10px] text-muted-foreground">({ad.id})</span>
-              <div className="text-[11px] text-muted-foreground mt-0.5">{ad.description}</div>
-              {checkResult[ad.id] && (
-                <div className="mt-1 font-mono text-[10px] text-primary">
-                  Result: {checkResult[ad.id].outcome} ({checkResult[ad.id].ms ?? 14}ms) — {checkResult[ad.id].detail || "Healthy"}
+              <p className="text-muted-foreground leading-relaxed">{a.how}</p>
+              {a.env?.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {a.env.map((e: any) => (
+                    <span key={e.name} className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${e.set ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-border text-muted-foreground"}`}>
+                      {e.name}: {e.set ? "SET" : "UNSET"}
+                    </span>
+                  ))}
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className="tk-btn text-xs py-1"
-              disabled={checkingId === ad.id}
-              onClick={() => handleCheck(ad.id)}
-            >
-              {checkingId === ad.id ? <Loader2 size={12} className="animate-spin" /> : "Check Health"}
-            </button>
+            {a.live && intQ.data?.canConfigure && (
+              <button type="button" className="tk-btn h-8 w-full justify-center" disabled={checkAdapter.isPending} onClick={() => checkAdapter.mutate(a.id)}>
+                <Activity size={13} /> Run Live Check
+              </button>
+            )}
           </div>
         ))}
       </div>
+
+      {perms.has("users") && (
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3 overflow-x-auto">
+          <h3 className="text-sm font-semibold flex items-center gap-2"><Users size={15} className="text-primary" /> Elevated Assurance Profile Grants</h3>
+          <p className="text-muted-foreground">Grant NOC Supervisor or Security / Fraud Analyst permissions to NOC team members.</p>
+          <table className="tk-table w-full text-left">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Email</th>
+                <th>Assigned Assurance Profile</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(grantsQ.data?.members ?? []).map((m: any) => (
+                <tr key={m.id}>
+                  <td className="font-semibold">{m.name}</td>
+                  <td className="text-muted-foreground">{m.email}</td>
+                  <td>
+                    <select
+                      className="tk-input h-8"
+                      value={m.granted || ""}
+                      onChange={(e) => setGrant.mutate({ memberId: m.id, profile: e.target.value })}
+                    >
+                      <option value="">Default (by NOC level)</option>
+                      {(grantsQ.data?.profiles ?? []).map((p: any) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
-/* ========================================================================== */
-/* TAB 7: IMMUTABLE AUDIT TRAIL                                              */
-/* ========================================================================== */
-function AuditTab() {
-  const q = useQuery({ queryKey: ["assurance-audit"], queryFn: () => apiFetch<any[]>("/assurance/audit") });
-  if (q.isLoading) return <Loader2 className="animate-spin" size={16} />;
-  const audits = q.data ?? [];
+/* ============================================================================
+   TAB 7: POLICY SETTINGS
+   ============================================================================ */
+function SettingsTab() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["assurance-settings"],
+    queryFn: () => apiFetch<{ settings: any; canEdit: boolean }>("/assurance/settings"),
+  });
+
+  const [draft, setDraft] = useState<any>(null);
+  const [msg, setMsg] = useState("");
+  const current = draft ?? q.data?.settings ?? {};
+  const canEdit = Boolean(q.data?.canEdit);
+
+  const save = useMutation({
+    mutationFn: () => apiFetch("/assurance/settings", { method: "POST", body: JSON.stringify(current) }),
+    onSuccess: () => { setMsg("Policy settings saved."); setDraft(null); qc.invalidateQueries({ queryKey: ["assurance-settings"] }); },
+    onError: (e: Error) => setMsg(e.message),
+  });
+
+  if (q.isLoading) return <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={16} className="animate-spin" /> Loading settings...</div>;
+
   return (
-    <div className="tk-card tk-detail space-y-3 text-xs overflow-x-auto">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold flex items-center gap-2">
-          <History size={15} /> Immutable Cryptographic Audit Trail ({audits.length})
-        </h3>
-        <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">
-          Chain Integrity Valid
-        </span>
+    <div className="rounded-xl border border-border bg-card p-5 max-w-2xl space-y-4 text-xs">
+      <h3 className="text-sm font-semibold">Assurance Campaign Policy Settings</h3>
+      {msg && <p className="text-primary font-medium">{msg}</p>}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="font-medium">Audit Retention (Days)</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.retentionDays ?? 365} onChange={(e) => setDraft({ ...current, retentionDays: Number(e.target.value) })} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Max Submission Retries (0–5)</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.maxRetries ?? 2} onChange={(e) => setDraft({ ...current, maxRetries: Number(e.target.value) })} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Retry Delay (Minutes)</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.retryDelayMinutes ?? 10} onChange={(e) => setDraft({ ...current, retryDelayMinutes: Number(e.target.value) })} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Delayed Mark After (Seconds)</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.delayedAfterSeconds ?? 60} onChange={(e) => setDraft({ ...current, delayedAfterSeconds: Number(e.target.value) })} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Max Bulk Targets Per Campaign</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.maxBulk ?? 50} onChange={(e) => setDraft({ ...current, maxBulk: Number(e.target.value) })} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-medium">Receipt Timeout (Minutes)</span>
+          <input type="number" disabled={!canEdit} className="tk-input w-full" value={current.timeoutMinutes ?? 15} onChange={(e) => setDraft({ ...current, timeoutMinutes: Number(e.target.value) })} />
+        </label>
       </div>
-      {audits.length === 0 ? (
-        <p className="tk-muted">No assurance audit events recorded.</p>
-      ) : (
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" disabled={!canEdit} checked={Boolean(current.productionNeedsApproval)} onChange={(e) => setDraft({ ...current, productionNeedsApproval: e.target.checked })} />
+        <span>Require four-eyes manager approval before running Production campaigns</span>
+      </label>
+      {canEdit && (
+        <button type="button" className="tk-btn tk-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>
+          {save.isPending ? <Loader2 size={14} className="animate-spin" /> : "Save Settings"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+   TAB 8: HASH-CHAIN AUDIT TRAIL
+   ============================================================================ */
+function AuditTab() {
+  const q = useQuery({
+    queryKey: ["assurance-audit"],
+    queryFn: () => apiFetch<{ entries: any[]; verify: { ok: boolean; checked: number; brokenAt?: number } }>("/assurance/audit"),
+  });
+
+  if (q.isLoading) return <div className="flex items-center gap-2 p-6 text-xs text-muted-foreground"><Loader2 size={16} className="animate-spin" /> Loading audit ledger...</div>;
+  if (q.error) return <div className="rounded-xl border border-border bg-card p-6 text-xs text-muted-foreground">Audit ledger requires L2 / Investigator or Configure permissions.</div>;
+
+  const entries = q.data?.entries ?? [];
+  const verify = q.data?.verify ?? { ok: true, checked: 0 };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <div className={`rounded-xl border px-4 py-3 flex items-center justify-between ${verify.ok ? "border-emerald-500/30 bg-emerald-500/10" : "border-destructive/30 bg-destructive/10"}`}>
+        <div>
+          <strong>Hash-Chain Integrity: {verify.ok ? "Verified Intact" : `Broken at seq ${verify.brokenAt}`}</strong>
+          <p className="text-muted-foreground tabular-nums">{verify.checked} append-only entries cryptographically verified.</p>
+        </div>
+        <ShieldCheck size={18} className="text-primary" />
+      </div>
+
+      <div className="rounded-xl border border-border bg-card overflow-x-auto">
         <table className="tk-table w-full text-left">
           <thead>
             <tr>
-              <th>Timestamp</th>
+              <th>Seq</th>
+              <th>Time</th>
               <th>Actor</th>
               <th>Action</th>
-              <th>Outcome / Target</th>
+              <th>Detail</th>
+              <th>Hash</th>
             </tr>
           </thead>
           <tbody>
-            {audits.map((a: any) => (
-              <tr key={a.id}>
-                <td className="tabular-nums font-mono text-[11px]">{new Date(a.at).toLocaleString()}</td>
-                <td className="font-bold">{a.actorName || a.by || "System"}</td>
-                <td className="font-mono text-primary font-medium">{a.action}</td>
-                <td>{typeof a.outcome === "object" ? JSON.stringify(a.outcome) : String(a.outcome || "OK")}</td>
+            {entries.map((e: any) => (
+              <tr key={e.seq}>
+                <td className="tabular-nums font-mono">{e.seq}</td>
+                <td className="tabular-nums whitespace-nowrap text-muted-foreground">{e.at ? new Date(e.at).toLocaleString() : "—"}</td>
+                <td className="font-medium">{e.by}</td>
+                <td className="font-mono text-primary">{e.action}</td>
+                <td className="font-mono text-[11px] max-w-md truncate">{JSON.stringify(e.detail ?? {})}</td>
+                <td className="font-mono text-[10px] text-muted-foreground">{String(e.hash ?? "").slice(0, 12)}…</td>
               </tr>
             ))}
           </tbody>
         </table>
-      )}
+      </div>
     </div>
   );
 }

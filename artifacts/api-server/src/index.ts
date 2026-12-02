@@ -11,6 +11,7 @@ import { startNodeProber } from "./routes/network-guard";
 import { startInterviewReminders } from "./routes/interviews";
 import { configWarnings } from "./lib/startup-checks";
 import { ensureWebhookSecret } from "./lib/webhook-secret";
+import { ensureSystemSecrets } from "./lib/system-secrets";
 import { insertRow, rows as dbRows } from "./lib/noc-engine";
 
 const port = Number(process.env.PORT ?? 8080);
@@ -47,8 +48,9 @@ const server = app.listen(port, "0.0.0.0", () => {
   void ensureSeed().then(() => { startAutoEscalation(); startAppRequestReminders(); });
   // Saved IP blocks + their expiry sweep, and the gateway node health checks (set NODE_PROBE_INTERVAL_SEC=0 to switch those off).
   void initIpGuard();
-  // Alarm webhook secret: uses NMS_WEBHOOK_SECRET if set, otherwise creates one automatically.
+  // Alarm webhook secret + internal cryptographic secrets: env wins if set, otherwise created once and persisted in DB.
   void ensureWebhookSecret({ env: process.env, load: () => dbRows("system-secret") as never, save: (p) => insertRow("system-secret", p as never) }).catch((err) => logger.error({ err }, "Could not set up the webhook secret"));
+  void ensureSystemSecrets({ env: process.env, load: () => dbRows("system-secret") as never, save: (p) => insertRow("system-secret", p as never) }).catch((err) => logger.error({ err }, "Could not set up runtime system secrets"));
   startNodeProber();
   startPlannedWorkSweep();
   startAssuranceSweep(); // scheduled and repeating test campaigns, delayed/inconclusive marks, retries

@@ -8,6 +8,7 @@ import { Router, type IRouter, type Request } from "express";
 import { type Stored } from "./operation";
 import { insertRow, rows } from "../lib/noc-engine";
 import { SECRET_ENTITY, SECRET_NAME, generateSecret, isAuto, pickStored } from "../lib/webhook-secret";
+import { MANAGED_SECRETS, generateRandomHexKey, getManagedSecretsStatus, isAutoManagedSecret, pickStoredSecret } from "../lib/system-secrets";
 import { SUPPORTED_SOURCES } from "../lib/nms-normalize";
 
 const router: IRouter = Router();
@@ -39,6 +40,29 @@ router.post("/integrations/webhook-setup/rotate", async (req, res): Promise<void
   process.env[SECRET_NAME] = pickStored(await rows(SECRET_ENTITY)) || fresh;
   res.set("Cache-Control", "no-store");
   res.json(view(req));
+});
+
+router.get("/integrations/secrets-status", (req, res): void => {
+  if (!isCloud(req)) { res.status(404).json({ error: "Not found" }); return; }
+  res.set("Cache-Control", "no-store");
+  res.json({
+    secrets: getManagedSecretsStatus(process.env),
+    webhookConfigured: String(process.env[SECRET_NAME] ?? "").length >= 16,
+  });
+});
+
+router.post("/integrations/secrets-rotate/:name", async (req, res): Promise<void> => {
+  if (!isCloud(req)) { res.status(404).json({ error: "Not found" }); return; }
+  const name = String(req.params.name ?? "").trim();
+  const spec = MANAGED_SECRETS.find((s) => s.name === name);
+  if (!spec) { res.status(404).json({ error: "Unknown managed secret." }); return; }
+  if (!spec.rotatable) { res.status(409).json({ error: `${name} protects encrypted data at rest and cannot be hot-rotated without re-encrypting stored tokens.` }); return; }
+  if (!isAutoManagedSecret(name)) { res.status(409).json({ error: `${name} is supplied by the host environment and must be rotated there.` }); return; }
+  const fresh = generateRandomHexKey(32);
+  await insertRow(SECRET_ENTITY, { name, value: fresh, createdAt: new Date().toISOString(), rotatedBy: String((req as Request & { member?: Stored }).member?.payload.email ?? "") });
+  process.env[name] = pickStoredSecret(await rows(SECRET_ENTITY), name, spec.minLength) || fresh;
+  res.set("Cache-Control", "no-store");
+  res.json({ ok: true, secret: getManagedSecretsStatus(process.env).find((s) => s.name === name) });
 });
 
 export default router;

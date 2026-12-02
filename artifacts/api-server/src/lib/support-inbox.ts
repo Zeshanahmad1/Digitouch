@@ -1064,6 +1064,20 @@ async function processInboundMessage(
       newValue: dti,
     });
     if (ownMessageId) seenMessageIds.add(ownMessageId);
+    void import("./ticket-workspace-store").then(async (m) => {
+      await m.syncLegacyTicket(existing.id);
+      await m.syncLegacyMessage(existing.id, {
+        channel: "email",
+        direction: "inbound",
+        senderName: senderName || sender,
+        senderEmail: sender.toLowerCase(),
+        senderRole: "customer",
+        dtoReference: dti || null,
+        subject: inboundSubject(dti, originalSubject, true),
+        bodyText: body,
+        deliveryStatus: "received",
+      });
+    }).catch(() => undefined);
     publishRealtime({ type: "tickets-changed", reason: "follow-up" });
     return "followup";
   }
@@ -1152,6 +1166,7 @@ async function processInboundMessage(
     await create("ticket-attachment", { ticketId: ticket.id, ...a }).catch(() => undefined);
   }
   if (ownMessageId) seenMessageIds.add(ownMessageId);
+  void import("./ticket-workspace-store").then((m) => m.syncLegacyTicket(ticket.id)).catch(() => undefined);
   publishRealtime({ type: "tickets-changed", reason: "inbound" });
   return "ticket";
 }

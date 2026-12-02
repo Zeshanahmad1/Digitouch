@@ -1800,6 +1800,7 @@ router.post("/support/tickets", async (req, res): Promise<void> => {
   });
   await activity("Support ticket created", "tickets", parsed.data.subject);
   void afterTicketCreated("ticket", item.id, "manual");
+  void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyTicket(item.id)).catch(() => undefined);
   await create("ticket-activity", {
     ticketId: item.id,
     timestamp: new Date().toISOString(),
@@ -1850,6 +1851,7 @@ router.patch("/support/tickets/:ticketId", async (req, res): Promise<void> => {
     return;
   }
   await activity("Support ticket updated", "tickets");
+  void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyTicket(item.id)).catch(() => undefined);
   res.json(withDates(item));
 });
 
@@ -1878,6 +1880,7 @@ router.delete("/support/tickets/:ticketId", async (req, res): Promise<void> => {
     if (Number(att.payload.ticketId) === ticketId) await remove("ticket-attachment", att.id);
   }
   publish({ type: "tickets-changed", reason: "ticket-deleted" });
+  void import("../lib/ticket-workspace-store").then((m) => m.removeLegacyTicketMirror(ticketId)).catch(() => undefined);
   await activity(
     "Support ticket deleted",
     "tickets",
@@ -1912,11 +1915,16 @@ router.post(
       ticketId: asId(req.params.ticketId),
     });
     {
-      // Admin+ may reply to any ticket; a NOC agent only to tickets assigned to them.
-      const actor = (req as Request & { member?: Stored }).member;
+      // Enforce strict 9-role RBAC on legacy reply route too (read_only_member / ceo / director never reply).
+      const actorMember = (req as Request & { member?: Stored }).member;
+      const role = memberRole(req);
+      if (role === "read_only_member" || role === "ceo" || role === "director") {
+        res.status(403).json({ error: "Read-only roles cannot send ticket replies" });
+        return;
+      }
       const probe = params.success ? await one("ticket", params.data.ticketId) : undefined;
-      const mine = Boolean(probe && actor && Number(probe.payload.assignedTo) === actor.id);
-      if (memberRole(req) === "member" && !mine) {
+      const mine = Boolean(probe && actorMember && Number(probe.payload.assignedTo) === actorMember.id);
+      if (role === "member" && !mine) {
         res.status(403).json({ error: "Only the assigned NOC agent or an admin can reply to this ticket" });
         return;
       }
@@ -2110,6 +2118,17 @@ router.post(
         newValue: result.message,
       });
       publish({ type: "tickets-changed", reason: "reply" });
+      void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyMessage(ticket.id, {
+        channel: "email",
+        direction: "outbound",
+        senderName: String(member?.payload.name ?? "Operator"),
+        senderEmail: member?.payload.email ? String(member.payload.email) : null,
+        senderRole: String(member?.payload.role ?? "member"),
+        dtoReference: dtoReference || null,
+        subject: taggedSubject,
+        bodyText: body.data.body,
+        deliveryStatus: "sent",
+      })).catch(() => undefined);
       res.status(201).json(withDates(item));
     } else {
       await activity("Ticket reply failed", "tickets", result.message);

@@ -29,6 +29,9 @@ import { generateTicketReference } from "../lib/support-inbox";
 import { issueTimestampRef } from "../lib/dt-register";
 import { publish } from "../lib/realtime";
 import { isValidTicketId } from "../lib/ticket-id";
+import { isStaffRole } from "../lib/roles";
+import { buildActorFromMember, syncLegacyTicket } from "../lib/ticket-workspace-store";
+import { canMutateTicket } from "../lib/ticket-rbac";
 
 const router: IRouter = Router();
 const clean = (value: unknown) => String(value ?? "").trim();
@@ -57,7 +60,7 @@ function memberOf(req: Request): Stored | undefined {
   return (req as Request & { member?: Stored }).member;
 }
 function isAdmin(req: Request): boolean {
-  return clean(memberOf(req)?.payload.role || "member") !== "member";
+  return isStaffRole(memberOf(req)?.payload.role);
 }
 function idParam(value: string | string[] | undefined): number {
   const n = Number(Array.isArray(value) ? value[0] : value);
@@ -208,6 +211,8 @@ router.post("/support/inline/tickets", async (req, res) => {
     newValue: dtReference,
   });
   await activity("Support ticket created", "tickets", subject);
+  void syncLegacyTicket(item.id);
+  publish({ type: "tickets-changed", reason: "inline-create" });
   res.status(201).json(withDates(item));
 });
 
@@ -219,10 +224,21 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
     return;
   }
   const member = memberOf(req);
-  const assignedToMe =
-    ticket.payload.assignedTo != null && Number(ticket.payload.assignedTo) === member?.id;
-  if (!isAdmin(req) && !assignedToMe) {
-    res.status(403).json({ error: "You can only edit tickets assigned to you" });
+  const actor = await buildActorFromMember(member as never);
+  const canEdit = canMutateTicket(
+    actor,
+    {
+      category: clean(ticket.payload.category),
+      subject: clean(ticket.payload.subject),
+      channel: clean(ticket.payload.channel || ticket.payload.source),
+      assignedTo: ticket.payload.assignedTo != null ? Number(ticket.payload.assignedTo) : null,
+      teamId: ticket.payload.teamId != null ? Number(ticket.payload.teamId) : null,
+      tags: Array.isArray(ticket.payload.tags) ? ticket.payload.tags.map(clean) : [],
+    },
+    "edit",
+  );
+  if (!canEdit) {
+    res.status(403).json({ error: "Your role cannot modify this ticket" });
     return;
   }
 
@@ -340,6 +356,8 @@ router.patch("/support/inline/tickets/:id", async (req, res) => {
     action: "Edited in grid",
     newValue: audit.join("; ").slice(0, 400),
   });
+  void syncLegacyTicket(saved.id);
+  publish({ type: "tickets-changed", reason: "inline-edit", ticketId: saved.id });
   // Partial success still returns the saved row plus per-field errors.
   res.status(Object.keys(errors).length ? 207 : 200).json({
     ticket: withDates(saved),

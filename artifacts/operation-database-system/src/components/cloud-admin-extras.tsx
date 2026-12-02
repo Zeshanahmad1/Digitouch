@@ -326,6 +326,35 @@ export function Integrations() {
     },
   });
 
+  const secrets = useQuery({
+    queryKey: ["runtime-secrets-status"],
+    queryFn: () =>
+      apiFetch<{
+        webhookConfigured: boolean;
+        secrets: Array<{
+          name: string;
+          purpose: string;
+          configured: boolean;
+          source: "env" | "stored" | "generated" | "unset";
+          length: number;
+          rotatable: boolean;
+        }>;
+      }>("/integrations/secrets-status"),
+  });
+
+  const rotateSecret = useMutation({
+    mutationFn: (name: string) =>
+      apiFetch(`/integrations/secrets-rotate/${encodeURIComponent(name)}`, {
+        method: "POST",
+        body: "{}",
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["runtime-secrets-status"] });
+      void qc.invalidateQueries({ queryKey: ["connections-setup"] });
+      void qc.invalidateQueries({ queryKey: ["v1-integrations-status"] });
+    },
+  });
+
   const copy = async (key: string, val: string) => {
     await navigator.clipboard?.writeText(val);
     setCopied(key);
@@ -474,6 +503,65 @@ export function Integrations() {
           )}
         </section>
       </div>
+
+      <section className="rounded-xl border border-border bg-card p-4 text-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div className="flex items-center gap-2">
+            <KeyRound size={15} className="text-primary" />
+            <div>
+              <h3 className="text-sm font-extrabold">Runtime server secrets</h3>
+              <p className="text-[11px] text-muted-foreground">
+                Cryptographic keys provisioned automatically at server boot (stored securely server-side; raw values are never sent to browsers).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void secrets.refetch()}
+            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-bold hover:bg-muted"
+          >
+            <RefreshCw size={11} /> Refresh
+          </button>
+        </div>
+
+        {secrets.isLoading ? (
+          <p className="flex items-center gap-2 py-4 text-muted-foreground">
+            <Loader2 size={13} className="animate-spin" /> Checking server secrets…
+          </p>
+        ) : (
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {(secrets.data?.secrets ?? []).map((sec) => (
+              <div key={sec.name} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-background p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="font-mono text-[11px] font-extrabold">{sec.name}</code>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        sec.configured
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "bg-red-500/10 text-red-700 dark:text-red-300"
+                      }`}
+                    >
+                      {sec.configured ? `${sec.source} · ${sec.length * 4}-bit` : "missing"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{sec.purpose}</p>
+                </div>
+                {sec.rotatable && sec.source !== "env" && (
+                  <button
+                    type="button"
+                    disabled={rotateSecret.isPending}
+                    onClick={() => rotateSecret.mutate(sec.name)}
+                    className="shrink-0 rounded-md border border-border px-2.5 py-1 text-[10px] font-bold hover:bg-muted disabled:opacity-40"
+                  >
+                    Rotate
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

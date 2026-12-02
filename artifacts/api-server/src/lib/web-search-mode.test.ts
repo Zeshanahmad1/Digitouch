@@ -4,19 +4,12 @@ import { readFileSync } from "node:fs";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-test("search mode priority: AI key beats Brave key beats the narrow free mode; brave mode never calls the network without its own key", () => {
+test("search mode priority: Gemini Google Search Grounding is preferred when GEMINI_API_KEY is configured, otherwise falls back to free mode", () => {
   const s = read("./web-search.ts");
-  assert.match(s, /braveSearchEnabled = \(\): boolean => Boolean\(process\.env\.BRAVE_SEARCH_API_KEY\?\.trim\(\)\)/);
-  assert.match(s, /webSearchMode = \(\).*=> \(aiSearchEnabled\(\) \? "ai" : braveSearchEnabled\(\) \? "brave" : "free"\)/);
-  assert.match(s, /if \(!key\) return \{ error: "Brave Search is not set up\.", status: 503 \};/);
-  assert.match(s, /return braveSearchEnabled\(\) \? askBrave\(query, offset\) : askFree\(query\)/);
-});
-
-test("askBrave sends the subscription token header and a bounded offset, and never shows raw markup from Brave as the answer", () => {
-  const s = read("./web-search.ts");
-  assert.match(s, /x-subscription-token.*key/);
-  assert.match(s, /Math\.max\(0, Math\.min\(9, offset\)\)/);
-  assert.match(s, /return \{ answer: "", sources \};/);
+  assert.match(s, /geminiSearchEnabled = \(\): boolean => Boolean\(process\.env\.GEMINI_API_KEY\?\.trim\(\)\)/);
+  assert.match(s, /webSearchMode = \(\): "gemini" \| "free" => \(geminiSearchEnabled\(\) \? "gemini" : "free"\)/);
+  assert.match(s, /tools: \[\{ googleSearch: \{\} \}\]/);
+  assert.match(s, /if \(!geminiSearchEnabled\(\)\) return askFree\(query\)/);
 });
 
 test("the /web-search route passes a bounded offset through for pagination", () => {

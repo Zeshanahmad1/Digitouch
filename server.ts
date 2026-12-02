@@ -59,7 +59,13 @@ async function start() {
   const { startInterviewReminders } = await import("./artifacts/api-server/src/routes/interviews");
   const { configWarnings } = await import("./artifacts/api-server/src/lib/startup-checks");
   const { ensureWebhookSecret } = await import("./artifacts/api-server/src/lib/webhook-secret");
+  const { ensureSystemSecrets } = await import("./artifacts/api-server/src/lib/system-secrets");
   const { initWebSocketServer } = await import("./artifacts/api-server/src/lib/realtime");
+
+  const loadSecrets = () => dbRows("system-secret") as never;
+  const saveSecret = (p: Record<string, unknown>) => insertRow("system-secret", p as never);
+  await ensureWebhookSecret({ env: process.env, load: loadSecrets, save: saveSecret }).catch((err) => logger.error({ err }, "Could not set up the webhook secret"));
+  await ensureSystemSecrets({ env: process.env, load: loadSecrets, save: saveSecret }).catch((err) => logger.error({ err }, "Could not set up runtime system secrets"));
 
   const rootApp = express();
   rootApp.disable("x-powered-by");
@@ -100,11 +106,6 @@ async function start() {
       startAppRequestReminders();
     });
     void initIpGuard();
-    void ensureWebhookSecret({
-      env: process.env,
-      load: () => dbRows("system-secret") as never,
-      save: (p) => insertRow("system-secret", p as never),
-    }).catch((err) => logger.error({ err }, "Could not set up the webhook secret"));
     startNodeProber();
     startPlannedWorkSweep();
     startAssuranceSweep();

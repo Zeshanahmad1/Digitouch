@@ -124,6 +124,8 @@ import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, LiveSupportPortal, PortalTrack } from "@/components/portal";
 import { fillMacro, firstName } from "@/lib/macro-vars";
 import NocOperations, { useNocMeta } from "@/components/noc-operations";
+const TicketCommandCenter = lazy(() => import("@/components/tickets-v2/command-center").then((m) => ({ default: m.TicketCommandCenter })));
+const PublicTicketCsatPage = lazy(() => import("@/components/tickets-v2/public-ticket-csat").then((m) => ({ default: m.PublicTicketCsatPage })));
 const NocSetup = lazy(() => import("@/components/noc-setup"));
 const EscalationCenter = lazy(() => import("@/components/escalation-center"));
 const CloudOpsCenter = lazy(() => import("@/components/cloud-ops-center"));
@@ -470,7 +472,7 @@ const nav = [
   { href: "/ceo-desk", label: "CEO Desk", icon: Crown, executiveOnly: true },
   { href: "/performance", label: "Performance", icon: BarChart3, performanceOnly: true },
   { href: "/finance", label: "Finance", icon: BarChart3, financeOnly: true },
-  { href: "/direction-center", label: "Direction Center", icon: Crown, financeOnly: true, hrOnly: true },
+  { href: "/direction-center", label: "Direction Center", icon: Crown, directionOnly: true },
   { href: "/hr", label: "HR", icon: UserRound, hrOnly: true },
   { href: "/leave", label: "My Leave", icon: CalendarDays },
   { href: "/my-pay", label: "My Pay & Appraisals", icon: UserRound, notForRoles: ["read_only_member"] },
@@ -502,7 +504,7 @@ function legacyNavGroups(role: string) {
 
   if (role === "superadmin") {
     return [
-      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights", "/ceo-desk", "/direction-center", "/finance", "/hr"] },
+      { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights", "/ceo-desk", "/finance", "/hr"] },
       { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner", "/org-settings"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: [...support, "/customers", "/organizations"] },
@@ -556,6 +558,15 @@ function legacyNavGroups(role: string) {
     ];
   }
 
+  if (role === "read_only_member") {
+    return [
+      { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: ["/tickets", "/complaints", "/live-support"] },
+      translation,
+      { id: "communication", label: "Team Communication", icon: MessageSquare, items: ["/chat", "/teams", "/team-connect", "/notices", "/meetings"] },
+      { id: "my-workspace", label: "My Workspace", icon: UserRound, items: ["/workspace", "/utility-center", "/training", "/leave", "/my-calendar", "/my-connections", "/my-interviews", "/tasks", "/insights", "/profile", "/settings"] },
+    ];
+  }
+
   // NOC agents and other team members. The NOC links are still filtered unless the server confirms NOC access.
   return [
     { id: "noc-desk", label: "NOC Desk", icon: Server, items: ["/noc-operations", "/handover", "/operations-center"] },
@@ -563,7 +574,7 @@ function legacyNavGroups(role: string) {
     { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
     { id: "data-tools", label: "Database & Tools", icon: DatabaseIcon, items: ["/databases", "/duplicates"] },
     { id: "billing-routing", label: "Rates & Routing", icon: Table2, items: ["/billing-routing"] },
-      { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
+    { id: "traffic-money", label: "Live Traffic Billing", icon: BarChart3, items: ["/traffic-money"] },
     translation, communication, workspace,
   ];
 }
@@ -999,6 +1010,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
       !(item.notForRoles ?? []).includes(String(me?.role)) &&
       (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
+      (!item.directionOnly || isExecViewer(me?.role)) &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
       (!item.financeOnly || ["ceo", "superadmin", "finance_manager"].includes(me?.role)) &&
       (!item.hrOnly || ["ceo", "superadmin", "hr_manager"].includes(me?.role)) &&
@@ -1194,6 +1206,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 (item.href !== "/app-requests" || me?.role !== "read_only_member") &&
                 !(item.notForRoles ?? []).includes(String(me?.role)) &&
                 (!item.executiveOnly || isExecViewer(me?.role) || me?.role === "superadmin") &&
+                (!item.directionOnly || isExecViewer(me?.role)) &&
       (!item.performanceOnly || isExecViewer(me?.role) || me?.role === "hr_manager") &&
       (!item.financeOnly || ["ceo", "superadmin", "finance_manager"].includes(me?.role)) &&
       (!item.hrOnly || ["ceo", "superadmin", "hr_manager"].includes(me?.role)) &&
@@ -2169,1296 +2182,7 @@ function Translator() {
   );
 }
 
-function TicketsPanel({ onOpenEmailSettings }: { onOpenEmailSettings?: () => void } = {}) {
-  const confirmDelete = useConfirmDelete();
-  const qc = useQueryClient();
-  const me = useCurrentMember();
-  const isAdmin = useIsAdmin();
-  const companyName = useCompanyName();
-  const { data: orgSettings } = useGetOrgSettings();
-
-  const list = useListTickets({
-    query: {
-      queryKey: getListTicketsQueryKey(),
-      refetchInterval: poll(15000),
-    },
-  });
-
-  const templates = useListReplyTemplates({
-    query: { queryKey: getListReplyTemplatesQueryKey() },
-  });
-
-  const inbox = useGetInboxStatus({
-    query: {
-      queryKey: getGetInboxStatusQueryKey(),
-      refetchInterval: 15000,
-    },
-  });
-
-  const emailConfig = useQuery({
-    queryKey: ["support-email-config"],
-    queryFn: () =>
-      apiFetch<{
-        email?: string;
-        configured: boolean;
-        verified: boolean;
-        autoSyncEnabled: boolean;
-        lastSyncedAt: string | null;
-        lastSyncCount: number;
-      }>("/support/email-config"),
-  });
-
-  const [selected, setSelected] = useState<number | null>(null);
-  // Ticket link: .../tickets?ticket=123 opens that exact ticket.
-  useEffect(() => {
-    const id = Number(
-      new URLSearchParams(window.location.search).get("ticket"),
-    );
-    if (id > 0) setSelected(id);
-  }, []);
-  const [selectedTickets, setSelectedTickets] = useState<number[]>([]);
-  const [reply, setReply] = useState("");
-  const [filter, setFilter] = useState("all");
-  // Register -> inbox: open this ticket and bring its reply composer into view.
-  const composerRef = useRef<HTMLDivElement | null>(null);
-  const [replyTarget, setReplyTarget] = useState<number | null>(null);
-  const startReply = (ticketId: number) => {
-    setFilter("all");
-    setSelected(ticketId);
-    setReplyTarget(ticketId);
-  };
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const [deletingTicket, setDeletingTicket] = useState(false);
-  const [manualTicketOpen, setManualTicketOpen] = useState(false);
-  const [manualSender, setManualSender] = useState("");
-  const [manualSubject, setManualSubject] = useState("");
-  const [manualBody, setManualBody] = useState("");
-  const [manualPriority, setManualPriority] = useState<
-    "low" | "medium" | "high" | "urgent"
-  >("medium");
-
-  const update = useUpdateTicket();
-  const create = useCreateTicket();
-  const active =
-    list.data?.find((item) => item.id === selected) ?? list.data?.[0];
-
-  useEffect(() => {
-    if (replyTarget === null || active?.id !== replyTarget) return;
-    const t = window.setTimeout(() => {
-      composerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      composerRef.current
-        ?.querySelector<HTMLElement>("[contenteditable='true'], textarea, input")
-        ?.focus({ preventScroll: true });
-      setReplyTarget(null);
-    }, 250);
-    return () => window.clearTimeout(t);
-  }, [replyTarget, active?.id]);
-
-  const replies = useListTicketReplies(active?.id ?? 0, {
-    query: {
-      queryKey: getListTicketRepliesQueryKey(active?.id ?? 0),
-      enabled: !!active,
-    },
-  });
-
-  const { member: macroMe } = useCurrentMemberState();
-  const refresh = async () => {
-    await qc.invalidateQueries({ queryKey: getListTicketsQueryKey() });
-    if (active) {
-      await qc.invalidateQueries({
-        queryKey: getListTicketRepliesQueryKey(active.id),
-      });
-    }
-  };
-
-  const [searchText, setSearchText] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "priority" | "sla">("newest");
-  const [smartView, setSmartView] = useState<SmartView>("all");
-  type SavedView = { name: string; filter: string; priority: string; search: string; sort: string; smart: SmartView };
-  const [savedViews, setSavedViews] = useState<SavedView[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem("ops-ticket-views") || "[]"); return Array.isArray(v) ? v.slice(0, 12) : []; } catch { return []; }
-  });
-  const [viewPromptMode, setViewPromptMode] = useState<"save" | "delete" | null>(null);
-  const [viewDraftName, setViewDraftName] = useState("");
-  const [ticketActionError, setTicketActionError] = useState<string | null>(null);
-  const persistViews = (next: SavedView[]) => { setSavedViews(next); try { localStorage.setItem("ops-ticket-views", JSON.stringify(next)); } catch { /* storage unavailable */ } };
-  const isOverdueTicket = (t: any) => slaState(t.createdAt, t.priority, t.status)?.tone === "overdue";
-  const slaDueAt = (t: any) => Date.parse(t.createdAt) + (SLA_HOURS[t.priority] ?? SLA_HOURS.medium) * 3_600_000;
-  const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
-  const viewCounts = {
-    all: list.data?.length ?? 0,
-    open: list.data?.filter((t) => t.status === "open").length ?? 0,
-    "in-progress": list.data?.filter((t) => t.status === "in-progress").length ?? 0,
-    resolved: list.data?.filter((t) => t.status === "resolved").length ?? 0,
-  } as Record<string, number>;
-  const filtered = (list.data ?? [])
-    .filter((item) => filter === "all" || item.status === filter)
-    .filter((item) => priorityFilter === "all" || item.priority === priorityFilter)
-    .filter((item) => matchView(item, smartView, isOverdueTicket))
-    .filter((item) => {
-      const needle = searchText.trim().toLowerCase();
-      if (!needle) return true;
-      return [item.subject, item.sender, item.dtReference, (item as any).dtiNumber, (item as any).requesterCompany]
-        .map((v) => String(v ?? "").toLowerCase())
-        .some((v) => v.includes(needle));
-    })
-    .sort((a, b) =>
-      sortBy === "sla"
-        ? slaDueAt(a) - slaDueAt(b)
-        : sortBy === "priority"
-        ? (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9)
-        : sortBy === "oldest"
-          ? Date.parse(a.createdAt) - Date.parse(b.createdAt)
-          : Date.parse(b.createdAt) - Date.parse(a.createdAt),
-    );
-
-  const editTicketCell = async (ticketId: number, changes: Record<string, string>) => {
-    await apiFetch(`/support/inline/tickets/${ticketId}`, { method: "PATCH", body: JSON.stringify({ changes }) });
-    await qc.invalidateQueries({ queryKey: getListTicketsQueryKey() });
-  };
-
-  const sendReply = async (payload: {
-    subject: string;
-    html: string;
-    text: string;
-  }) => {
-    if (!active) return;
-
-    const result = await apiFetch<{
-      emailSent?: boolean;
-      emailError?: string;
-    }>(`/support/tickets/${active.id}/replies`, {
-      method: "POST",
-      body: JSON.stringify({
-        subject: payload.subject.trim(),
-        body: payload.text,
-        html: payload.html,
-      }),
-    });
-
-    if (result.emailSent === false) {
-      throw new Error(result.emailError || "The email could not be delivered.");
-    }
-
-    setReply("");
-    await refresh();
-  };
-
-  const openManualTicket = () => {
-    create.reset();
-    setManualSender("");
-    setManualSubject("");
-    setManualBody("");
-    setManualPriority("medium");
-    setManualTicketOpen(true);
-  };
-
-  const saveManualTicket = () => {
-    const sender = manualSender.trim();
-    const subject = manualSubject.trim();
-    const body = manualBody.trim();
-
-    if (!sender || !subject || !body) return;
-
-    create.mutate(
-      {
-        data: {
-          sender,
-          subject,
-          body,
-          priority: manualPriority,
-        },
-      },
-      {
-        onSuccess: () => {
-          setManualTicketOpen(false);
-          void refresh();
-        },
-      },
-    );
-  };
-
-  const toggleMode = useMutation({
-    mutationFn: (autoSyncEnabled: boolean) =>
-      apiFetch("/support/email-config/mode", {
-        method: "PATCH",
-        body: JSON.stringify({ autoSyncEnabled }),
-      }),
-    onSuccess: () =>
-      void qc.invalidateQueries({
-        queryKey: ["support-email-config"],
-      }),
-  });
-
-  useEffect(() => {
-    if (!emailConfig.data?.autoSyncEnabled || !emailConfig.data?.verified) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      void apiFetch<{ ok: boolean; message: string; created?: number }>(
-        "/support/email-config/sync-now",
-        { method: "POST" },
-      )
-        .then((data) => {
-          if ((data.created ?? 0) > 0) void refresh();
-          void qc.invalidateQueries({
-            queryKey: ["support-email-config"],
-          });
-        })
-        .catch(() => undefined);
-    }, 60000);
-
-    return () => window.clearInterval(timer);
-  }, [emailConfig.data?.autoSyncEnabled, emailConfig.data?.verified]);
-
-  const syncNow = useMutation({
-    mutationFn: () =>
-      apiFetch<{ ok: boolean; message: string }>(
-        "/support/email-config/sync-now",
-        { method: "POST" },
-      ),
-    onSuccess: (data) => {
-      setSyncMessage(data.message);
-      void refresh();
-      void qc.invalidateQueries({
-        queryKey: ["support-email-config"],
-      });
-    },
-    onError: (err) =>
-      setSyncMessage(err instanceof Error ? err.message : "Sync failed."),
-  });
-
-  const deleteTickets = async (ids: number[]) => {
-    if (!ids.length) return;
-
-    if (
-      !(await confirmDelete({
-        detail: `${ids.length} ticket${ids.length === 1 ? "" : "s"}`,
-      }))
-    ) {
-      return;
-    }
-
-    setDeletingTicket(true);
-
-    try {
-      const results = await Promise.allSettled(
-        ids.map((ticketId) =>
-          apiFetch<void>(`/support/tickets/${ticketId}`, {
-            method: "DELETE",
-          }),
-        ),
-      );
-
-      const failed = results.filter((result) => result.status === "rejected");
-
-      if (failed.length) {
-        const first = failed[0];
-        throw first.status === "rejected"
-          ? first.reason
-          : new Error("Some tickets could not be deleted.");
-      }
-
-      setSelected(null);
-      setSelectedTickets([]);
-      await qc.invalidateQueries({
-        queryKey: getListTicketsQueryKey(),
-      });
-    } catch (error) {
-      setTicketActionError(
-        error instanceof Error
-          ? error.message
-          : "Some tickets could not be deleted.",
-      );
-      await qc.invalidateQueries({
-        queryKey: getListTicketsQueryKey(),
-      });
-    } finally {
-      setDeletingTicket(false);
-    }
-  };
-
-  const activeCustomer = active as any;
-  const replyRecipient =
-    [
-      activeCustomer?.replyTo,
-      activeCustomer?.customerEmail,
-      activeCustomer?.email,
-      activeCustomer?.from,
-      activeCustomer?.sender,
-    ]
-      .filter((value) => typeof value === "string" && value.trim())
-      .map(
-        (value) =>
-          String(value).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0],
-      )
-      .find(Boolean) ?? "";
-
-  return (
-    <div className="support-ticket-page">
-      <div className="mb-5 rounded-2xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  inbox.data?.connected ? "bg-emerald-500" : "bg-amber-500"
-                }`}
-              />
-              <span className="font-bold">
-                {inbox.data?.connected
-                  ? `${inbox.data.provider} connected`
-                  : "Inbox connection required"}
-              </span>
-              <span className="text-muted-foreground">
-                · checked {formatDate(inbox.data?.lastCheckedAt)}
-              </span>
-            </div>
-
-            {emailConfig.data?.configured && emailConfig.data.verified && (
-              <div className="flex items-center gap-1 rounded-full border border-border bg-muted/40 p-1 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => toggleMode.mutate(false)}
-                  className={`rounded-full px-3 py-1.5 ${
-                    !emailConfig.data?.autoSyncEnabled
-                      ? "bg-card shadow-sm"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  Manual
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleMode.mutate(true)}
-                  className={`rounded-full px-3 py-1.5 ${
-                    emailConfig.data?.autoSyncEnabled
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  Auto sync
-                </button>
-              </div>
-            )}
-
-            {emailConfig.data?.configured &&
-              emailConfig.data.verified &&
-              !emailConfig.data.autoSyncEnabled && (
-                <button
-                  type="button"
-                  onClick={() => syncNow.mutate()}
-                  disabled={syncNow.isPending}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-[11px] font-extrabold hover:bg-muted disabled:opacity-50"
-                >
-                  {syncNow.isPending ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <RefreshCw size={13} />
-                  )}
-                  Check inbox now
-                </button>
-              )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {syncMessage && (
-              <span className="text-[11px] text-muted-foreground">
-                {syncMessage}
-              </span>
-            )}
-
-            <Button
-              onClick={openManualTicket}
-              data-testid="button-open-manual-ticket"
-            >
-              <Plus size={14} />
-              Log ticket manually
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <Dialog open={manualTicketOpen} onOpenChange={setManualTicketOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-xl rounded-2xl p-5 sm:p-6">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveManualTicket();
-            }}
-            className="space-y-5"
-          >
-            <DialogHeader>
-              <DialogTitle>Log a ticket manually</DialogTitle>
-              <DialogDescription>
-                Record an incoming request in the Support Inbox.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-4">
-              <label
-                className="block text-sm font-semibold"
-                htmlFor="manual-ticket-sender"
-              >
-                Sender
-                <input
-                  id="manual-ticket-sender"
-                  data-testid="input-manual-ticket-sender"
-                  autoComplete="email"
-                  required
-                  value={manualSender}
-                  onChange={(event) => setManualSender(event.target.value)}
-                  placeholder="Name <customer@example.com>"
-                  className="mt-1.5 min-h-11 w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </label>
-
-              <label
-                className="block text-sm font-semibold"
-                htmlFor="manual-ticket-subject"
-              >
-                Subject
-                <input
-                  id="manual-ticket-subject"
-                  data-testid="input-manual-ticket-subject"
-                  required
-                  value={manualSubject}
-                  onChange={(event) => setManualSubject(event.target.value)}
-                  placeholder="Briefly describe the request"
-                  className="mt-1.5 min-h-11 w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </label>
-              {(() => {
-                const similar = findSimilarOpenTickets(manualSubject, list.data ?? []);
-                if (!similar.length) return null;
-                return (
-                  <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                    <strong>Similar open ticket{similar.length === 1 ? "" : "s"}:</strong>{" "}
-                    {similar.map((t: any) => `#${t.id} ${t.subject}`).join(" · ")}. Check before creating a duplicate.
-                  </div>
-                );
-              })()}
-
-              <label
-                className="block text-sm font-semibold"
-                htmlFor="manual-ticket-body"
-              >
-                Message
-                <textarea
-                  id="manual-ticket-body"
-                  data-testid="input-manual-ticket-body"
-                  required
-                  rows={6}
-                  value={manualBody}
-                  onChange={(event) => setManualBody(event.target.value)}
-                  placeholder="Enter the request details"
-                  className="mt-1.5 min-h-36 w-full resize-y rounded-xl border border-input bg-background px-3.5 py-3 text-sm font-normal leading-6 outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </label>
-
-              <label
-                className="block text-sm font-semibold"
-                htmlFor="manual-ticket-priority"
-              >
-                Priority
-                <select
-                  id="manual-ticket-priority"
-                  data-testid="select-manual-ticket-priority"
-                  value={manualPriority}
-                  onChange={(event) =>
-                    setManualPriority(
-                      event.target.value as
-                        | "low"
-                        | "medium"
-                        | "high"
-                        | "urgent",
-                    )
-                  }
-                  className="mt-1.5 min-h-11 w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
-                </select>
-                {(() => {
-                  const hint = suggestPriority(manualSubject, manualBody);
-                  if (!hint || hint === manualPriority) return null;
-                  return (
-                    <span className="mt-1.5 flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                      Suggested from the wording: <strong className="capitalize">{hint}</strong>
-                      <button type="button" className="font-bold text-primary underline" onClick={() => setManualPriority(hint)}>Use</button>
-                    </span>
-                  );
-                })()}
-              </label>
-            </div>
-
-            {create.isError && (
-              <p
-                role="alert"
-                data-testid="error-manual-ticket-create"
-                className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-              >
-                {create.error instanceof Error
-                  ? create.error.message
-                  : "Could not create the ticket. Please try again."}
-              </p>
-            )}
-
-            <DialogFooter className="gap-2">
-              <button
-                type="button"
-                data-testid="button-cancel-manual-ticket"
-                onClick={() => setManualTicketOpen(false)}
-                className="min-h-11 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                data-testid="button-create-manual-ticket"
-                disabled={
-                  create.isPending ||
-                  !manualSender.trim() ||
-                  !manualSubject.trim() ||
-                  !manualBody.trim()
-                }
-                className="min-h-11 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {create.isPending ? "Creating…" : "Create ticket"}
-              </button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {!inbox.data?.connected && (
-        <div className="mb-5 flex items-start gap-3 rounded-2xl border border-warning/30 bg-warning/10 p-4 text-xs text-warning">
-          <Mail size={16} className="mt-0.5 shrink-0" />
-          <div>
-            <p className="font-extrabold">
-              Connect an email integration to enable automatic tickets and real
-              replies.
-            </p>
-            <p className="mt-1 opacity-80">
-              Manual tickets remain available until a Gmail or mail provider
-              account is authorized.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="mb-5 support-ticket-controls">
-        <div className="support-ticket-control-card">
-          <OpenTicketSummary
-            refreshKey={list.dataUpdatedAt}
-            onSelect={setSelected}
-          />
-        </div>
-      </div>
-      {/* /support-ticket-controls */}
-
-      <div className="mb-4 space-y-3" aria-label="Queue insights">
-        {(() => {
-          const all = list.data ?? [];
-          const st = ticketStats(all);
-          const counts = smartViewCounts(all, isOverdueTicket);
-          const chip = (value: SmartView, label: string) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={smartView === value}
-              onClick={() => { setSmartView(value); setSelectedTickets([]); }}
-              className={`rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${smartView === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted"} ${value === "overdue" && counts.overdue ? "text-destructive" : ""}`}
-            >
-              {label} <span className="ml-1 font-mono">{counts[value]}</span>
-            </button>
-          );
-          return (
-            <>
-              <div className="grid gap-3 sm:grid-cols-4">
-                {[["Open", st.open], ["Average age (open)", formatHours(st.avgOpenAgeHours)], ["Oldest open", formatHours(st.oldestOpenAgeHours)], ["New in 24h", st.createdLast24h]].map(([label, value]) => (
-                  <div key={String(label)} className="rounded-xl border border-border bg-card px-4 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-muted-foreground">{label}</p>
-                    <p className="mt-1 text-xl font-extrabold">{value}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {chip("all", "All")}{chip("overdue", "Overdue")}{chip("urgent", "Urgent open")}{chip("stale", "Older than 3 days")}{chip("today", "New today")}
-                <span className="ml-auto flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Saved views"
-                    className="rounded-lg border border-input bg-background px-2 py-2 text-xs font-bold"
-                    value=""
-                    onChange={(e) => {
-                      const v = savedViews.find((x) => x.name === e.target.value);
-                      if (!v) return;
-                      setFilter(v.filter); setPriorityFilter(v.priority); setSearchText(v.search); setSortBy(v.sort as any); setSmartView(v.smart); setSelectedTickets([]);
-                    }}
-                  >
-                    <option value="">{savedViews.length ? "Saved views…" : "No saved views"}</option>
-                    {savedViews.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
-                  </select>
-                  <button
-                    type="button"
-                    className={toolbarButtonClass}
-                    onClick={() => {
-                      setViewDraftName("");
-                      setViewPromptMode((m) => (m === "save" ? null : "save"));
-                    }}
-                  >
-                    Save view
-                  </button>
-                  {savedViews.length > 0 && (
-                    <button
-                      type="button"
-                      className={toolbarButtonClass}
-                      onClick={() => {
-                        setViewDraftName(savedViews[0]?.name ?? "");
-                        setViewPromptMode((m) => (m === "delete" ? null : "delete"));
-                      }}
-                    >
-                      Delete view
-                    </button>
-                  )}
-                  <button type="button" className={toolbarButtonClass} onClick={() => void list.refetch()}>Refresh</button>
-                  <button
-                    type="button"
-                    className={toolbarButtonClass}
-                    disabled={smartView === "all" && filter === "all" && priorityFilter === "all" && !searchText && sortBy === "newest"}
-                    onClick={() => { setSmartView("all"); setFilter("all"); setPriorityFilter("all"); setSearchText(""); setSortBy("newest"); setSelectedTickets([]); }}
-                  >
-                    Clear filters
-                  </button>
-                  <button
-                    type="button"
-                    className={toolbarButtonClass}
-                    disabled={!filtered.length}
-                    onClick={() => {
-                      downloadStyledRows(`tickets-${new Date().toISOString().slice(0, 10)}`, [["ID", "Reference", "Subject", "Sender", "Status", "Priority", "Received"], ...filtered.map((t: any) => [t.id, t.dtReference ?? "", t.subject, t.sender, t.status, t.priority, t.createdAt])], "Tickets");
-                    }}
-                  >
-                    Download Excel ({filtered.length})
-                  </button>
-                </span>
-              </div>
-              {ticketActionError && (
-                <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-bold text-destructive">
-                  <span>{ticketActionError}</span>
-                  <button type="button" onClick={() => setTicketActionError(null)} className="underline">Dismiss</button>
-                </div>
-              )}
-              {viewPromptMode === "save" && (
-                <form
-                  className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const name = viewDraftName.trim().slice(0, 40);
-                    if (!name) return;
-                    persistViews([{ name, filter, priority: priorityFilter, search: searchText, sort: sortBy, smart: smartView }, ...savedViews.filter((v) => v.name !== name)].slice(0, 12));
-                    setViewPromptMode(null);
-                    setViewDraftName("");
-                  }}
-                >
-                  <input
-                    type="text"
-                    autoFocus
-                    aria-label="Saved view name"
-                    placeholder="View name (e.g. My urgent open)"
-                    value={viewDraftName}
-                    onChange={(e) => setViewDraftName(e.target.value)}
-                    className="min-w-[200px] flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs"
-                  />
-                  <button type="submit" className={toolbarButtonClass}>Save</button>
-                  <button type="button" className={toolbarButtonClass} onClick={() => setViewPromptMode(null)}>Cancel</button>
-                </form>
-              )}
-              {viewPromptMode === "delete" && savedViews.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs">
-                  <span className="font-bold text-muted-foreground">Delete saved view:</span>
-                  {savedViews.map((v) => (
-                    <button
-                      key={v.name}
-                      type="button"
-                      onClick={() => {
-                        const next = savedViews.filter((x) => x.name !== v.name);
-                        persistViews(next);
-                        if (!next.length) setViewPromptMode(null);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1 font-bold text-destructive hover:bg-destructive/15"
-                    >
-                      <span>{v.name}</span>
-                      <X size={12} />
-                    </button>
-                  ))}
-                  <button type="button" className={toolbarButtonClass} onClick={() => setViewPromptMode(null)}>Done</button>
-                </div>
-              )}
-            </>
-          );
-        })()}
-      </div>
-      <div className="zd-toolbar mb-5">
-        <div className="zd-views" role="tablist" aria-label="Ticket views">
-          {["all", "open", "in-progress", "resolved"].map((value) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => {
-                setFilter(value);
-                setSelectedTickets([]);
-              }}
-              role="tab"
-              aria-selected={filter === value}
-              className="zd-view"
-            >
-              {value === "all" ? "All tickets" : value === "open" ? "New / open" : value === "in-progress" ? "In progress" : "Solved"}
-              <span className="zd-count">{viewCounts[value] ?? 0}</span>
-            </button>
-          ))}
-        </div>
-        <label className="zd-search">
-          <Search size={14} aria-hidden="true" />
-          <span className="sr-only">Search tickets</span>
-          <input
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Search subject, sender, DTI/DTT…"
-          />
-        </label>
-        <label className="zd-select">
-          <span className="sr-only">Priority</span>
-          <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
-            <option value="all">Any priority</option>
-            <option value="urgent">Urgent</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-        </label>
-        <label className="zd-select">
-          <span className="sr-only">Sort</span>
-          <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)}>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="priority">By priority</option>
-            <option value="sla">Most overdue first</option>
-          </select>
-        </label>
-
-        {isAdmin && filtered.length > 0 && (
-          <>
-            <button
-              type="button"
-              onClick={() => {
-                const visibleIds = filtered.map((ticket) => ticket.id);
-                const allSelected = visibleIds.every((id) =>
-                  selectedTickets.includes(id),
-                );
-
-                setSelectedTickets((current) =>
-                  allSelected
-                    ? current.filter((id) => !visibleIds.includes(id))
-                    : Array.from(new Set([...current, ...visibleIds])),
-                );
-              }}
-              className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-[11px] font-bold hover:bg-muted"
-            >
-              <input
-                type="checkbox"
-                readOnly
-                checked={
-                  filtered.length > 0 &&
-                  filtered.every((ticket) =>
-                    selectedTickets.includes(ticket.id),
-                  )
-                }
-                className="pointer-events-none"
-              />
-              Select All
-            </button>
-
-            {selectedTickets.length > 0 && (
-              <button
-                type="button"
-                disabled={deletingTicket}
-                onClick={() => void deleteTickets(selectedTickets)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-destructive px-3 py-2 text-[11px] font-extrabold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {deletingTicket ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Trash2 size={13} />
-                )}
-                Delete Selected ({selectedTickets.length})
-              </button>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="grid min-h-[600px] grid-cols-1 gap-5">
-        <Panel className="min-w-0 overflow-hidden">
-          <PanelHead
-            title="Support Inbox"
-            detail={`${filtered.length} visible tickets`}
-            action={<ClipboardList size={15} className="text-primary" />}
-          />
-          <TicketTable
-            tickets={filtered as any}
-            activeId={active?.id ?? null}
-            loading={list.isLoading}
-            isAdmin={isAdmin}
-            selectedIds={selectedTickets}
-            onSelect={setSelected}
-            onEdit={editTicketCell}
-            onToggle={(id, checked) =>
-              setSelectedTickets((current) =>
-                checked
-                  ? Array.from(new Set([...current, id]))
-                  : current.filter((value) => value !== id),
-              )
-            }
-            onToggleAll={(checked) => {
-              const visible = filtered.map((ticket) => ticket.id);
-              setSelectedTickets((current) =>
-                checked
-                  ? Array.from(new Set([...current, ...visible]))
-                  : current.filter((id) => !visible.includes(id)),
-              );
-            }}
-          />
-        </Panel>
-
-        <div className="reg-wrap" role="region" aria-labelledby="dt-register-heading">
-          <div className="mb-2 px-1">
-            <h2 id="dt-register-heading" className="text-base font-extrabold tracking-tight">
-              Email Tracking Log
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              All incoming emails auto-fetch their DTI &amp; DTT, and every reply you send auto-fetches its DTO. Click a row to reply.
-            </p>
-          </div>
-          <DtRegister onReplyInInbox={startReply} onOpenEmailSettings={onOpenEmailSettings} />
-        </div>
-
-        <Panel className="min-w-0 overflow-hidden">
-          <PanelHead
-            title={
-              active
-                ? `${
-                    active.dtReference ? `${active.dtReference} · ` : ""
-                  }${active.subject}`
-                : "Select a ticket"
-            }
-            detail={
-              active
-                ? `${active.sender} · received ${formatDate(active.createdAt)}`
-                : "Ticket detail and response history"
-            }
-            action={
-              active && (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <select
-                    value={active.status}
-                    onChange={(event) =>
-                      update.mutate(
-                        {
-                          ticketId: active.id,
-                          data: {
-                            status: event.target.value as
-                              | "open"
-                              | "in-progress"
-                              | "resolved",
-                          },
-                        },
-                        { onSuccess: refresh },
-                      )
-                    }
-                    className="rounded-xl border border-input bg-background px-2.5 py-2 text-[10px] font-bold"
-                  >
-                    <option value="open">Open</option>
-                    <option value="in-progress">In progress</option>
-                    <option value="resolved">Resolved</option>
-                  </select>
-
-                  <select
-                    value={active.priority}
-                    onChange={(event) =>
-                      update.mutate(
-                        {
-                          ticketId: active.id,
-                          data: {
-                            priority: event.target.value as
-                              | "low"
-                              | "medium"
-                              | "high"
-                              | "urgent",
-                          },
-                        },
-                        { onSuccess: refresh },
-                      )
-                    }
-                    className="rounded-xl border border-input bg-background px-2.5 py-2 text-[10px] font-bold"
-                  >
-                    <option>low</option>
-                    <option>medium</option>
-                    <option>high</option>
-                    <option>urgent</option>
-                  </select>
-
-                  {active.trackUrl && (
-                    <a
-                      href={active.trackUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 px-3 py-2 text-[10px] font-extrabold text-primary hover:bg-primary/5"
-                    >
-                      <ExternalLink size={13} /> Customer Portal
-                    </a>
-                  )}
-
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      title="Delete ticket"
-                      disabled={deletingTicket}
-                      onClick={() => void deleteTickets([active.id])}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-destructive/20 text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                    >
-                      {deletingTicket ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <Trash2 size={14} />
-                      )}
-                    </button>
-                  )}
-                </div>
-              )
-            }
-          />
-
-          {!active ? (
-            <Empty
-              icon={ClipboardList}
-              title="No ticket selected"
-              detail="Choose a request from the queue to inspect the thread."
-            />
-          ) : (
-            <div className="flex min-h-[540px] flex-col">
-              <TicketAutomationPanel
-                key={active.id}
-                ticket={activeCustomer}
-                canEdit={isAdmin}
-                onChanged={() => void refresh()}
-              />
-              <div className="border-b border-border bg-muted/20 p-4">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Customer
-                    </p>
-                    <p className="mt-1 truncate text-xs font-extrabold">
-                      {activeCustomer.customerName ||
-                        activeCustomer.name ||
-                        active.sender ||
-                        "—"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Email
-                    </p>
-                    <p className="mt-1 truncate text-xs font-bold">
-                      {activeCustomer.customerEmail ||
-                        activeCustomer.email ||
-                        active.sender ||
-                        "—"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Company
-                    </p>
-                    <p className="mt-1 truncate text-xs font-bold">
-                      {activeCustomer.companyName ||
-                        activeCustomer.requesterCompany ||
-                        activeCustomer.company ||
-                        "—"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Phone
-                    </p>
-                    <p className="mt-1 truncate text-xs font-bold">
-                      {activeCustomer.phone || "—"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Customer Ticket
-                    </p>
-                    <p className="mt-1 truncate font-mono text-xs font-bold">
-                      {activeCustomer.vendorTicketNo ||
-                        activeCustomer.customerTicketNo ||
-                        "—"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      DTI / DTT
-                    </p>
-                    <p className="mt-1 truncate font-mono text-xs font-black text-primary">
-                      {[ticketRefs(active).dti, ticketRefs(active).dtt]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-b border-border bg-primary/[.03] px-4 py-3 sm:px-5">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px]">
-                  <span className="min-w-0">
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      From{" "}
-                    </span>
-                    <span className="font-bold">
-                      {activeCustomer.senderName
-                        ? `${activeCustomer.senderName} `
-                        : ""}
-                      {`<${activeCustomer.customerEmail || activeCustomer.sender || "unknown"}>`}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      Via{" "}
-                    </span>
-                    <span className="font-bold">
-                      {activeCustomer.inboundMailbox ||
-                        (activeCustomer.source === "auto-sync"
-                          ? "support inbox"
-                          : "logged manually")}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      Type{" "}
-                    </span>
-                    <span className="font-bold capitalize">
-                      {activeCustomer.requesterType || "other"}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      DTI{" "}
-                    </span>
-                    <span className="font-mono font-black text-primary">
-                      {ticketRefs(active).dti || "—"}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      DTT{" "}
-                    </span>
-                    <span className="font-mono font-black text-primary">
-                      {ticketRefs(active).dtt || "—"}
-                    </span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-1">
-                    <span className="font-black uppercase tracking-wider text-muted-foreground">
-                      DTO{" "}
-                    </span>
-                    {ticketRefs(activeCustomer).dtos.length ? (
-                      ticketRefs(activeCustomer).dtos.map((dto) => (
-                        <span
-                          key={dto}
-                          className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-extrabold text-primary"
-                        >
-                          {dto}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="font-bold text-muted-foreground">
-                        none yet — created automatically on first reply
-                      </span>
-                    )}
-                  </span>
-                  {Number(activeCustomer.followUpCount) > 0 && (
-                    <span className="rounded-full bg-warning/10 px-2 py-0.5 font-extrabold text-warning">
-                      {activeCustomer.followUpCount} follow-up
-                      {Number(activeCustomer.followUpCount) === 1 ? "" : "s"}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void navigator.clipboard.writeText(
-                        `${window.location.origin}${basePath}/tickets?ticket=${active.id}`,
-                      )
-                    }
-                    className="ml-auto rounded-lg border border-border px-2.5 py-1 text-[10px] font-extrabold hover:bg-muted"
-                  >
-                    Copy ticket link
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5">
-                <div className="max-w-full">
-                  <div className="ticket-message ticket-message-in">
-                    <div className="mb-2 flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-extrabold">
-                        {active.sender}
-                      </span>
-
-                      <span className="rounded-full bg-info/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-info">
-                        Customer
-                      </span>
-
-                      <span className="ml-auto text-[10px] text-muted-foreground">
-                        {formatDate(active.createdAt)}
-                      </span>
-                    </div>
-
-                    <p className="whitespace-pre-wrap break-words text-left text-sm leading-6">
-                      {active.body}
-                    </p>
-                    <AttachmentThumbs ticketId={active.id} />
-                  </div>
-
-                  {replies.data?.map((item) => (
-                    <div
-                      key={item.id}
-                      className="ticket-message ticket-message-out mt-3 ml-auto w-full max-w-[92%]"
-                    >
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-extrabold">
-                          {item.senderName}
-                        </span>
-
-                        <RoleBadge
-                          role={(item.senderRole ?? "member") as any}
-                        />
-
-                        {(item as any).dtoReference && (
-                          <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[9px] font-extrabold text-primary">
-                            {(item as any).dtoReference}
-                          </span>
-                        )}
-
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase ${
-                            item.deliveryStatus === "sent"
-                              ? "bg-success/10 text-success"
-                              : "bg-destructive/10 text-destructive"
-                          }`}
-                        >
-                          {item.deliveryStatus}
-                        </span>
-
-                        <span className="ml-auto text-[10px] text-muted-foreground">
-                          {formatDate(item.sentAt)}
-                        </span>
-                      </div>
-
-                      <p className="whitespace-pre-wrap break-words text-sm leading-6">
-                        {item.body}
-                      </p>
-
-                      {item.deliveryMessage &&
-                        item.deliveryStatus !== "sent" && (
-                          <p className="mt-2 text-[10px] font-bold text-destructive">
-                            {item.deliveryMessage}
-                          </p>
-                        )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div ref={composerRef} id="inbox-composer" className="border-t border-border bg-card p-4 scroll-mt-24">
-                {active.dtReference ? (
-                  <ResponsiveEmailReplyEditor
-                    key={active.id}
-                    dtReference={active.dtReference}
-                    vendor={active.sender}
-                    issueType={active.subject}
-                    toAddress={replyRecipient}
-                    fromAddress={emailConfig.data?.email}
-                    initialSubject={String(
-                      activeCustomer.originalSubject ?? active.subject ?? "",
-                    )}
-                    sender={{
-                      name: String(me?.name ?? "NOC Operator"),
-                      designation: String(
-                        (me as any)?.designation ?? "NOC Engineer",
-                      ),
-                      department: String(
-                        (me as any)?.department ?? `${companyName} NOC Department`,
-                      ),
-                      email: String(me?.email ?? ""),
-                      logoUrl: (() => {
-                        const resolved = resolveBrandLogo(orgSettings?.logoUrl);
-                        return resolved.startsWith("/") ? `${window.location.origin}${resolved}` : resolved;
-                      })(),
-                    }}
-                    initialHtml={
-                      reply
-                        ? `<p>${reply
-                            .replaceAll("&", "&amp;")
-                            .replaceAll("<", "&lt;")
-                            .replaceAll(">", "&gt;")}</p>`
-                        : undefined
-                    }
-                    onSend={sendReply}
-                  />
-                ) : (
-                  <div className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
-                    This older ticket has no DTI reference yet. Refresh the
-                    inbox to assign one before sending a customer reply.
-                  </div>
-                )}
-
-                {!!templates.data?.length && (
-                  <div className="mt-3">
-                    <p className="mb-2 text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                      Quick reply templates
-                    </p>
-
-                    <div className="flex flex-wrap gap-2">
-                      {templates.data.map((template) => (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => setReply(fillMacro(template.body, { customer: firstName(active.sender), ref: active.dtReference, subject: active.subject, agent: macroMe?.name }))}
-                          className="rounded-full border border-border px-3 py-1.5 text-[10px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                        >
-                          {template.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </Panel>
-
-      </div>
-    </div>
-  );
-}
+// Consolidated: legacy TicketsPanel removed; TicketCommandCenter handles all support ticketing.
 
 function TicketIdGeneratorPanel() {
   const [mode, setMode] = useState<"dti" | "dto">("dti");
@@ -3891,42 +2615,61 @@ function TemplatesPanel() {
 }
 
 function Support() {
+  const me = useCurrentMember();
+  const isStaff = useIsAdmin();
+  const role = String(me?.role ?? "member");
+  const isReadOnlyRole = role === "read_only_member" || role === "ceo" || role === "director";
+
   const [tab, setTab] = useState<
     "tickets" | "templates" | "generator" | "management" | "settings"
   >("tickets");
+
+  const availableTabs = (
+    [
+      ["tickets", "Ticket Command Center", ClipboardList],
+      ...(!isReadOnlyRole ? [["templates", "Reply templates", Copy] as const] : []),
+      ...(isStaff ? [["generator", "DT Generator", Hash] as const] : []),
+      ["management", "Ticket Management", Activity],
+      ...(isStaff ? [["settings", "Email settings", Mail] as const] : []),
+    ] as const
+  );
+
+  const activeTab = availableTabs.some(([v]) => v === tab) ? tab : "tickets";
+
   return (
     <>
       <PageIntro
-        eyebrow="Support operations · live inbox"
-        title="Support center"
-        detail="One place to manage incoming email, tickets, replies, templates, and delivery settings without hunting through separate screens."
+        eyebrow="Support operations · beyond-enterprise command center"
+        title="Support & Ticketing Hub"
+        detail="Unified 3-pane omnichannel desk, Kanban board, high-density SLA grid, AI Copilot triage, parent-child incident linking, and live CSAT observatory."
       />
-      <div className="mb-5 grid gap-2 rounded-2xl border border-border bg-card p-2 sm:grid-cols-2 xl:grid-cols-4">
-        {(
-          [
-            ["tickets", "Inbox & tickets", ClipboardList],
-            ["templates", "Reply templates", Copy],
-            ["generator", "DT Generator", Hash],
-            ["management", "Ticket Management", Activity],
-            ["settings", "Email settings", Mail],
-          ] as const
-        ).map(([value, label, Icon]) => (
+      <div className="mb-4 flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1.5">
+        {availableTabs.map(([value, label, Icon]) => (
           <button
             key={value}
             onClick={() => setTab(value)}
-            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-extrabold transition ${tab === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"}`}
+            className={`flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
+              activeTab === value
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
           >
             <Icon size={14} /> {label}
           </button>
         ))}
       </div>
-      {tab === "tickets" ? (
-        <TicketsPanel onOpenEmailSettings={() => setTab("settings")} />
-      ) : tab === "templates" ? (
+      {activeTab === "tickets" ? (
+        <Suspense fallback={<AuthLoading />}>
+          <TicketCommandCenter
+            member={me ? { id: me.id, name: me.name, email: me.email, role: me.role } : null}
+            onOpenEmailSettings={isStaff ? () => setTab("settings") : undefined}
+          />
+        </Suspense>
+      ) : activeTab === "templates" ? (
         <TemplatesPanel />
-      ) : tab === "generator" ? (
+      ) : activeTab === "generator" ? (
         <TicketIdGeneratorPanel />
-      ) : tab === "management" ? (
+      ) : activeTab === "management" ? (
         <ManagementCenter />
       ) : (
         <EmailSetupPanel />
@@ -6583,6 +5326,27 @@ function ExecutiveOnly({ children }: { children: React.ReactNode }) {
   return isExecViewer(member?.role) || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
 }
 
+/** Direction Center: CEO and Director Operations only (matches backend DIRECTION_ROLES). */
+function DirectionOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
+}
+
+/** Employee self-service routes unavailable to read_only_member accounts. */
+function EmployeeOnly({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "read_only_member" ? <NotFound /> : <>{children}</>;
+}
+
+/** Share with CEO is unavailable to read-only members and the CEO themselves. */
+function ShareWithCeoGate({ children }: { children: React.ReactNode }) {
+  const { member, isLoading } = useCurrentMemberState();
+  if (isLoading) return <AuthLoading />;
+  return member?.role === "read_only_member" || member?.role === "ceo" ? <NotFound /> : <>{children}</>;
+}
+
 /** Performance Intelligence: the CEO and Director Operations only (the API enforces the same rule; this only hides the page). */
 function PerformanceOnly({ children }: { children: React.ReactNode }) {
   const { member, isLoading } = useCurrentMemberState();
@@ -7065,13 +5829,11 @@ function AppRouter() {
           path="/direction-center"
           component={() => (
             <ProtectedPage>
-              <FinanceOnly>
-                <HrOnly>
-                  <Suspense fallback={<AuthLoading />}>
-                    <DirectionCenterPage />
-                  </Suspense>
-                </HrOnly>
-              </FinanceOnly>
+              <DirectionOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <DirectionCenterPage />
+                </Suspense>
+              </DirectionOnly>
             </ProtectedPage>
           )}
         />
@@ -7079,9 +5841,11 @@ function AppRouter() {
           path="/my-pay"
           component={() => (
             <ProtectedPage>
-              <Suspense fallback={<AuthLoading />}>
-                <MyPayPage />
-              </Suspense>
+              <EmployeeOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <MyPayPage />
+                </Suspense>
+              </EmployeeOnly>
             </ProtectedPage>
           )}
         />
@@ -7145,9 +5909,11 @@ function AppRouter() {
           path="/share-with-ceo"
           component={() => (
             <ProtectedPage>
-              <Suspense fallback={<AuthLoading />}>
-                <ShareWithCeo />
-              </Suspense>
+              <ShareWithCeoGate>
+                <Suspense fallback={<AuthLoading />}>
+                  <ShareWithCeo />
+                </Suspense>
+              </ShareWithCeoGate>
             </ProtectedPage>
           )}
         />
@@ -7348,6 +6114,14 @@ function AppRouter() {
         <Route
           path="/portal/track/:token"
           component={({ params }) => <PortalTrack token={params.token} />}
+        />
+        <Route
+          path="/ticket-track/:token"
+          component={({ params }) => (
+            <Suspense fallback={<AuthLoading />}>
+              <PublicTicketCsatPage token={params.token} />
+            </Suspense>
+          )}
         />
         <Route component={NotFound} />
       </Switch>
