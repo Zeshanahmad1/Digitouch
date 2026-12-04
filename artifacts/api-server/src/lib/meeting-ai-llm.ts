@@ -1,24 +1,30 @@
 // artifacts/api-server/src/lib/meeting-ai-llm.ts
 /**
  * Optional LLM layer for translation, quick answers, summary polishing and assistant chat.
- * Powered primarily by Google GenAI (Gemini) with graceful fallback to Anthropic if configured.
- * Every call has a hard timeout and returns null on ANY failure, so the meeting and assistant
- * keep working reliably with offline heuristics in meeting-ai-core.ts. Nothing here ever throws.
+ * Powered primarily by Google GenAI (Gemini 4 Hydrogen / Carbon) with graceful fallback to Anthropic if configured.
+ * Every call has a hard timeout and handles failures gracefully without throwing.
  */
-import { ai } from "./gemini";
+import {
+  classifyGeminiError,
+  DEEP_GEMINI_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  getGeminiClient,
+  isGeminiConfigured,
+  type ClassifiedGeminiError,
+} from "./gemini";
 import { logger } from "./logger";
 import { makeSseParser } from "./sse-parse";
+import { parseGeminiGrounding, parseGeminiSearchQueries, type WebSource } from "./web-search-core";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
 
 export function llmEnabled(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
+  return Boolean(isGeminiConfigured() || process.env.ANTHROPIC_API_KEY?.trim());
 }
 
 export function meetingAiModel(): string {
-  if (process.env.GEMINI_API_KEY?.trim()) return DEFAULT_GEMINI_MODEL;
+  if (isGeminiConfigured()) return DEFAULT_GEMINI_MODEL;
   return process.env.MEETING_AI_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL;
 }
 
@@ -28,24 +34,32 @@ async function complete(args: {
   maxTokens: number;
   timeoutMs: number;
   responseMimeType?: string;
+  model?: string;
+  anthropicOnly?: boolean;
 }): Promise<string | null> {
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  if (!args.anthropicOnly && isGeminiConfigured()) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), args.timeoutMs);
     try {
-      const response = await ai.models.generateContent({
-        model: DEFAULT_GEMINI_MODEL,
+      const client = getGeminiClient();
+      const response = await client.models.generateContent({
+        model: args.model || DEFAULT_GEMINI_MODEL,
         contents: args.prompt,
         config: {
           systemInstruction: args.system,
           maxOutputTokens: args.maxTokens,
+          abortSignal: controller.signal,
           ...(args.responseMimeType ? { responseMimeType: args.responseMimeType } : {}),
         },
       });
       const text = response.text?.trim() || null;
       if (text) return text;
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Gemini AI LLM request failed");
+      const classified = classifyGeminiError(err);
+      logger.warn(
+        { code: classified.code, status: classified.status, model: args.model || DEFAULT_GEMINI_MODEL },
+        "Gemini AI LLM request failed",
+      );
     } finally {
       clearTimeout(timer);
     }
@@ -138,14 +152,155 @@ export async function polishSummary(transcript: string): Promise<{
 }
 
 /** General short answer for the in-app assistant. Null when no key is set or the call fails. */
-export function askAssistantLLM(question: string, context: string): Promise<string | null> {
+export function askAssistantLLM(
+  question: string,
+  context: string,
+  opts?: { anthropicOnly?: boolean },
+): Promise<string | null> {
   return complete({
     system:
-      "You are the built-in assistant of a NOC / ticketing web app. Answer briefly (max 6 lines) in the user's language (English or Roman Urdu). Use only the provided context for facts about the user's data; if unknown, say so. Never invent ticket numbers. For \"where is …\" or \"how do I jump to …\" questions, answer from the app page list and keyboard shortcuts in the context.",
-    prompt: `Context:\n${context.slice(0, 5000)}\n\nQuestion: ${question.slice(0, 500)}`,
-    maxTokens: 500,
-    timeoutMs: 12000,
+      "You are the Digi-Touch Intelligent NOC & Operations Assistant. Answer clearly and concisely in the user's language (English or Roman Urdu). Use concise markdown bullets and **bold** for metrics, ticket refs, or page names. Use only the provided context for facts about the user's internal data; never invent ticket numbers. For 'where is ...' or 'how do I jump to ...' questions, use the app page list and keyboard shortcuts from the context.",
+    prompt: `Context:\n${context.slice(0, 6000)}\n\nQuestion: ${question.slice(0, 500)}`,
+    maxTokens: 700,
+    timeoutMs: 15000,
+    anthropicOnly: opts?.anthropicOnly,
   });
+}
+
+export type AssistantGeminiReply = {
+  text: string;
+  model: string;
+  engine: "gemini" | "gemini-search";
+  sources: WebSource[];
+  searchQueries: string[];
+};
+
+export type AssistantGeminiResult =
+  | { ok: true; reply: AssistantGeminiReply }
+  | { ok: false; error: ClassifiedGeminiError };
+
+/**
+ * Rich multi-turn Gemini assistant call supporting deep reasoning (with automatic fallback
+ * from paid deep model to gemini-4-hydrogen if a free-tier key is used) and live Google Search Grounding.
+ * Returns structured error details instead of masking invalid-key failures.
+ */
+export async function askAssistantWithGeminiDetailed(args: {
+  question: string;
+  context: string;
+  history?: Array<{ from: "me" | "bot"; text: string }>;
+  useWebSearch?: boolean;
+  deep?: boolean;
+  timeoutMs?: number;
+}): Promise<AssistantGeminiResult | null> {
+  if (!isGeminiConfigured()) return null;
+
+  const primaryModel = args.deep && !args.useWebSearch ? DEEP_GEMINI_MODEL : DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = [
+    "You are the Digi-Touch Operations AI Assistant inside a telecom NOC, messaging assurance, carrier routing, finance, HR, and ticketing command center.",
+    "Reply in the same language the user uses (English or Roman Urdu).",
+    "Format answers cleanly with concise markdown (**bold**, bullet points, or short numbered steps) so engineers can scan them fast.",
+    "Use the provided live workspace context strictly for internal tickets, tasks, alarms, and app navigation. Never invent internal ticket refs or customer records.",
+    args.useWebSearch
+      ? "Google Search grounding is ACTIVE: use live web search to verify external telecom standards, SMPP/SIP/BGP diagnostics, vendor docs, carrier rules, or current facts, and summarize clearly."
+      : "If asked where a screen is, cite the exact page name and keyboard shortcut from the context.",
+  ].join(" ");
+
+  const turns = (args.history ?? []).slice(-6).map((h) => ({
+    role: h.from === "me" ? ("user" as const) : ("model" as const),
+    parts: [{ text: h.text.slice(0, 500) }],
+  }));
+
+  const userTurn = {
+    role: "user" as const,
+    parts: [
+      {
+        text: `Live Workspace Context:\n${args.context.slice(0, 6000)}\n\nUser Message:\n${args.question.slice(0, 600)}`,
+      },
+    ],
+  };
+
+  const runModel = async (model: string): Promise<AssistantGeminiResult> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), args.timeoutMs ?? 25_000);
+    try {
+      const client = getGeminiClient();
+      const response = await client.models.generateContent({
+        model,
+        contents: [...turns, userTurn],
+        config: {
+          systemInstruction,
+          maxOutputTokens: args.deep ? 1400 : 900,
+          abortSignal: controller.signal,
+          ...(args.useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
+        },
+      });
+      const text = (response.text ?? "").trim();
+      if (!text) {
+        return {
+          ok: false,
+          error: {
+            code: "UNKNOWN",
+            status: 502,
+            userMessage: "The Gemini service returned an empty response.",
+            rawMessage: "Empty Gemini text response",
+          },
+        };
+      }
+      const candidate = response.candidates?.[0];
+      const sources = args.useWebSearch ? parseGeminiGrounding(candidate) : [];
+      const searchQueries = args.useWebSearch ? parseGeminiSearchQueries(candidate) : [];
+      return {
+        ok: true,
+        reply: {
+          text,
+          model,
+          engine: args.useWebSearch ? "gemini-search" : "gemini",
+          sources,
+          searchQueries,
+        },
+      };
+    } catch (err) {
+      return { ok: false, error: classifyGeminiError(err) };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let res = await runModel(primaryModel);
+  if (
+    !res.ok &&
+    primaryModel !== DEFAULT_GEMINI_MODEL &&
+    (res.error.code === "NOT_FOUND" ||
+      res.error.code === "PERMISSION_DENIED" ||
+      res.error.code === "RESOURCE_EXHAUSTED")
+  ) {
+    logger.warn(
+      { code: res.error.code, fromModel: primaryModel, toModel: DEFAULT_GEMINI_MODEL },
+      "Paid deep Gemini model unavailable for key; falling back to default model",
+    );
+    res = await runModel(DEFAULT_GEMINI_MODEL);
+  }
+
+  if (!res.ok) {
+    logger.warn(
+      { code: res.error.code, status: res.error.status, model: primaryModel },
+      "askAssistantWithGemini failed",
+    );
+  }
+  return res;
+}
+
+export async function askAssistantWithGemini(args: {
+  question: string;
+  context: string;
+  history?: Array<{ from: "me" | "bot"; text: string }>;
+  useWebSearch?: boolean;
+  deep?: boolean;
+  timeoutMs?: number;
+}): Promise<AssistantGeminiReply | null> {
+  const res = await askAssistantWithGeminiDetailed(args);
+  return res && res.ok ? res.reply : null;
 }
 
 /**
@@ -157,14 +312,18 @@ export async function streamComplete(
   args: { system: string; prompt: string; maxTokens: number; timeoutMs?: number },
   onDelta: (text: string) => void,
 ): Promise<boolean> {
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  if (isGeminiConfigured()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), args.timeoutMs ?? 90_000);
     try {
-      const responseStream = await ai.models.generateContentStream({
+      const client = getGeminiClient();
+      const responseStream = await client.models.generateContentStream({
         model: DEFAULT_GEMINI_MODEL,
         contents: args.prompt,
         config: {
           systemInstruction: args.system,
           maxOutputTokens: args.maxTokens,
+          abortSignal: controller.signal,
         },
       });
       let emitted = false;
@@ -176,7 +335,10 @@ export async function streamComplete(
       }
       return emitted;
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Gemini AI stream failed");
+      const classified = classifyGeminiError(err);
+      logger.warn({ code: classified.code, status: classified.status }, "Gemini AI stream failed");
+    } finally {
+      clearTimeout(timer);
     }
   }
 

@@ -190,6 +190,259 @@ export const ticketCsatTable = pgTable(
   ],
 );
 
+export const tenantsTable = pgTable(
+  "tenants",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    plan: text("plan").notNull().default("starter"),
+    adminEmail: text("admin_email").notNull(),
+    status: text("status").notNull().default("provisioning"),
+    template: text("template").notNull().default("clean"),
+    domain: text("domain").notNull().default(""),
+    routeUrl: text("route_url").notNull().default(""),
+    executionMode: text("execution_mode").notNull().default("simulated"),
+    idleSleepMinutes: integer("idle_sleep_minutes").notNull().default(30),
+    wakeOnRequest: boolean("wake_on_request").notNull().default(true),
+    sleepSchedule: jsonb("sleep_schedule").$type<Record<string, unknown>>().notNull().default({}),
+    lastActivityAt: timestamp("last_activity_at").defaultNow().notNull(),
+    orgRecordId: integer("org_record_id"),
+    isDefaultLive: boolean("is_default_live").notNull().default(false),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("tenants_slug_idx").on(table.slug),
+    index("tenants_status_idx").on(table.status),
+  ],
+);
+
+export const firewallProfilesTable = pgTable(
+  "firewall_profiles",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull(),
+    name: text("name").notNull(),
+    mode: text("mode").notNull().default("simulated"),
+    defaultPolicy: text("default_policy").notNull().default("deny"),
+    cloudflareOnly443: boolean("cloudflare_only_443").notNull().default(true),
+    panicMode: boolean("panic_mode").notNull().default(false),
+    desiredRules: jsonb("desired_rules").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    appliedRules: jsonb("applied_rules").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    desiredHash: text("desired_hash").notNull().default(""),
+    appliedHash: text("applied_hash").notNull().default(""),
+    driftDetected: boolean("drift_detected").notNull().default(false),
+    driftDetails: jsonb("drift_details").$type<Record<string, unknown>>().notNull().default({}),
+    verifiedActive: boolean("verified_active").notNull().default(false),
+    lastVerifiedAt: timestamp("last_verified_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("firewall_profiles_tenant_idx").on(table.tenantId),
+  ],
+);
+
+export const serversTable = pgTable(
+  "servers",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull(),
+    firewallProfileId: integer("firewall_profile_id"),
+    containerName: text("container_name").notNull(),
+    networkName: text("network_name").notNull(),
+    internalIp: text("internal_ip").notNull().default(""),
+    hostPort: integer("host_port").notNull().default(0),
+    cpuLimit: text("cpu_limit").notNull().default("1.0"),
+    memoryLimitMb: integer("memory_limit_mb").notNull().default(512),
+    storageLimitGb: integer("storage_limit_gb").notNull().default(10),
+    state: text("state").notNull().default("pending"),
+    healthStatus: text("health_status").notNull().default("unknown"),
+    mode: text("mode").notNull().default("simulated"),
+    cpuPercent: doublePrecision("cpu_percent").notNull().default(0),
+    memoryUsedMb: integer("memory_used_mb").notNull().default(0),
+    uptimeSeconds: integer("uptime_seconds").notNull().default(0),
+    lastHealthCheckAt: timestamp("last_health_check_at"),
+    lastStateChangeAt: timestamp("last_state_change_at").defaultNow().notNull(),
+    agentHostId: text("agent_host_id").notNull().default(""),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("servers_tenant_idx").on(table.tenantId),
+    index("servers_state_idx").on(table.state),
+  ],
+);
+
+export const deploymentsTable = pgTable(
+  "deployments",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull(),
+    serverId: integer("server_id"),
+    firewallProfileId: integer("firewall_profile_id"),
+    action: text("action").notNull().default("deploy"),
+    mode: text("mode").notNull().default("simulated"),
+    state: text("state").notNull().default("pending"),
+    steps: jsonb("steps").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    rollbackReason: text("rollback_reason").notNull().default(""),
+    initiatedById: integer("initiated_by_id"),
+    initiatedByEmail: text("initiated_by_email").notNull().default(""),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    finishedAt: timestamp("finished_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("deployments_tenant_idx").on(table.tenantId, table.createdAt),
+  ],
+);
+
+export const infraEventsTable = pgTable(
+  "infra_events",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id"),
+    serverId: integer("server_id"),
+    deploymentId: integer("deployment_id"),
+    actorId: integer("actor_id"),
+    actorEmail: text("actor_email").notNull().default(""),
+    eventType: text("event_type").notNull(),
+    severity: text("severity").notNull().default("info"),
+    mode: text("mode").notNull().default("simulated"),
+    message: text("message").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("infra_events_tenant_idx").on(table.tenantId, table.createdAt),
+    index("infra_events_type_idx").on(table.eventType),
+  ],
+);
+
+export const securityLogsTable = pgTable(
+  "security_logs",
+  {
+    id: serial("id").primaryKey(),
+    ip: text("ip").notNull(),
+    country: text("country").notNull().default("ZZ"),
+    method: text("method").notNull().default("GET"),
+    path: text("path").notNull(),
+    tenantId: integer("tenant_id"),
+    tenantSlug: text("tenant_slug").notNull().default(""),
+    threatType: text("threat_type").notNull().default("suspicious_request"),
+    blockedReason: text("blocked_reason").notNull().default(""),
+    severity: text("severity").notNull().default("warning"),
+    userAgent: text("user_agent").notNull().default(""),
+    payloadSnippet: text("payload_snippet").notNull().default(""),
+    actionTaken: text("action_taken").notNull().default("blocked"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("security_logs_ip_idx").on(table.ip),
+    index("security_logs_threat_idx").on(table.threatType),
+    index("security_logs_created_idx").on(table.createdAt),
+  ],
+);
+
+export const bannedIpsTable = pgTable(
+  "banned_ips",
+  {
+    id: serial("id").primaryKey(),
+    ipOrCidr: text("ip_or_cidr").notNull(),
+    ruleType: text("rule_type").notNull().default("ban"),
+    reason: text("reason").notNull().default("Manual block"),
+    threatCount: integer("threat_count").notNull().default(1),
+    expiresAt: timestamp("expires_at"),
+    createdById: integer("created_by_id"),
+    createdByEmail: text("created_by_email").notNull().default("cloud-admin"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("banned_ips_cidr_idx").on(table.ipOrCidr),
+    index("banned_ips_active_idx").on(table.active),
+  ],
+);
+
+export const organizationRoutesTable = pgTable(
+  "organization_routes",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull(),
+    slug: text("slug").notNull(),
+    appTitle: text("app_title").notNull().default(""),
+    appDescription: text("app_description").notNull().default(""),
+    domain: text("domain").notNull().default(""),
+    customDomain: text("custom_domain").notNull().default(""),
+    domainVerified: boolean("domain_verified").notNull().default(false),
+    domainVerificationToken: text("domain_verification_token").notNull().default(""),
+    sslStatus: text("ssl_status").notNull().default("pending"),
+    routeUrl: text("route_url").notNull(),
+    pathPrefix: text("path_prefix").notNull().default(""),
+    targetPort: integer("target_port").notNull().default(80),
+    status: text("status").notNull().default("active"),
+    visibility: text("visibility").notNull().default("public"),
+    published: boolean("published").notNull().default(true),
+    searchable: boolean("searchable").notNull().default(true),
+    accessPasscodeHash: text("access_passcode_hash").notNull().default(""),
+    version: integer("version").notNull().default(1),
+    deployedAt: timestamp("deployed_at").defaultNow().notNull(),
+    rateLimitRpm: integer("rate_limit_rpm").notNull().default(120),
+    lockdown: boolean("lockdown").notNull().default(false),
+    activeConnections: integer("active_connections").notNull().default(0),
+    requestCount: integer("request_count").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("organization_routes_slug_idx").on(table.slug),
+    index("organization_routes_tenant_idx").on(table.tenantId),
+  ],
+);
+
+export const firewallConfigTable = pgTable(
+  "firewall_config",
+  {
+    id: serial("id").primaryKey(),
+    globalLockdown: boolean("global_lockdown").notNull().default(false),
+    lockdownMessage: text("lockdown_message").notNull().default("Server is under emergency lockdown. Cloud Administrators only."),
+    strictnessLevel: text("strictness_level").notNull().default("high"),
+    rateLimitRpm: integer("rate_limit_rpm").notNull().default(1000),
+    burstLimit: integer("burst_limit").notNull().default(300),
+    sqliProtection: boolean("sqli_protection").notNull().default(true),
+    xssProtection: boolean("xss_protection").notNull().default(true),
+    geoBlockEnabled: boolean("geo_block_enabled").notNull().default(false),
+    blockedCountries: jsonb("blocked_countries").$type<string[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+);
+
+export const firewallPoliciesTable = pgTable(
+  "firewall_policies",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    sourceZone: text("source_zone").notNull().default("trust"),
+    destZone: text("dest_zone").notNull().default("untrust"),
+    sourceIp: text("source_ip").notNull().default("any"),
+    destIp: text("dest_ip").notNull().default("any"),
+    servicePort: text("service_port").notNull().default("any"),
+    action: text("action").notNull().default("allow"),
+    description: text("description").notNull().default(""),
+    hitCount: integer("hit_count").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("firewall_policies_active_idx").on(table.active),
+  ],
+);
+
 export type OperationRecord = typeof operationRecordsTable.$inferSelect;
 export type NewOperationRecord = typeof operationRecordsTable.$inferInsert;
 export type TicketRecord = typeof ticketsTable.$inferSelect;
@@ -199,6 +452,16 @@ export type TicketLinkRecord = typeof ticketLinksTable.$inferSelect;
 export type TicketMacroRecord = typeof ticketMacrosTable.$inferSelect;
 export type TicketSavedViewRecord = typeof ticketSavedViewsTable.$inferSelect;
 export type TicketCsatRecord = typeof ticketCsatTable.$inferSelect;
+export type TenantRecord = typeof tenantsTable.$inferSelect;
+export type FirewallProfileRecord = typeof firewallProfilesTable.$inferSelect;
+export type ServerRecord = typeof serversTable.$inferSelect;
+export type DeploymentRecord = typeof deploymentsTable.$inferSelect;
+export type InfraEventRecord = typeof infraEventsTable.$inferSelect;
+export type SecurityLogRecord = typeof securityLogsTable.$inferSelect;
+export type BannedIpRecord = typeof bannedIpsTable.$inferSelect;
+export type OrganizationRouteRecord = typeof organizationRoutesTable.$inferSelect;
+export type FirewallConfigRecord = typeof firewallConfigTable.$inferSelect;
+export type FirewallPolicyRecord = typeof firewallPoliciesTable.$inferSelect;
 
 type AnyRow = Record<string, unknown> & {
   id: number;
@@ -215,6 +478,16 @@ const ALL_TABLES = [
   ticketMacrosTable,
   ticketSavedViewsTable,
   ticketCsatTable,
+  tenantsTable,
+  firewallProfilesTable,
+  serversTable,
+  deploymentsTable,
+  infraEventsTable,
+  securityLogsTable,
+  bannedIpsTable,
+  organizationRoutesTable,
+  firewallConfigTable,
+  firewallPoliciesTable,
 ] as const;
 
 function resolveTableMeta(tableObj: unknown): {
@@ -508,7 +781,15 @@ let usingPostgres = false;
 
 if (isRealDatabaseUrl(process.env.DATABASE_URL)) {
   try {
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL.trim() });
+    const connStr = process.env.DATABASE_URL.trim();
+    const isLocalPg = connStr.includes("localhost") || connStr.includes("127.0.0.1") || connStr.includes("sslmode=disable");
+    const pool = new Pool({
+      connectionString: connStr,
+      max: 20,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      ...(isLocalPg ? {} : { ssl: { rejectUnauthorized: false } }),
+    });
     dbInstance = drizzle(pool, {
       schema: {
         operationRecordsTable,
@@ -519,6 +800,16 @@ if (isRealDatabaseUrl(process.env.DATABASE_URL)) {
         ticketMacrosTable,
         ticketSavedViewsTable,
         ticketCsatTable,
+        tenantsTable,
+        firewallProfilesTable,
+        serversTable,
+        deploymentsTable,
+        infraEventsTable,
+        securityLogsTable,
+        bannedIpsTable,
+        organizationRoutesTable,
+        firewallConfigTable,
+        firewallPoliciesTable,
       },
     });
     usingPostgres = true;
@@ -684,6 +975,234 @@ export async function ensureTicketSchema(): Promise<void> {
     ` as unknown as Parameters<typeof dbInstance.execute>[0]);
   } catch (err) {
     console.warn("[AI Studio] Ticket schema auto-ensure skipped:", err);
+  }
+}
+
+let ensuredInfraPg = false;
+export async function ensureInfraSchema(): Promise<void> {
+  if (!usingPostgres || ensuredInfraPg) return;
+  ensuredInfraPg = true;
+  try {
+    await dbInstance.execute(`
+      CREATE TABLE IF NOT EXISTS "tenants" (
+        "id" serial PRIMARY KEY,
+        "name" text NOT NULL,
+        "slug" text NOT NULL UNIQUE,
+        "plan" text NOT NULL DEFAULT 'starter',
+        "admin_email" text NOT NULL,
+        "status" text NOT NULL DEFAULT 'provisioning',
+        "template" text NOT NULL DEFAULT 'clean',
+        "domain" text NOT NULL DEFAULT '',
+        "route_url" text NOT NULL DEFAULT '',
+        "execution_mode" text NOT NULL DEFAULT 'simulated',
+        "idle_sleep_minutes" integer NOT NULL DEFAULT 30,
+        "wake_on_request" boolean NOT NULL DEFAULT true,
+        "sleep_schedule" jsonb NOT NULL DEFAULT '{}'::jsonb,
+        "last_activity_at" timestamp NOT NULL DEFAULT now(),
+        "org_record_id" integer,
+        "is_default_live" boolean NOT NULL DEFAULT false,
+        "metadata" jsonb NOT NULL DEFAULT '{}'::jsonb,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "tenants_slug_idx" ON "tenants" ("slug");
+      CREATE INDEX IF NOT EXISTS "tenants_status_idx" ON "tenants" ("status");
+
+      CREATE TABLE IF NOT EXISTS "firewall_profiles" (
+        "id" serial PRIMARY KEY,
+        "tenant_id" integer NOT NULL,
+        "name" text NOT NULL,
+        "mode" text NOT NULL DEFAULT 'simulated',
+        "default_policy" text NOT NULL DEFAULT 'deny',
+        "cloudflare_only_443" boolean NOT NULL DEFAULT true,
+        "panic_mode" boolean NOT NULL DEFAULT false,
+        "desired_rules" jsonb NOT NULL DEFAULT '[]'::jsonb,
+        "applied_rules" jsonb NOT NULL DEFAULT '[]'::jsonb,
+        "desired_hash" text NOT NULL DEFAULT '',
+        "applied_hash" text NOT NULL DEFAULT '',
+        "drift_detected" boolean NOT NULL DEFAULT false,
+        "drift_details" jsonb NOT NULL DEFAULT '{}'::jsonb,
+        "verified_active" boolean NOT NULL DEFAULT false,
+        "last_verified_at" timestamp,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "firewall_profiles_tenant_idx" ON "firewall_profiles" ("tenant_id");
+
+      CREATE TABLE IF NOT EXISTS "servers" (
+        "id" serial PRIMARY KEY,
+        "tenant_id" integer NOT NULL,
+        "firewall_profile_id" integer,
+        "container_name" text NOT NULL,
+        "network_name" text NOT NULL,
+        "internal_ip" text NOT NULL DEFAULT '',
+        "host_port" integer NOT NULL DEFAULT 0,
+        "cpu_limit" text NOT NULL DEFAULT '1.0',
+        "memory_limit_mb" integer NOT NULL DEFAULT 512,
+        "storage_limit_gb" integer NOT NULL DEFAULT 10,
+        "state" text NOT NULL DEFAULT 'pending',
+        "health_status" text NOT NULL DEFAULT 'unknown',
+        "mode" text NOT NULL DEFAULT 'simulated',
+        "cpu_percent" doublePrecision NOT NULL DEFAULT 0,
+        "memory_used_mb" integer NOT NULL DEFAULT 0,
+        "uptime_seconds" integer NOT NULL DEFAULT 0,
+        "last_health_check_at" timestamp,
+        "last_state_change_at" timestamp NOT NULL DEFAULT now(),
+        "agent_host_id" text NOT NULL DEFAULT '',
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "servers_tenant_idx" ON "servers" ("tenant_id");
+      CREATE INDEX IF NOT EXISTS "servers_state_idx" ON "servers" ("state");
+
+      CREATE TABLE IF NOT EXISTS "deployments" (
+        "id" serial PRIMARY KEY,
+        "tenant_id" integer NOT NULL,
+        "server_id" integer,
+        "firewall_profile_id" integer,
+        "action" text NOT NULL DEFAULT 'deploy',
+        "mode" text NOT NULL DEFAULT 'simulated',
+        "state" text NOT NULL DEFAULT 'pending',
+        "steps" jsonb NOT NULL DEFAULT '[]'::jsonb,
+        "rollback_reason" text NOT NULL DEFAULT '',
+        "initiated_by_id" integer,
+        "initiated_by_email" text NOT NULL DEFAULT '',
+        "started_at" timestamp NOT NULL DEFAULT now(),
+        "finished_at" timestamp,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "deployments_tenant_idx" ON "deployments" ("tenant_id", "created_at");
+
+      CREATE TABLE IF NOT EXISTS "infra_events" (
+        "id" serial PRIMARY KEY,
+        "tenant_id" integer,
+        "server_id" integer,
+        "deployment_id" integer,
+        "actor_id" integer,
+        "actor_email" text NOT NULL DEFAULT '',
+        "event_type" text NOT NULL,
+        "severity" text NOT NULL DEFAULT 'info',
+        "mode" text NOT NULL DEFAULT 'simulated',
+        "message" text NOT NULL,
+        "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "infra_events_tenant_idx" ON "infra_events" ("tenant_id", "created_at");
+      CREATE INDEX IF NOT EXISTS "infra_events_type_idx" ON "infra_events" ("event_type");
+
+      CREATE TABLE IF NOT EXISTS "security_logs" (
+        "id" serial PRIMARY KEY,
+        "ip" text NOT NULL,
+        "country" text NOT NULL DEFAULT 'ZZ',
+        "method" text NOT NULL DEFAULT 'GET',
+        "path" text NOT NULL,
+        "tenant_id" integer,
+        "tenant_slug" text NOT NULL DEFAULT '',
+        "threat_type" text NOT NULL DEFAULT 'suspicious_request',
+        "blocked_reason" text NOT NULL DEFAULT '',
+        "severity" text NOT NULL DEFAULT 'warning',
+        "user_agent" text NOT NULL DEFAULT '',
+        "payload_snippet" text NOT NULL DEFAULT '',
+        "action_taken" text NOT NULL DEFAULT 'blocked',
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "security_logs_ip_idx" ON "security_logs" ("ip");
+      CREATE INDEX IF NOT EXISTS "security_logs_threat_idx" ON "security_logs" ("threat_type");
+      CREATE INDEX IF NOT EXISTS "security_logs_created_idx" ON "security_logs" ("created_at");
+
+      CREATE TABLE IF NOT EXISTS "banned_ips" (
+        "id" serial PRIMARY KEY,
+        "ip_or_cidr" text NOT NULL,
+        "rule_type" text NOT NULL DEFAULT 'ban',
+        "reason" text NOT NULL DEFAULT 'Manual block',
+        "threat_count" integer NOT NULL DEFAULT 1,
+        "expires_at" timestamp,
+        "created_by_id" integer,
+        "created_by_email" text NOT NULL DEFAULT 'cloud-admin',
+        "active" boolean NOT NULL DEFAULT true,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "banned_ips_cidr_idx" ON "banned_ips" ("ip_or_cidr");
+      CREATE INDEX IF NOT EXISTS "banned_ips_active_idx" ON "banned_ips" ("active");
+
+      CREATE TABLE IF NOT EXISTS "organization_routes" (
+        "id" serial PRIMARY KEY,
+        "tenant_id" integer NOT NULL,
+        "slug" text NOT NULL,
+        "app_title" text NOT NULL DEFAULT '',
+        "app_description" text NOT NULL DEFAULT '',
+        "domain" text NOT NULL DEFAULT '',
+        "custom_domain" text NOT NULL DEFAULT '',
+        "domain_verified" boolean NOT NULL DEFAULT false,
+        "domain_verification_token" text NOT NULL DEFAULT '',
+        "ssl_status" text NOT NULL DEFAULT 'pending',
+        "route_url" text NOT NULL,
+        "path_prefix" text NOT NULL DEFAULT '',
+        "target_port" integer NOT NULL DEFAULT 80,
+        "status" text NOT NULL DEFAULT 'active',
+        "visibility" text NOT NULL DEFAULT 'public',
+        "published" boolean NOT NULL DEFAULT true,
+        "searchable" boolean NOT NULL DEFAULT true,
+        "access_passcode_hash" text NOT NULL DEFAULT '',
+        "version" integer NOT NULL DEFAULT 1,
+        "deployed_at" timestamp NOT NULL DEFAULT now(),
+        "rate_limit_rpm" integer NOT NULL DEFAULT 120,
+        "lockdown" boolean NOT NULL DEFAULT false,
+        "active_connections" integer NOT NULL DEFAULT 0,
+        "request_count" integer NOT NULL DEFAULT 0,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "app_title" text NOT NULL DEFAULT '';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "app_description" text NOT NULL DEFAULT '';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "custom_domain" text NOT NULL DEFAULT '';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "domain_verified" boolean NOT NULL DEFAULT false;
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "domain_verification_token" text NOT NULL DEFAULT '';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "ssl_status" text NOT NULL DEFAULT 'pending';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "visibility" text NOT NULL DEFAULT 'public';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "published" boolean NOT NULL DEFAULT true;
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "searchable" boolean NOT NULL DEFAULT true;
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "access_passcode_hash" text NOT NULL DEFAULT '';
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "version" integer NOT NULL DEFAULT 1;
+      ALTER TABLE "organization_routes" ADD COLUMN IF NOT EXISTS "deployed_at" timestamp NOT NULL DEFAULT now();
+      CREATE INDEX IF NOT EXISTS "organization_routes_slug_idx" ON "organization_routes" ("slug");
+      CREATE INDEX IF NOT EXISTS "organization_routes_tenant_idx" ON "organization_routes" ("tenant_id");
+
+      CREATE TABLE IF NOT EXISTS "firewall_config" (
+        "id" serial PRIMARY KEY,
+        "global_lockdown" boolean NOT NULL DEFAULT false,
+        "lockdown_message" text NOT NULL DEFAULT 'Server is under emergency lockdown. Cloud Administrators only.',
+        "strictness_level" text NOT NULL DEFAULT 'high',
+        "rate_limit_rpm" integer NOT NULL DEFAULT 1000,
+        "burst_limit" integer NOT NULL DEFAULT 300,
+        "sqli_protection" boolean NOT NULL DEFAULT true,
+        "xss_protection" boolean NOT NULL DEFAULT true,
+        "geo_block_enabled" boolean NOT NULL DEFAULT false,
+        "blocked_countries" jsonb NOT NULL DEFAULT '[]'::jsonb,
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+
+      CREATE TABLE IF NOT EXISTS "firewall_policies" (
+        "id" serial PRIMARY KEY,
+        "name" text NOT NULL,
+        "source_zone" text NOT NULL DEFAULT 'trust',
+        "dest_zone" text NOT NULL DEFAULT 'untrust',
+        "source_ip" text NOT NULL DEFAULT 'any',
+        "dest_ip" text NOT NULL DEFAULT 'any',
+        "service_port" text NOT NULL DEFAULT 'any',
+        "action" text NOT NULL DEFAULT 'allow',
+        "description" text NOT NULL DEFAULT '',
+        "hit_count" integer NOT NULL DEFAULT 0,
+        "active" boolean NOT NULL DEFAULT true,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS "firewall_policies_active_idx" ON "firewall_policies" ("active");
+    ` as unknown as Parameters<typeof dbInstance.execute>[0]);
+  } catch (err) {
+    console.warn("[AI Studio] Infra schema auto-ensure skipped:", err);
   }
 }
 

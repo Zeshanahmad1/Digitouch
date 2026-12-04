@@ -8,12 +8,16 @@ import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { apiFetch, apiUrl, deviceId } from "@/lib/api-fetch";
+import { EmptyState, SectionPanel, StatusTag, type Tone } from "@/design-system/primitives";
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "-");
 const err = (m: any) => (m?.error ? <p className="tk-error" role="alert">{m.error?.message || "That did not work."}</p> : null);
-const SEV = { P1: "#dc2626", P2: "#d97706", P3: "#2563eb", P4: "#6b7280" };
-const ST = { open: ["Open", "#dc2626"], mitigated: ["Mitigated", "#d97706"], resolved: ["Resolved", "#16a34a"] };
-const Pill = ({ c, children }: any) => <span className="hx-pill" style={{ background: c }}>{children}</span>;
+const SEV_TONE: Record<string, Tone> = { P1: "destructive", P2: "warning", P3: "primary", P4: "neutral" };
+const ST_META: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Open", tone: "destructive" },
+  mitigated: { label: "Mitigated", tone: "warning" },
+  resolved: { label: "Resolved", tone: "success" },
+};
 const post = (path: string, body: any) => apiFetch<any>(path, { method: "POST", body: JSON.stringify(body) });
 
 async function download(path: string, filename: string, setMsg: (m: string) => void) {
@@ -32,20 +36,46 @@ export default function WarRoomPage() {
   const q = useQuery({ queryKey: ["war-rooms", all], queryFn: () => apiFetch<any>(`/war-room?status=${all ? "all" : "open"}`), refetchInterval: 15_000 });
   if (sel) return <Room id={sel} back={() => setSel(null)} />;
   return (
-    <div className="tk-page" style={{ display: "grid", gap: 12 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <div><h1 className="tk-title" style={{ margin: 0 }}>Incident War Room</h1><div className="tk-muted" style={{ fontSize: 12 }}>One shared room per serious incident: who owns it, what was decided, what is linked, and a closing report.</div></div>
-        <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show resolved</label>
+    <div className="tk-page space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="tk-title m-0">Incident War Room</h1>
+          <p className="tk-muted text-xs">One shared room per serious incident: who owns it, what was decided, what is linked, and a closing report.</p>
+        </div>
+        <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show resolved
+        </label>
       </div>
-      {q.isLoading && <Loader2 className="animate-spin" size={16} />}
+      {q.isLoading && <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground"><Loader2 className="animate-spin" size={16} /> Loading war rooms…</div>}
       {q.isError && <p className="tk-error" role="alert">War rooms could not be loaded.</p>}
       {q.data?.can.open && <OpenForm onOpen={(id: number) => { q.refetch(); setSel(id); }} />}
-      {q.data && q.data.rooms.length === 0 && <p className="tk-muted" style={{ margin: 0 }}>{all ? "No war rooms yet." : "No open incidents. That is good news."}</p>}
-      {q.data?.rooms.map((r: any) => (
-        <button key={r.id} type="button" className="tk-card tk-detail" onClick={() => setSel(r.id)} style={{ textAlign: "left", display: "grid", gap: 2, borderLeft: `4px solid ${SEV[r.severity] ?? "#6b7280"}`, cursor: "pointer" }}>
-          <div><strong>{r.title}</strong> <Pill c={SEV[r.severity] ?? "#6b7280"}>{r.severity}</Pill> <Pill c={ST[r.status][1]}>{ST[r.status][0]}</Pill>{r.mine && <Pill c="#2563eb">You own it</Pill>}</div>
-          <div className="tk-muted" style={{ fontSize: 12 }}>Owner {r.owner} - opened {when(r.openedAt)} - {r.updates} update(s), {r.links} linked - last activity {when(r.lastAt)}{r.status === "resolved" ? ` - resolved in ${r.toResolve}` : ""}</div>
-        </button>))}
+      {q.data && q.data.rooms.length === 0 && (
+        <EmptyState title={all ? "No war rooms yet" : "No open incidents"} subtitle={all ? "Create a room when coordinating a multi-team outage." : "Active P1/P2 incident rooms appear here."} />
+      )}
+      <div className="grid gap-2.5">
+        {q.data?.rooms.map((r: any) => {
+          const st = ST_META[r.status] ?? { label: r.status, tone: "neutral" as Tone };
+          return (
+            <button
+              key={r.id}
+              type="button"
+              className="tk-card tk-detail text-left grid gap-1.5 hover:border-primary/50 cursor-pointer"
+              onClick={() => setSel(r.id)}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-sm">{r.title}</strong>
+                <StatusTag tone={SEV_TONE[r.severity] ?? "neutral"}>{r.severity}</StatusTag>
+                <StatusTag tone={st.tone} dot>{st.label}</StatusTag>
+                {r.mine && <StatusTag tone="info">You own it</StatusTag>}
+              </div>
+              <div className="text-xs text-muted-foreground tabular-nums">
+                Owner {r.owner} · opened {when(r.openedAt)} · {r.updates} update(s), {r.links} linked · last activity {when(r.lastAt)}
+                {r.status === "resolved" ? ` · resolved in ${r.toResolve}` : ""}
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -61,29 +91,41 @@ function OpenForm({ onOpen }: any) {
   if (!show) return <div><button type="button" className="tk-btn tk-btn-primary" onClick={() => setShow(true)}>Open a war room</button></div>;
   const list = [...(cand.data?.alarms ?? []), ...(cand.data?.tickets ?? [])];
   return (
-    <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Open a war room</h3>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <label style={{ flex: 1, minWidth: 220 }}>Title <input value={f.title} maxLength={120} onChange={(e) => setF({ ...f, title: e.target.value })} style={{ width: "100%" }} /></label>
-        <label>Severity <select value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>{["P1", "P2", "P3", "P4"].map((s) => <option key={s}>{s}</option>)}</select></label>
+    <SectionPanel title="Open a war room">
+      <div className="grid gap-3 text-xs">
+        <div className="flex flex-wrap gap-3">
+          <label className="flex-1 min-w-[220px] grid gap-1 font-medium">Title <input className="tk-input w-full" value={f.title} maxLength={120} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+          <label className="grid gap-1 font-medium">Severity <select className="tk-input" value={f.severity} onChange={(e) => setF({ ...f, severity: e.target.value })}>{["P1", "P2", "P3", "P4"].map((s) => <option key={s}>{s}</option>)}</select></label>
+        </div>
+        <label className="grid gap-1 font-medium">What is happening <textarea className="tk-input w-full" rows={3} maxLength={600} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} /></label>
+        <div>
+          <div className="text-muted-foreground mb-1">Link firing alarms and open tickets (optional)</div>
+          {cand.isLoading && <Loader2 className="animate-spin" size={14} />}
+          {!cand.isLoading && list.length === 0 && <div className="text-muted-foreground">Nothing firing or open to link.</div>}
+          <div className="grid gap-1 max-h-44 overflow-auto">
+            {list.map((x: any) => (
+              <label key={key(x)} className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={links.some((l) => key(l) === key(x))} onChange={() => toggle(x)} />
+                <span className="text-muted-foreground">{x.kind}</span>
+                <span>{x.label}</span>
+                {x.severity && <StatusTag tone={SEV_TONE[x.severity] ?? "neutral"}>{x.severity}</StatusTag>}
+              </label>
+            ))}
+          </div>
+        </div>
+        {err(open)}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="tk-btn tk-btn-primary" disabled={open.isPending} onClick={() => open.mutate()}>Open room</button>
+          <button type="button" className="tk-btn" onClick={() => setShow(false)}>Cancel</button>
+        </div>
+        <div className="text-muted-foreground">P1 and P2 rooms notify the managers. You become the incident owner.</div>
       </div>
-      <label>What is happening <textarea rows={3} maxLength={600} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} style={{ width: "100%" }} /></label>
-      <div>
-        <div className="tk-muted" style={{ fontSize: 12 }}>Link firing alarms and open tickets (optional)</div>
-        {cand.isLoading && <Loader2 className="animate-spin" size={14} />}
-        {!cand.isLoading && list.length === 0 && <div className="tk-muted" style={{ fontSize: 12 }}>Nothing firing or open to link.</div>}
-        <div style={{ display: "grid", gap: 2, maxHeight: 180, overflow: "auto" }}>{list.map((x: any) => <label key={key(x)} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={links.some((l) => key(l) === key(x))} onChange={() => toggle(x)} /> <span className="tk-muted">{x.kind}</span> {x.label} {x.severity && <Pill c={SEV[x.severity] ?? "#6b7280"}>{x.severity}</Pill>}</label>)}</div>
-      </div>
-      {err(open)}
-      <div style={{ display: "flex", gap: 8 }}><button type="button" className="tk-btn tk-btn-primary" disabled={open.isPending} onClick={() => open.mutate()}>Open room</button><button type="button" className="tk-btn" onClick={() => setShow(false)}>Cancel</button></div>
-      <div className="tk-muted" style={{ fontSize: 12 }}>P1 and P2 rooms notify the managers. You become the incident owner.</div>
-    </div>
+    </SectionPanel>
   );
 }
 
 const RB_MARK = /^Runbook step done: “(.+)” · step (\d+): /;
 
-/** The runbook for this incident: steps can be ticked, and every tick is written into the incident timeline. */
 function RunbookPanel({ id, d, refresh }: any) {
   const text = `${d.title} ${d.summary} ${(d.links ?? []).map((l: any) => l.label).join(" ")}`.slice(0, 2500);
   const q = useQuery({ queryKey: ["war-runbooks", id, text], queryFn: () => apiFetch<any>(`/runbook-suggest?text=${encodeURIComponent(text)}`), staleTime: 60_000 });
@@ -96,31 +138,34 @@ function RunbookPanel({ id, d, refresh }: any) {
   const list: any[] = q.data?.runbooks ?? [];
   if (!list.length) return null;
   return (
-    <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
-      <h3 style={{ margin: 0, fontSize: 15 }}>Runbook: what to do</h3>
-      {list.map((rb, i) => {
-        const finished = rb.steps.filter((_: string, k: number) => done.has(`${rb.title}#${k + 1}`)).length;
-        return (
-          <details key={rb.id ?? rb.title} open={i === 0}>
-            <summary style={{ cursor: "pointer", fontWeight: 600 }}>{rb.title} <span className="tk-muted" style={{ fontWeight: 400, fontSize: 12 }}>({finished}/{rb.steps.length} done)</span></summary>
-            <ol style={{ margin: "6px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 4 }}>
-              {rb.steps.map((s: string, k: number) => {
-                const isDone = done.has(`${rb.title}#${k + 1}`);
-                return (
-                  <li key={k} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13 }}>
-                    <input type="checkbox" aria-label={`Step ${k + 1} done`} checked={isDone} disabled={isDone || !d.can.post || tick.isPending} onChange={() => tick.mutate({ title: rb.title, n: k + 1, step: s })} style={{ marginTop: 3 }} />
-                    <span style={isDone ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{k + 1}. {s}</span>
-                  </li>
-                );
-              })}
-            </ol>
-            {rb.notes && <p className="tk-muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{rb.notes}</p>}
-          </details>
-        );
-      })}
-      <p className="tk-muted" style={{ margin: 0, fontSize: 12 }}>Ticking a step is recorded in the timeline with your name and the time. It cannot be undone.</p>
-      {err(tick)}
-    </div>
+    <SectionPanel title="Runbook: what to do">
+      <div className="grid gap-2 text-xs">
+        {list.map((rb, i) => {
+          const finished = rb.steps.filter((_: string, k: number) => done.has(`${rb.title}#${k + 1}`)).length;
+          return (
+            <details key={rb.id ?? rb.title} open={i === 0}>
+              <summary className="cursor-pointer font-semibold tabular-nums">
+                {rb.title} <span className="font-normal text-muted-foreground">({finished}/{rb.steps.length} done)</span>
+              </summary>
+              <ol className="mt-1.5 list-none p-0 grid gap-1.5">
+                {rb.steps.map((s: string, k: number) => {
+                  const isDone = done.has(`${rb.title}#${k + 1}`);
+                  return (
+                    <li key={k} className="flex items-start gap-2 text-xs tabular-nums">
+                      <input type="checkbox" aria-label={`Step ${k + 1} done`} checked={isDone} disabled={isDone || !d.can.post || tick.isPending} onChange={() => tick.mutate({ title: rb.title, n: k + 1, step: s })} className="mt-0.5" />
+                      <span className={isDone ? "line-through opacity-60" : ""}>{k + 1}. {s}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              {rb.notes && <p className="mt-1.5 text-muted-foreground m-0">{rb.notes}</p>}
+            </details>
+          );
+        })}
+        <p className="text-muted-foreground m-0">Ticking a step is recorded in the timeline with your name and timestamp. It cannot be undone.</p>
+        {err(tick)}
+      </div>
+    </SectionPanel>
   );
 }
 
@@ -140,58 +185,110 @@ function Room({ id, back }: any) {
   if (q.isLoading) return <Loader2 className="animate-spin" size={16} />;
   if (q.isError || !d) return <div className="tk-page"><button type="button" className="tk-btn" onClick={back}>Back</button><p className="tk-error" role="alert">This room could not be loaded.</p></div>;
   const agents = members.data?.people ?? [];
+  const st = ST_META[d.status] ?? { label: d.status, tone: "neutral" as Tone };
   return (
-    <div className="tk-page" style={{ display: "grid", gap: 12 }}>
+    <div className="tk-page space-y-3">
       <div><button type="button" className="tk-btn" onClick={back}>Back to rooms</button></div>
-      <div className="tk-card tk-detail" style={{ display: "grid", gap: 6, borderLeft: `4px solid ${SEV[d.severity] ?? "#6b7280"}` }}>
-        <div><strong style={{ fontSize: 17 }}>{d.title}</strong> <Pill c={SEV[d.severity] ?? "#6b7280"}>{d.severity}</Pill> <Pill c={ST[d.status][1]}>{ST[d.status][0]}</Pill></div>
-        <div>{d.summary}</div>
-        <div className="tk-muted" style={{ fontSize: 12 }}>Owner {d.owner.name} - opened {when(d.openedAt)} by {d.openedBy} - to mitigate {d.times.toMitigate} - to resolve {d.times.toResolve}</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="tk-btn" onClick={() => download(`/war-room/${id}/report.pdf`, `war-room-${id}-report.pdf`, setDl)}>Report (PDF)</button>
-          <button type="button" className="tk-btn" onClick={() => download(`/war-room/${id}/timeline.csv`, `war-room-${id}-timeline.csv`, setDl)}>Timeline (CSV)</button>
+      <SectionPanel
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{d.title}</span>
+            <StatusTag tone={SEV_TONE[d.severity] ?? "neutral"}>{d.severity}</StatusTag>
+            <StatusTag tone={st.tone} dot>{st.label}</StatusTag>
+          </span>
+        }
+        actions={
+          <>
+            <button type="button" className="tk-btn" onClick={() => download(`/war-room/${id}/report.pdf`, `war-room-${id}-report.pdf`, setDl)}>Report (PDF)</button>
+            <button type="button" className="tk-btn" onClick={() => download(`/war-room/${id}/timeline.csv`, `war-room-${id}-timeline.csv`, setDl)}>Timeline (CSV)</button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-xs">
+          <div className="text-sm">{d.summary}</div>
+          <div className="text-muted-foreground tabular-nums">Owner {d.owner.name} · opened {when(d.openedAt)} by {d.openedBy} · to mitigate {d.times.toMitigate} · to resolve {d.times.toResolve}</div>
+          {dl && <p className="tk-error m-0" role="alert">{dl}</p>}
         </div>
-        {dl && <p className="tk-error" role="alert">{dl}</p>}
-      </div>
+      </SectionPanel>
+
       {d.links.length > 0 && (
-        <div className="tk-card tk-detail" style={{ display: "grid", gap: 4 }}>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Linked alarms and tickets</h3>
-          {d.links.map((l: any) => <div key={`${l.kind}${l.id}`} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}><span className="tk-muted">{l.kind}</span><Link href={l.href}>{l.label}</Link>{l.state && <Pill c="#6b7280">{l.state}</Pill>}{l.severity && <Pill c={SEV[l.severity] ?? "#6b7280"}>{l.severity}</Pill>}</div>)}
-        </div>)}
+        <SectionPanel title="Linked alarms and tickets">
+          <div className="grid gap-1.5 text-xs">
+            {d.links.map((l: any) => (
+              <div key={`${l.kind}${l.id}`} className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground">{l.kind}</span>
+                <Link href={l.href} className="text-primary underline">{l.label}</Link>
+                {l.state && <StatusTag tone="neutral">{l.state}</StatusTag>}
+                {l.severity && <StatusTag tone={SEV_TONE[l.severity] ?? "neutral"}>{l.severity}</StatusTag>}
+              </div>
+            ))}
+          </div>
+        </SectionPanel>
+      )}
+
       <RunbookPanel id={id} d={d} refresh={refresh} />
-      <div className="tk-card tk-detail" style={{ display: "grid", gap: 6 }}>
-        <h3 style={{ margin: 0, fontSize: 15 }}>Timeline</h3>
-        {d.events.length === 0 && <p className="tk-muted" style={{ margin: 0 }}>No messages yet.</p>}
-        {d.events.map((e: any) => <div key={e.id} style={{ fontSize: 13 }}><span className="tk-muted">{when(e.at)} - {e.by}</span> <Pill c={e.type === "decision" ? "#9333ea" : e.type === "action" ? "#2563eb" : e.type === "resolved" ? "#16a34a" : e.type === "mitigated" ? "#d97706" : "#6b7280"}>{e.type}</Pill> {e.text}</div>)}
-        {d.can.post && (
-          <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <select value={msg.type} onChange={(e) => setMsg({ ...msg, type: e.target.value })}><option value="update">Update</option><option value="action">Action taken / assigned</option><option value="decision">Decision</option></select>
-              <input style={{ flex: 1, minWidth: 220 }} maxLength={1000} placeholder="What happened, what was done, what was decided" value={msg.text} onChange={(e) => setMsg({ ...msg, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && msg.text.trim().length >= 3) send.mutate(); }} />
-              <button type="button" className="tk-btn tk-btn-primary" disabled={send.isPending} onClick={() => send.mutate()}>Post</button>
+
+      <SectionPanel title="Timeline">
+        <div className="space-y-2 text-xs">
+          {d.events.length === 0 && <p className="text-muted-foreground m-0">No messages yet.</p>}
+          {d.events.map((e: any) => {
+            const eventTone: Tone = e.type === "decision" ? "info" : e.type === "action" ? "primary" : e.type === "resolved" ? "success" : e.type === "mitigated" ? "warning" : "neutral";
+            return (
+              <div key={e.id} className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                <span className="text-muted-foreground">{when(e.at)} · {e.by}</span>
+                <StatusTag tone={eventTone}>{e.type}</StatusTag>
+                <span>{e.text}</span>
+              </div>
+            );
+          })}
+          {d.can.post && (
+            <div className="pt-2 space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <select className="tk-input" value={msg.type} onChange={(e) => setMsg({ ...msg, type: e.target.value })}>
+                  <option value="update">Update</option>
+                  <option value="action">Action taken / assigned</option>
+                  <option value="decision">Decision</option>
+                </select>
+                <input className="tk-input flex-1 min-w-[220px]" maxLength={1000} placeholder="What happened, what was done, what was decided" value={msg.text} onChange={(e) => setMsg({ ...msg, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter" && msg.text.trim().length >= 3) send.mutate(); }} />
+                <button type="button" className="tk-btn tk-btn-primary" disabled={send.isPending} onClick={() => send.mutate()}>Post</button>
+              </div>
+              {err(send)}
             </div>
-            {err(send)}
-          </div>)}
-        {d.status === "resolved" && <p className="tk-muted" style={{ margin: 0, fontSize: 12 }}>Resolved. Reopen the incident to add more.</p>}
-      </div>
+          )}
+          {d.status === "resolved" && <p className="text-muted-foreground m-0">Resolved. Reopen the incident to add more.</p>}
+        </div>
+      </SectionPanel>
+
       {(d.can.status || d.can.owner) && (
-        <div className="tk-card tk-detail" style={{ display: "grid", gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Owner actions</h3>
-          {d.can.status && (<>
-            <input maxLength={1000} placeholder={d.status === "open" ? "Note: what reduced the impact (mitigated) or what fixed it and the cause (resolved)" : "Note: what fixed it and the cause (resolved), or why it is reopened"} value={note} onChange={(e) => setNote(e.target.value)} style={{ width: "100%" }} />
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {d.status === "open" && <button type="button" className="tk-btn" disabled={status.isPending} onClick={() => status.mutate("mitigated")}>Mark mitigated</button>}
-              {d.status !== "resolved" && <button type="button" className="tk-btn tk-btn-primary" disabled={status.isPending} onClick={() => status.mutate("resolved")}>Resolve</button>}
-              {d.status !== "open" && <button type="button" className="tk-btn" disabled={status.isPending} onClick={() => status.mutate("reopened")}>Reopen</button>}
-            </div>
-            {err(status)}
-          </>)}
-          {d.can.owner && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <label>Hand over to <select value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">Choose...</option>{agents.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-              <button type="button" className="tk-btn" disabled={!owner || assign.isPending} onClick={() => assign.mutate()}>Hand over</button>{err(assign)}
-            </div>)}
-        </div>)}
+        <SectionPanel title="Owner actions">
+          <div className="space-y-3 text-xs">
+            {d.can.status && (
+              <>
+                <input className="tk-input w-full" maxLength={1000} placeholder={d.status === "open" ? "Note: what reduced the impact (mitigated) or what fixed it and the cause (resolved)" : "Note: what fixed it and the cause (resolved), or why it is reopened"} value={note} onChange={(e) => setNote(e.target.value)} />
+                <div className="flex flex-wrap gap-2">
+                  {d.status === "open" && <button type="button" className="tk-btn" disabled={status.isPending} onClick={() => status.mutate("mitigated")}>Mark mitigated</button>}
+                  {d.status !== "resolved" && <button type="button" className="tk-btn tk-btn-primary" disabled={status.isPending} onClick={() => status.mutate("resolved")}>Resolve</button>}
+                  {d.status !== "open" && <button type="button" className="tk-btn" disabled={status.isPending} onClick={() => status.mutate("reopened")}>Reopen</button>}
+                </div>
+                {err(status)}
+              </>
+            )}
+            {d.can.owner && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2">
+                  <span>Hand over to</span>
+                  <select className="tk-input" value={owner} onChange={(e) => setOwner(e.target.value)}>
+                    <option value="">Choose...</option>
+                    {agents.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="tk-btn" disabled={!owner || assign.isPending} onClick={() => assign.mutate()}>Hand over</button>
+                {err(assign)}
+              </div>
+            )}
+          </div>
+        </SectionPanel>
+      )}
     </div>
   );
 }

@@ -1,0 +1,13 @@
+{
+  "name": "dt-host-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone allow-listed VPS host agent for Digi-Touch multi-tenant virtual servers & firewalls (HMAC + timestamp + nonce verified, listens privately on 127.0.0.1 for Cloudflare Tunnel).",
+  "scripts": {
+    "start": "node ./server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

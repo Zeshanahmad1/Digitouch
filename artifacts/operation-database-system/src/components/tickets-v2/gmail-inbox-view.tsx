@@ -628,9 +628,9 @@ export function GmailInboxView({
                   <div
                     key={item.id}
                     onClick={() => setSelectedTicketId(item.id)}
-                    className={`group flex items-center gap-3 px-3.5 py-2.5 cursor-pointer text-xs transition-colors ${
+                    className={`group flex items-center gap-3 px-3.5 py-2.5 cursor-pointer text-xs tabular-nums transition-colors ${
                       isSelected
-                        ? "bg-primary/10 border-l-4 border-l-primary"
+                        ? "bg-primary/10 ring-1 ring-inset ring-primary/35"
                         : isResolved
                           ? "bg-card/40 opacity-70 hover:bg-muted/40"
                           : "bg-card hover:bg-muted/60"

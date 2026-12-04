@@ -59,8 +59,8 @@ function Kpi({ label, value, sub, tone = "" }) {
   return (
     <div className="tk-card tk-pad">
       <div className="text-[11px] font-bold uppercase text-muted-foreground">{label}</div>
-      <div className={`text-2xl font-black ${tone}`}>{value}</div>
-      {sub && <div className="text-[10px] text-muted-foreground">{sub}</div>}
+      <div className={`text-2xl font-black tabular-nums ${tone}`}>{value}</div>
+      {sub && <div className="text-[10px] text-muted-foreground tabular-nums">{sub}</div>}
     </div>
   );
 }
@@ -162,8 +162,8 @@ export default function ExecutivePage() {
       </div>
 
       {shares.data?.isCeo && shares.data.newCount > 0 && (
-        <Link href="/ceo-desk" className="tk-card tk-pad flex items-center justify-between gap-3 border-l-4 border-primary">
-          <span><strong>{shares.data.newCount}</strong> issue{shares.data.newCount === 1 ? "" : "s"} shared with you are waiting.</span>
+        <Link href="/ceo-desk" className="tk-card tk-pad flex items-center justify-between gap-3 border-primary/50 bg-primary/5">
+          <span><strong className="tabular-nums">{shares.data.newCount}</strong> issue{shares.data.newCount === 1 ? "" : "s"} shared with you are waiting.</span>
           <span className="tk-btn tk-btn-primary">Open CEO Desk</span>
         </Link>
       )}
@@ -179,7 +179,7 @@ export default function ExecutivePage() {
         {TOTALS.map(([k, label]) => (
           <div key={k} className="tk-card tk-pad">
             <div className="text-[11px] font-bold uppercase text-muted-foreground">{label}</div>
-            <div className={`text-2xl font-black ${(k === "slaBreached" || k === "managementEscalations") && dash.totals[k] > 0 ? "text-destructive" : ""}`}>{dash.totals[k]}</div>
+            <div className={`text-2xl font-black tabular-nums ${(k === "slaBreached" || k === "managementEscalations") && dash.totals[k] > 0 ? "text-destructive" : ""}`}>{dash.totals[k]}</div>
           </div>
         ))}
       </div>
@@ -211,7 +211,7 @@ export default function ExecutivePage() {
           {cust.sorted.length === 0 ? <p className="tk-muted tk-pad">No customer has open tickets.</p> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-xs">
               <thead className="bg-muted/50 text-[10px] font-bold uppercase text-muted-foreground"><tr><SortTh api={cust} k="name" className="px-3 py-2">Customer</SortTh><SortTh api={cust} k="open" className="px-3 py-2">Open</SortTh><SortTh api={cust} k="breached" className="px-3 py-2">Past due</SortTh><SortTh api={cust} k="raised" className="px-3 py-2">Raised</SortTh></tr></thead>
-              <tbody className="divide-y divide-border">{cust.sorted.map((c) => <tr key={c.name}><td className="px-3 py-2 font-bold">{c.name}</td><td className="px-3 py-2">{c.open}</td><td className={`px-3 py-2 ${c.breached ? "font-bold text-destructive" : ""}`}>{c.breached}</td><td className="px-3 py-2">{c.raised}</td></tr>)}</tbody>
+              <tbody className="divide-y divide-border tabular-nums">{cust.sorted.map((c) => <tr key={c.name}><td className="px-3 py-2 font-bold">{c.name}</td><td className="px-3 py-2">{c.open}</td><td className={`px-3 py-2 ${c.breached ? "font-bold text-destructive" : ""}`}>{c.breached}</td><td className="px-3 py-2">{c.raised}</td></tr>)}</tbody>
             </table></div>
           )}
         </HideShow>
@@ -219,7 +219,7 @@ export default function ExecutivePage() {
           {ppl.sorted.length === 0 ? <p className="tk-muted tk-pad">No assigned tickets yet.</p> : (
             <div className="overflow-x-auto"><table className="w-full text-left text-xs">
               <thead className="bg-muted/50 text-[10px] font-bold uppercase text-muted-foreground"><tr><SortTh api={ppl} k="name" className="px-3 py-2">Person</SortTh><SortTh api={ppl} k="open" className="px-3 py-2">Open</SortTh><SortTh api={ppl} k="resolved" className="px-3 py-2">Resolved</SortTh><SortTh api={ppl} k="breached" className="px-3 py-2">Past due</SortTh></tr></thead>
-              <tbody className="divide-y divide-border">{ppl.sorted.map((p) => <tr key={p.name}><td className="px-3 py-2 font-bold">{p.name}</td><td className="px-3 py-2">{p.open}</td><td className="px-3 py-2">{p.resolved}</td><td className={`px-3 py-2 ${p.breached ? "font-bold text-destructive" : ""}`}>{p.breached}</td></tr>)}</tbody>
+              <tbody className="divide-y divide-border tabular-nums">{ppl.sorted.map((p) => <tr key={p.name}><td className="px-3 py-2 font-bold">{p.name}</td><td className="px-3 py-2">{p.open}</td><td className="px-3 py-2">{p.resolved}</td><td className={`px-3 py-2 ${p.breached ? "font-bold text-destructive" : ""}`}>{p.breached}</td></tr>)}</tbody>
             </table></div>
           )}
         </HideShow>

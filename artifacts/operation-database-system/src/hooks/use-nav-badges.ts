@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { apiFetch } from "@/lib/api-fetch";
+import { onLive } from "@/lib/live-events";
 
 type BadgeMap = Record<string, number>;
 let cachedCounts: BadgeMap = {};
@@ -21,6 +22,8 @@ export function useBadgeSeenWatcher() {
   const [loc] = useLocation();
   useEffect(() => {
     let active = true;
+    let debounceTimer: number | null = null;
+
     const load = async () => {
       try {
         const res = await apiFetch<Record<string, number>>("/support/followups/summary").catch(() => null);
@@ -38,10 +41,34 @@ export function useBadgeSeenWatcher() {
         // ignore network errors
       }
     };
+
+    const scheduleLoad = () => {
+      if (debounceTimer != null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void load();
+      }, 220);
+    };
+
     void load();
-    const t = window.setInterval(() => void load(), 30_000);
+    const offs = [
+      "chat",
+      "chat-read",
+      "tickets-changed",
+      "complaints-changed",
+      "followup",
+      "support-chat",
+      "ticket:created",
+      "ticket:updated",
+      "ticket:deleted",
+      "ready",
+    ].map((ev) => onLive(ev, scheduleLoad));
+
+    const t = window.setInterval(() => void load(), 60_000);
     return () => {
       active = false;
+      if (debounceTimer != null) window.clearTimeout(debounceTimer);
+      offs.forEach((off) => off());
       window.clearInterval(t);
     };
   }, [loc]);

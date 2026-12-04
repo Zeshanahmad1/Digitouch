@@ -1,6 +1,6 @@
 // artifacts/api-server/src/routes/support-chat.ts
 import { Router, type IRouter, type Request } from "express";
-import { publish } from "../lib/realtime";
+import { publish, publishPublic } from "../lib/realtime";
 import { CHAT_MESSAGE_ENTITY, verifyChatToken } from "../lib/support-chat";
 import { create, one, records, update, type Stored } from "./operation";
 import { getSettings } from "../lib/noc-engine";
@@ -76,6 +76,7 @@ export async function botReply(ticketId: number, ticket: Stored, guestText: stri
     });
     if (decision.action === "silent" || !decision.text.trim()) return;
     await create(CHAT_MESSAGE_ENTITY, { ticketId, from: "agent", bot: true, name: BOT_NAME, body: decision.text.slice(0, MAX_BODY), why: decision.why });
+    publishPublic(`ticket:${ticketId}`, { type: "support-chat", kind: "message", ticketId });
     if (decision.action === "handoff") {
       await update("ticket", ticketId, { ...p, botOff: true, botHandoffAt: new Date().toISOString(), botHandoffWhy: decision.why }).catch(() => undefined);
     }
@@ -148,6 +149,7 @@ publicSupportChatRouter.post("/public/support-chat/:token/messages", async (req,
     from: name,
     subject: clean(p.subject),
   });
+  publishPublic(`ticket:${found.ticketId}`, { type: "support-chat", kind: "message", ticketId: found.ticketId });
   await botReply(found.ticketId, found.ticket, body);
   res.status(201).json(publicMessage(msg));
 });
@@ -255,6 +257,15 @@ agentSupportChatRouter.post("/support/chat/:ticketId/messages", async (req, res)
   const msg = await create(CHAT_MESSAGE_ENTITY, {
     ticketId, from: "agent", name: senderName, body,
   });
+  publish({
+    type: "support-chat",
+    kind: "message",
+    ticketId,
+    ticketReference: clean(ticket.payload.dttNumber) || null,
+    from: senderName,
+    subject: clean(ticket.payload.subject),
+  });
+  publishPublic(`ticket:${ticketId}`, { type: "support-chat", kind: "message", ticketId });
   void import("../lib/ticket-workspace-store").then((m) => m.syncLegacyMessage(ticketId, {
     channel: "live_chat",
     direction: "outbound",

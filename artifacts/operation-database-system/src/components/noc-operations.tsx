@@ -9,6 +9,7 @@ import { PriorityPill, StatusPill, Thread, fmtDate } from "@/components/ticket-s
 import UserManagement from "@/components/user-management";
 import ShiftsPanel from "@/components/shifts-panel";
 import { poll } from "@/lib/poll";
+import { StatusTag } from "@/design-system/primitives";
 
 export const AVAIL_LABEL = { available: "Available", busy: "Busy", away: "Away", offline: "Offline", on_leave: "On leave", dnd: "Do not disturb" };
 const KIND_LABEL = { ticket: "Email", complaint: "Portal" };
@@ -20,7 +21,7 @@ const levelName = (meta, key) => meta?.levels.find((l) => l.key === key)?.name ?
 
 function Bar({ label, value, max, tone }) {
   return (
-    <div className="nc-bar"><span>{label}</span><div><i style={{ width: `${max ? Math.max(4, (value / max) * 100) : 0}%` }} className={tone} /></div><strong>{value}</strong></div>
+    <div className="nc-bar"><span>{label}</span><div><i style={{ width: `${max ? Math.max(4, (value / max) * 100) : 0}%` }} className={tone} /></div><strong className="tabular-nums">{value}</strong></div>
   );
 }
 
@@ -42,7 +43,7 @@ function Dashboard() {
   const maxT = Math.max(1, ...d.data.byTeam.map((x) => x.open));
   return (
     <div className="nc-dash">
-      <div className="nc-cards">{cards.map(([l, v, tone]) => <div key={l} className={`nc-card ${tone ?? ""}`}><strong>{v}</strong><span>{l}</span></div>)}</div>
+      <div className="nc-cards">{cards.map(([l, v, tone]) => <div key={l} className={`nc-card ${tone ?? ""}`}><strong className="tabular-nums">{v}</strong><span>{l}</span></div>)}</div>
       <div className="nc-grid">
         <section className="tk-card"><h3 className="tk-sub">Tickets by NOC level</h3>
           {d.data.byLevel.map((l) => <Bar key={l.key} label={l.name} value={l.count} max={maxL} />)}
@@ -59,7 +60,7 @@ function Dashboard() {
           <tbody>{d.data.agents.length === 0 && <tr><td colSpan={5} className="tk-muted tk-pad">No agents have a NOC level yet. Set levels in People.</td></tr>}
             {d.data.agents.map((a) => (
               <tr key={a.id}><td><strong>{a.name}</strong></td><td>{a.designation || "—"}</td><td>{levelName(meta.data, a.level)}</td>
-                <td><span className={`nc-dot av-${a.availability}`} />{AVAIL_LABEL[a.availability]}{a.onDuty === true ? " · on duty" : a.onDuty === false ? " · off duty" : ""}</td><td>{a.load}</td></tr>))}</tbody></table>
+                <td><span className={`nc-dot av-${a.availability}`} />{AVAIL_LABEL[a.availability]}{a.onDuty === true ? " · on duty" : a.onDuty === false ? " · off duty" : ""}</td><td className="tabular-nums">{a.load}</td></tr>))}</tbody></table>
       </section>
     </div>
   );
@@ -253,10 +254,10 @@ function Queue({ meta, mgmt, only = "" }: any) {
             {claimErr && <tr><td colSpan={5} className="tk-error tk-pad" role="alert">{claimErr}</td></tr>}
             {sortApi.sorted.map((t) => (
               <tr key={`${t.kind}-${t.id}`} className={open && open.kind === t.kind && open.id === t.id ? "is-active" : ""} onClick={() => setOpen({ kind: t.kind, id: t.id })}>
-                <td><span className="tk-ref">{t.ref} · {KIND_LABEL[t.kind]}</span>{isNew(t) && <span className="tk-pill">New</span>}<strong className="tk-cell-subject">{t.subject}</strong>{t.escalationCount > 0 && <span className="tk-pill tk-overdue">Escalated ×{t.escalationCount}</span>}</td>
+                <td><span className="tk-ref tabular-nums">{t.ref} · {KIND_LABEL[t.kind]}</span>{isNew(t) && <StatusTag tone="info" className="ml-1.5">New</StatusTag>}<strong className="tk-cell-subject">{t.subject}</strong>{t.escalationCount > 0 && <StatusTag tone="danger" className="mt-1 tabular-nums">Escalated ×{t.escalationCount}</StatusTag>}</td>
                 <td>{levelName(meta, t.level)}<small className="tk-sub-line">{t.teamName ?? "no team"}</small></td>
                 <td>{t.assigneeName ?? (!mgmt && !t.teamId ? <button type="button" className="tk-btn tk-btn-primary" disabled={claim.isPending} onClick={(e) => { e.stopPropagation(); claim.mutate(t); }}>Pick up</button> : <span className="tk-muted">Unassigned</span>)}</td>
-                <td><PriorityPill priority={t.priority} /></td><td>{fmtDate(t.createdAt, false)}</td></tr>))}
+                <td><PriorityPill priority={t.priority} /></td><td className="tabular-nums whitespace-nowrap">{fmtDate(t.createdAt, false)}</td></tr>))}
           </tbody></table></div></div>
         <div className="tk-col tk-col-wide">
           {open ? <TicketPanel key={`${open.kind}-${open.id}`} kind={open.kind} id={open.id} meta={meta} mgmt={mgmt} onClose={() => setOpen(null)} /> : <div className="tk-card tk-empty"><p>{only === "complaint" ? "Select a complaint to work on it." : "Select a ticket to route, escalate or work on it."}</p></div>}
@@ -328,18 +329,20 @@ function DesignationManager({ meta }) {
         {err && <p className="tk-error">{err}</p>}
         <div className="tk-actions">{form.id && <button type="button" className="tk-btn tk-btn-ghost" onClick={reload}>Cancel edit</button>}<button type="button" className="tk-btn tk-btn-primary" disabled={!form.name.trim() || save.isPending} onClick={() => save.mutate()}><Plus size={13} /> {form.id ? "Save designation" : "Create designation"}</button></div>
       </div>
-      <table className="tk-table"><thead><tr><th>Designation</th><th>Level</th><th>Users</th><th /></tr></thead>
-        <tbody>{meta.designations.map((d) => (
-          <tr key={d.id}><td><strong>{d.name}</strong>{d.active === false && <span className="tk-pill">Disabled</span>}</td><td>{levelName(meta, d.levelKey)}</td>
-            <td title={users(d).map((u) => u.name).join(", ")}>{users(d).length}{users(d).length ? ` · ${users(d).slice(0, 3).map((u) => u.name).join(", ")}` : ""}</td>
-            <td className="nc-row-actions">
-              <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setForm({ id: d.id, name: d.name, levelKey: d.levelKey ?? "", teamIds: d.teamIds ?? [], active: d.active !== false })}>Edit</button>
-              <button type="button" className="tk-btn tk-btn-ghost" onClick={() => toggle.mutate(d)}>{d.active === false ? "Enable" : "Disable"}</button>
-              <button type="button" className="tk-btn tk-btn-danger" onClick={() => {
-                if (!users(d).length) return del.mutate({ d });
-                const other = meta.designations.find((x) => x.id !== d.id && x.active !== false && x.levelKey === d.levelKey) ?? meta.designations.find((x) => x.id !== d.id && x.active !== false);
-                if (other) { setErr(`${users(d).length} user(s) moved to "${other.name}" before deleting "${d.name}".`); del.mutate({ d, to: other.id }); }
-              }}><Trash2 size={13} /></button></td></tr>))}</tbody></table>
+      <div className="tk-table-wrap">
+        <table className="tk-table"><thead><tr><th>Designation</th><th>Level</th><th>Users</th><th /></tr></thead>
+          <tbody>{meta.designations.map((d) => (
+            <tr key={d.id}><td><strong>{d.name}</strong>{d.active === false && <StatusTag tone="neutral" className="ml-1.5">Disabled</StatusTag>}</td><td>{levelName(meta, d.levelKey)}</td>
+              <td className="tabular-nums" title={users(d).map((u) => u.name).join(", ")}>{users(d).length}{users(d).length ? ` · ${users(d).slice(0, 3).map((u) => u.name).join(", ")}` : ""}</td>
+              <td className="nc-row-actions">
+                <button type="button" className="tk-btn tk-btn-ghost" onClick={() => setForm({ id: d.id, name: d.name, levelKey: d.levelKey ?? "", teamIds: d.teamIds ?? [], active: d.active !== false })}>Edit</button>
+                <button type="button" className="tk-btn tk-btn-ghost" onClick={() => toggle.mutate(d)}>{d.active === false ? "Enable" : "Disable"}</button>
+                <button type="button" className="tk-btn tk-btn-danger" onClick={() => {
+                  if (!users(d).length) return del.mutate({ d });
+                  const other = meta.designations.find((x) => x.id !== d.id && x.active !== false && x.levelKey === d.levelKey) ?? meta.designations.find((x) => x.id !== d.id && x.active !== false);
+                  if (other) { setErr(`${users(d).length} user(s) moved to "${other.name}" before deleting "${d.name}".`); del.mutate({ d, to: other.id }); }
+                }}><Trash2 size={13} /></button></td></tr>))}</tbody></table>
+      </div>
     </section>
   );
 }

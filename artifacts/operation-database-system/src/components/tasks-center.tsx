@@ -8,20 +8,21 @@ import { BulkBar, HideShow, PRIORITY_RANK, SavedViewsBar, SortTh, downloadCsv, u
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { poll } from "@/lib/poll";
 import { NoticeBanner } from "@/components/notice-banner";
+import { StatusTag, type StatusTone } from "@/design-system/primitives";
 
 const STATUS_LABEL = { todo: "To do", in_progress: "In progress", blocked: "Blocked", done: "Done" };
 const PRIORITY_LABEL = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
-const PRIORITY_TONE = {
-  urgent: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300",
-  high: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  medium: "border-border bg-muted text-muted-foreground",
-  low: "border-border bg-muted text-muted-foreground",
+const PRIORITY_TONE: Record<string, StatusTone> = {
+  urgent: "danger",
+  high: "warning",
+  medium: "neutral",
+  low: "neutral",
 };
-const STATE_TONE = {
-  overdue: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300",
-  due_soon: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  open: "border-border bg-muted text-muted-foreground",
-  done: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+const STATE_TONE: Record<string, StatusTone> = {
+  overdue: "danger",
+  due_soon: "warning",
+  open: "neutral",
+  done: "success",
 };
 const STATE_LABEL = { overdue: "Overdue", due_soon: "Due soon", open: "Open", done: "Done" };
 const inputClass = "w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary";
@@ -39,7 +40,7 @@ function Stat({ label, value, tone }) {
   return (
     <div className={`rounded-xl border px-3 py-2 ${tone ?? "border-border bg-card"}`}>
       <p className="text-[10px] font-bold uppercase tracking-wide opacity-70">{label}</p>
-      <p className="text-xl font-extrabold">{value ?? "–"}</p>
+      <p className="text-xl font-extrabold tabular-nums">{value ?? "–"}</p>
     </div>
   );
 }
@@ -101,7 +102,7 @@ function NewTask({ members, me, onCreated }) {
   );
 }
 
-function TaskRow({ t, open, onToggle, onPatch, onDelete, busy, canEdit, checked, onCheck }) {
+function TaskRow({ t, open, onToggle, onPatch, onDelete, confirmingDelete, onCancelDelete, onRequestDelete, busy, canEdit, checked, onCheck }) {
   const doneCount = t.checklist.filter((c) => c.done).length;
   return (
     <Fragment>
@@ -116,7 +117,7 @@ function TaskRow({ t, open, onToggle, onPatch, onDelete, busy, canEdit, checked,
         </td>
         <td className="px-3 py-2">
           <p className={`font-bold ${t.status === "done" ? "text-muted-foreground line-through" : ""}`}>{t.title}</p>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="text-[10px] text-muted-foreground tabular-nums">
             {t.ticketRef && <span className="mr-2">Ticket {t.ticketRef}</span>}
             {t.repeat !== "none" && <span className="mr-2 inline-flex items-center gap-0.5"><Repeat size={10} /> {t.repeat}</span>}
             {t.checklist.length > 0 && <span>{doneCount}/{t.checklist.length} steps</span>}
@@ -124,11 +125,11 @@ function TaskRow({ t, open, onToggle, onPatch, onDelete, busy, canEdit, checked,
         </td>
         <td className="px-3 py-2">{t.ownerName || "—"}</td>
         <td className="px-3 py-2">
-          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${PRIORITY_TONE[t.priority]}`}>{PRIORITY_LABEL[t.priority]}</span>
+          <StatusTag tone={PRIORITY_TONE[t.priority] ?? "neutral"} dot>{PRIORITY_LABEL[t.priority]}</StatusTag>
         </td>
-        <td className="px-3 py-2">
+        <td className="px-3 py-2 tabular-nums">
           <p>{when(t.dueAt)}</p>
-          <span className={`mt-0.5 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${STATE_TONE[t.state]}`}>{STATE_LABEL[t.state]}</span>
+          <StatusTag tone={STATE_TONE[t.state] ?? "neutral"} dot className="mt-0.5">{STATE_LABEL[t.state]}</StatusTag>
         </td>
         <td className="px-3 py-2">
           {canEdit ? (
@@ -139,15 +140,26 @@ function TaskRow({ t, open, onToggle, onPatch, onDelete, busy, canEdit, checked,
         </td>
         <td className="px-3 py-2">
           {canEdit && (
-            <div className="flex gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {t.status !== "done" && (
                 <button type="button" disabled={busy} onClick={() => onPatch({ status: "done" })} className={`${toolbarButtonClass} !px-2 !py-1 !text-[10px]`} title="Mark done">
                   <CheckCircle2 size={11} /> Done
                 </button>
               )}
-              <button type="button" disabled={busy} onClick={onDelete} className={`${toolbarButtonClass} !px-2 !py-1 !text-[10px]`} title="Delete">
-                <Trash2 size={11} />
-              </button>
+              {confirmingDelete ? (
+                <>
+                  <button type="button" disabled={busy} onClick={onDelete} className="rounded border border-destructive/40 bg-destructive px-2 py-1 text-[10px] font-bold text-destructive-foreground">
+                    Confirm
+                  </button>
+                  <button type="button" disabled={busy} onClick={onCancelDelete} className="rounded border border-border px-2 py-1 text-[10px] font-semibold">
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" disabled={busy} onClick={onRequestDelete} className={`${toolbarButtonClass} !px-2 !py-1 !text-[10px]`} title="Delete">
+                  <Trash2 size={11} />
+                </button>
+              )}
             </div>
           )}
         </td>
@@ -216,6 +228,7 @@ export default function TasksCenter() {
   const [hideDone, setHideDone] = useState(true);
   const [open, setOpen] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState("");
   const [doneAlert, setDoneAlert] = useState(null);
 
@@ -332,7 +345,10 @@ export default function TasksCenter() {
                   open={open === t.id}
                   onToggle={() => setOpen(open === t.id ? null : t.id)}
                   onPatch={(body) => patch.mutate({ id: t.id, body })}
-                  onDelete={() => { if (window.confirm(`Delete "${t.title}"?`)) del.mutate(t.id); }}
+                  confirmingDelete={confirmDeleteId === t.id}
+                  onRequestDelete={() => setConfirmDeleteId(t.id)}
+                  onCancelDelete={() => setConfirmDeleteId(null)}
+                  onDelete={() => { setConfirmDeleteId(null); del.mutate(t.id); }}
                   busy={busyId === t.id}
                   canEdit={canEdit(t)}
                   checked={sel.has(t.id)}

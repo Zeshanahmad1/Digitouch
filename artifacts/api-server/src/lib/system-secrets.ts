@@ -18,6 +18,7 @@ export type ManagedSecretSpec = {
 export const MANAGED_SECRETS: ManagedSecretSpec[] = [
   { name: "ASSURANCE_VAULT_KEY", minLength: 32, purpose: "AES-256-GCM encryption for Messaging Assurance provider tokens & webhook secrets", rotatable: false },
   { name: "CONNECTIONS_ENCRYPTION_KEY", minLength: 32, purpose: "AES-256-GCM encryption for OAuth & work tool connections", rotatable: false },
+  { name: "INFRA_VAULT_KEY", minLength: 32, purpose: "AES-256-GCM encryption for VPS host-agent credentials and tenant restore snapshots", rotatable: false },
   { name: "SESSION_SECRET", minLength: 32, purpose: "HMAC signing fallback for internal tokens & sessions", rotatable: true },
   { name: "UTILITY_QR_SECRET", minLength: 16, purpose: "Signature key for Utility Center signed QR payloads", rotatable: true },
   { name: "SUPPORT_CHAT_SECRET", minLength: 16, purpose: "Token signing key for Live Support guest chat portals", rotatable: true },

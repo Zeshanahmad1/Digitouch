@@ -7,7 +7,7 @@ import followUpsRouter from "./followups";
 import dtRegisterRouter from "./dt-register";
 import inlineEditRouter from "./inline-edit";
 import meetingAiRouter from "./meeting-ai";
-import realtimeRouter from "./realtime";
+import realtimeRouter, { publicRealtimeRouter } from "./realtime";
 import { publicSupportChatRouter, agentSupportChatRouter } from "./support-chat";
 import { publicLiveSupportRouter } from "./live-support-portal";
 import { publicTicketCsatRouter, ticketWorkspaceRouter } from "./ticket-workspace";
@@ -72,6 +72,7 @@ import hrPlusRouter from "./hr-plus";
 import directionRouter from "./direction";
 import utilityRouter from "./utility";
 import aiRouter from "./ai";
+import infraRouter, { publicInfraRouter } from "./infra";
 
 const router: IRouter = Router();
 
@@ -84,6 +85,7 @@ router.use(publicPortalRouter);
 router.use(publicSupportChatRouter);
 router.use(publicLiveSupportRouter);
 router.use(publicTicketCsatRouter);
+router.use(publicRealtimeRouter);
 // Public careers page: open vacancies and online applications (no sign-in).
 router.use(publicCareersRouter);
 router.use(publicAssessmentRouter);
@@ -103,6 +105,8 @@ router.use(publicNetworkRouter);
 router.use(publicTrafficRouter);
 // Public status page and knowledge base (read only, rate-limited).
 router.use(publicSupportHubRouter);
+// Wake-on-first-request edge hook for sleeping tenants (rate-limited public).
+router.use(publicInfraRouter);
 // Organization identity (company name, logo, brand color, ticket prefix): GET is public
 // (no sign-in) so the sign-in/sign-up screen and other public pages can read it; PUT is
 // still Cloud-Administrator-only (checked inside the router itself).
@@ -179,5 +183,6 @@ router.use(hrPlusRouter);
 router.use(directionRouter);
 router.use(trafficRouter);
 router.use(handoverRouter);
+router.use(infraRouter);
 
 export default router;

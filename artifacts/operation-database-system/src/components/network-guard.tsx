@@ -6,16 +6,20 @@ import { apiFetch } from "@/lib/api-fetch";
 import { onLive } from "@/lib/live-events";
 import { CopyButton } from "@/components/toolbar-bits";
 
-const STATUS = {
-  up: { label: "Online", color: "#16a34a" },
-  degraded: { label: "Degraded", color: "#d97706" },
-  down: { label: "Offline", color: "#dc2626" },
-  unknown: { label: "Not checked yet", color: "#64748b" },
-};
-const SEV = { P1: "#dc2626", P2: "#d97706", P3: "#2563eb", P4: "#64748b" };
+import { StatMetric, StatusTag, type Tone } from "@/design-system/primitives";
 
-function Pill({ color, children }: { color: string; children: any }) {
-  return <span className="tk-pill" style={{ background: `${color}22`, color, border: `2px solid ${color}55`, fontWeight: 600 }}>{children}</span>;
+const STATUS = {
+  up: { label: "Online", color: "#16a34a", tone: "success" as Tone },
+  degraded: { label: "Degraded", color: "#d97706", tone: "warning" as Tone },
+  down: { label: "Offline", color: "#dc2626", tone: "destructive" as Tone },
+  unknown: { label: "Not checked yet", color: "#64748b", tone: "neutral" as Tone },
+};
+const SEV: Record<string, string> = { P1: "#dc2626", P2: "#d97706", P3: "#2563eb", P4: "#64748b" };
+const SEV_TONE: Record<string, Tone> = { P1: "destructive", P2: "warning", P3: "primary", P4: "neutral" };
+
+function Pill({ tone, color, children }: { tone?: Tone; color?: string; children: any }) {
+  const resolved: Tone = tone ?? (color === "#dc2626" ? "destructive" : color === "#d97706" ? "warning" : color === "#16a34a" ? "success" : color === "#2563eb" ? "primary" : "neutral");
+  return <StatusTag tone={resolved} dot>{children}</StatusTag>;
 }
 const when = (iso?: string | null) => {
   if (!iso) return "—";
@@ -315,32 +319,36 @@ export default function NetworkGuard() {
   const isolated = routes.filter((r: any) => r.quarantined).length;
   const tabs = [["routes", `Routes (${routes.length})`], ["findings", `Findings (${findings.length})`], ...(cloud ? [["blocks", `Blocked IPs (${blocks.length})`], ["setup", "Setup"]] : [])];
   return (
-    <div className="tk-page">
+    <div className="tk-page space-y-4">
       <div className="tk-toolbar">
         <div>
-          <h1><ShieldAlert size={20} style={{ verticalAlign: "-3px" }} /> Network Guard</h1>
+          <h1 className="flex items-center gap-2"><ShieldAlert size={20} className="text-primary shrink-0" /> Network Guard</h1>
           <p className="tk-muted">Gateway node health, route-leak and SMS-spam protection, syslog and SNMP findings, and abusive addresses.</p>
         </div>
         {cloud && <button type="button" className="tk-btn tk-btn-primary" onClick={() => setForm({})}><Plus size={14} /> New gateway node</button>}
       </div>
-      <div className="tk-stats">
-        <div className="tk-stat"><strong style={{ color: "#16a34a" }}>{count("up")}</strong><span>Nodes online</span></div>
-        <div className="tk-stat"><strong style={{ color: "#d97706" }}>{count("degraded")}</strong><span>Degraded</span></div>
-        <div className="tk-stat"><strong style={{ color: "#dc2626" }}>{count("down")}</strong><span>Offline</span></div>
-        <div className="tk-stat"><strong style={{ color: isolated ? "#dc2626" : undefined }}>{isolated}</strong><span>Isolated routes</span></div>
-        {cloud && <div className="tk-stat"><strong>{blocks.length}</strong><span>Blocked IPs</span></div>}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <StatMetric label="Nodes online" value={count("up")} tone="success" />
+        <StatMetric label="Degraded" value={count("degraded")} tone={count("degraded") > 0 ? "warning" : "neutral"} />
+        <StatMetric label="Offline" value={count("down")} tone={count("down") > 0 ? "destructive" : "neutral"} />
+        <StatMetric label="Isolated routes" value={isolated} tone={isolated > 0 ? "destructive" : "neutral"} />
+        {cloud && <StatMetric label="Blocked IPs" value={blocks.length} />}
       </div>
       {form && <NodeForm initial={form.id ? form : undefined} onDone={() => setForm(null)} />}
       <div className="tk-layout tk-layout-desk">
         <div className="tk-col tk-col-table">
-          <div className="tk-card" style={{ padding: 10 }}>
+          <div className="tk-card p-2.5">
             <WorldMap nodes={nodes} selectedId={selected} onSelect={setSelected} />
-            <div className="tk-muted" style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12, marginTop: 6 }}>
-              {Object.entries(STATUS).map(([k, s]) => <span key={k}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 9, background: s.color, marginRight: 4 }} />{s.label}</span>)}
+            <div className="tk-muted mt-2 flex flex-wrap gap-3 text-xs">
+              {Object.entries(STATUS).map(([k, s]) => (
+                <span key={k} className="inline-flex items-center gap-1.5">
+                  <StatusTag tone={s.tone} dot>{s.label}</StatusTag>
+                </span>
+              ))}
             </div>
           </div>
-          <div className="tk-card tk-table-wrap" style={{ marginTop: 12 }}>
-            <table className="tk-table">
+          <div className="tk-card tk-table-wrap mt-3">
+            <table className="tk-table tabular-nums">
               <thead><tr><th>Node</th><th>Status</th><th>Latency</th><th>Checked</th></tr></thead>
               <tbody>
                 {!nodes.length && <tr><td colSpan={4} className="tk-muted tk-pad">{cloud ? "No gateway nodes yet. Use New gateway node to add London, Dubai, New York ..." : "No gateway nodes have been added yet."}</td></tr>}
@@ -349,7 +357,7 @@ export default function NetworkGuard() {
                   return (
                     <tr key={n.id} className={selected === n.id ? "is-active" : ""} onClick={() => setSelected(n.id)}>
                       <td><strong className="tk-cell-subject">{n.name}</strong><small className="tk-sub-line">{[n.city, n.country].filter(Boolean).join(", ")}</small></td>
-                      <td><Pill color={st.color}>{st.label}</Pill></td>
+                      <td><Pill tone={st.tone} color={st.color}>{st.label}</Pill></td>
                       <td>{n.latencyMs != null ? `${n.latencyMs} ms` : "—"}</td>
                       <td>{when(n.lastCheckAt)}</td>
                     </tr>

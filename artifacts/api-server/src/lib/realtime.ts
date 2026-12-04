@@ -54,6 +54,7 @@ export type RealtimeEvent =
 
 const clients = new Set<Response>();
 const owners = new Map<Response, number>();
+const publicRooms = new Map<string, Set<Response>>();
 
 // WebSocket clients
 const wsClients = new Set<WebSocket>();
@@ -131,6 +132,37 @@ export function subscribe(res: Response, memberId?: number): () => void {
   };
 }
 
+/** Subscribes an unauthenticated guest SSE stream to one token-verified room (e.g. `ticket:42` or `complaint:9`). */
+export function subscribePublicRoom(res: Response, roomKey: string): () => void {
+  let set = publicRooms.get(roomKey);
+  if (!set) {
+    set = new Set();
+    publicRooms.set(roomKey, set);
+  }
+  set.add(res);
+  return () => {
+    const room = publicRooms.get(roomKey);
+    if (!room) return;
+    room.delete(res);
+    if (room.size === 0) publicRooms.delete(roomKey);
+  };
+}
+
+/** Emits a guest-safe event ONLY to public SSE streams subscribed to `roomKey`. */
+export function publishPublic(roomKey: string, event: { type: string; [k: string]: unknown }): void {
+  const set = publicRooms.get(roomKey);
+  if (!set || set.size === 0) return;
+  const frame = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  for (const res of set) {
+    try {
+      res.write(frame);
+    } catch {
+      set.delete(res);
+      if (set.size === 0) publicRooms.delete(roomKey);
+    }
+  }
+}
+
 /** Sends an event ONLY to the connections of the named team members (private chat, typing, call signalling). */
 export function publishTo(memberIds: readonly number[], event: RealtimeEvent): void {
   const want = new Set(memberIds);
@@ -194,7 +226,9 @@ export function publish(event: RealtimeEvent): void {
 }
 
 export function clientCount(): number {
-  return clients.size + wsClients.size;
+  let publicCount = 0;
+  for (const s of publicRooms.values()) publicCount += s.size;
+  return clients.size + wsClients.size + publicCount;
 }
 
 /** Initialize WebSocket server alongside HTTP server on /ws */

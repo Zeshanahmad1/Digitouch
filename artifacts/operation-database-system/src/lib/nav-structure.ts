@@ -9,7 +9,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
   { id: "noc", label: "NOC", hint: "Operations, handover, alarms, monitoring, incidents, changes, playbook, setup", items: ["/noc-operations", "/handover", "/alarms", "/monitoring", "/live-sources", "/war-room", "/change-management", "/noc-playbook", "/ops-insights", "/noc-setup"] },
   { id: "support", label: "Support & Communication", hint: "Tickets, complaints, live support, customers, escalations, mail, chat, meetings, teams, translator", items: ["/tickets", "/complaints", "/live-support", "/customer-mail", "/escalations", "/support-hub", "/customers", "/organizations", "/notices", "/chat", "/meetings", "/teams", "/team-connect", "/translator", "/web-search"] },
   { id: "management", label: "Management", hint: "Insights, executive, CEO desk, HR, finance, performance", items: ["/", "/insights", "/executive", "/executive-insights", "/ceo-desk", "/hr", "/finance", "/performance", "/direction-center"] },
-  { id: "admin", label: "Platform / Admin", hint: "Integrations, team, databases, cloud admin", items: ["/advanced-tools", "/connections-admin", "/operations-center", "/team", "/databases", "/duplicates", "/cloud-administrator", "/platform-owner", "/org-settings", "/app-requests"] },
+  { id: "cloud-admin", label: "Cloud Administration", hint: "Server & Tenant Manager, Firewall & Security Center, App Directory, Cloud Control", items: ["/server-tenant-manager", "/firewall-security-center", "/apps", "/infrastructure", "/cloud-administrator", "/platform-owner", "/org-settings"] },
+  { id: "admin", label: "Platform / Admin", hint: "Integrations, team, databases, tools", items: ["/advanced-tools", "/connections-admin", "/operations-center", "/team", "/databases", "/duplicates", "/app-requests"] },
   { id: "me", label: "Me", hint: "Profile, settings, leave, pay, calendar and personal tools", items: ["/workspace", "/tasks", "/profile", "/settings", "/leave", "/my-pay", "/my-calendar", "/my-interviews", "/my-connections", "/share-with-ceo", "/training", "/utility-center"] },
 ];
 
@@ -67,6 +68,9 @@ export const NAV_ALIASES: Record<string, string> = {
   "/translator": "translate translation language",
   "/web-search": "search google web internet lookup answer perplexity ask",
   "/org-settings": "organization settings company branding profile ticketing generators white-label tenant",
+  "/infrastructure": "infrastructure servers firewall deploy container host agent cloudflare tenant",
+  "/server-tenant-manager": "server tenant manager routing multi-tenant dynamic link node health uptime latency limits",
+  "/firewall-security-center": "firewall security center waf lockdown threat monitor ip ban sqli xss ddos attack probe",
 };
 export const matchesNav = (label: string, href: string, query: string): boolean => {
   const q = query.trim().toLowerCase();

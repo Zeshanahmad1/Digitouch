@@ -4,36 +4,42 @@
  * otherwise uses ANTHROPIC_API_KEY if set, and returns null cleanly on any failure
  * so built-in Support Brain handles local fallback.
  */
-import { ai } from "./gemini";
+import { classifyGeminiError, DEFAULT_GEMINI_MODEL, getGeminiClient, isGeminiConfigured } from "./gemini";
 import { logger } from "./logger";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
-const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 
 export const triageEnabled = (): boolean =>
-  Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
+  Boolean(isGeminiConfigured() || process.env.ANTHROPIC_API_KEY?.trim());
 
 export const triageModel = (): string => {
-  if (process.env.GEMINI_API_KEY?.trim()) return DEFAULT_GEMINI_MODEL;
+  if (isGeminiConfigured()) return DEFAULT_GEMINI_MODEL;
   return process.env.TRIAGE_AI_MODEL?.trim() || process.env.MEETING_AI_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL;
 };
 
 export async function triageLLM(system: string, prompt: string, timeoutMs = 10_000): Promise<string | null> {
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  if (isGeminiConfigured()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await ai.models.generateContent({
+      const client = getGeminiClient();
+      const response = await client.models.generateContent({
         model: DEFAULT_GEMINI_MODEL,
         contents: prompt,
         config: {
           systemInstruction: system,
           responseMimeType: "application/json",
+          abortSignal: controller.signal,
         },
       });
       const text = (response.text ?? "").trim();
       if (text) return text;
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Gemini triage call failed");
+      const classified = classifyGeminiError(err);
+      logger.warn({ code: classified.code, status: classified.status }, "Gemini triage call failed");
+    } finally {
+      clearTimeout(timer);
     }
   }
 

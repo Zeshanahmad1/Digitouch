@@ -68,7 +68,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: stri
   return (
     <div className="rounded-xl border border-border bg-card px-4 py-3">
       <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={`mt-1 text-2xl font-black ${tone}`}>{value}</div>
+      <div className={`mt-1 text-2xl font-black tabular-nums ${tone}`}>{value}</div>
     </div>
   );
 }

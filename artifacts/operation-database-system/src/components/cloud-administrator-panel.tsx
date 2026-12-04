@@ -284,7 +284,7 @@ function PageControls({ pages }: { pages: PanelPage[] }) {
       <div className="ca-body">
         <label className="ca-label" htmlFor="ca-page-select">Page</label>
         <select id="ca-page-select" className="ca-select" value={selected} onChange={(e) => setSelected(e.target.value)}>
-          {pages.filter((p) => !["/cloud-administrator", "/customers", "/profile"].includes(p.href)).map((p) => (
+          {pages.filter((p) => !["/cloud-administrator", "/infrastructure", "/customers", "/profile"].includes(p.href)).map((p) => (
             <option key={p.href} value={p.href}>
               {p.label} ({p.href})
             </option>

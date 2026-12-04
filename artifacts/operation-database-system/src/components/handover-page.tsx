@@ -8,6 +8,7 @@ import { pruneSelection, toggleAll, toggleId } from "@/lib/selection";
 import { Collapsible, useUndoDelete } from "@/components/ui-bits";
 import { useCurrentMember } from "@/hooks/use-current-member";
 import { poll } from "@/lib/poll";
+import { StatusTag } from "@/design-system/primitives";
 
 const field = "w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary";
 
@@ -76,7 +77,7 @@ export default function HandoverPage() {
         </div>
         <button type="button" onClick={() => setSelected((s) => toggleAll(s, ids))} className="rounded border px-2 py-1 text-xs hover:bg-accent">Select all</button>
         <button type="button" onClick={() => setSelected([])} disabled={!selected.length} className="rounded border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50">Clear</button>
-        <button type="button" onClick={() => printRows(rows.filter((r) => selected.includes(r.id)))} disabled={!selected.length} className="flex items-center gap-1 rounded border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50"><FileText className="h-3.5 w-3.5" /> PDF report ({selected.length})</button>
+        <button type="button" onClick={() => printRows(rows.filter((r) => selected.includes(r.id)))} disabled={!selected.length} className="flex items-center gap-1 rounded border px-2 py-1 text-xs tabular-nums hover:bg-accent disabled:opacity-50"><FileText className="h-3.5 w-3.5" /> PDF report ({selected.length})</button>
         <button type="button" onClick={deleteSelected} disabled={!selected.length} className="flex items-center gap-1 rounded bg-red-600 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
         <button type="button" aria-label="Refresh" onClick={() => list.refetch()} className="ml-auto rounded-md border p-2 hover:bg-accent"><RefreshCw className={`h-4 w-4 ${list.isFetching ? "animate-spin" : ""}`} /></button>
       </div>
@@ -88,13 +89,13 @@ export default function HandoverPage() {
 
       <ul className="space-y-2">
         {rows.map((r) => (
-          <li key={r.id} className={`clay-sm border bg-card p-3 ${selected.includes(r.id) ? "ring-2 ring-primary" : ""}`}>
+          <li key={r.id} className={`rounded-xl border bg-card p-3 transition-colors ${selected.includes(r.id) ? "ring-2 ring-primary" : ""}`}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <input type="checkbox" checked={selected.includes(r.id)} onChange={() => setSelected((s) => toggleId(s, r.id))} aria-label="Select handover" />
               <span className="font-medium">{String(r.fromName).split(" ")[0]} → {String(r.toName).split(" ")[0]}</span>
-              <span className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
-              <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${r.status === "acknowledged" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}>{r.status === "acknowledged" ? "Acknowledged" : "Waiting"}</span>
-              {r.snapshot && <span className="text-xs text-muted-foreground">{r.snapshot.openTickets} open · {r.snapshot.urgent} urgent · {r.snapshot.overdue} overdue</span>}
+              <span className="text-xs text-muted-foreground tabular-nums">{new Date(r.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+              <StatusTag tone={r.status === "acknowledged" ? "success" : "warning"} dot>{r.status === "acknowledged" ? "Acknowledged" : "Waiting"}</StatusTag>
+              {r.snapshot && <span className="text-xs text-muted-foreground tabular-nums">{r.snapshot.openTickets} open · {r.snapshot.urgent} urgent · {r.snapshot.overdue} overdue</span>}
               <span className="ml-auto flex gap-1">
                 {r.status === "pending" && r.toId === me?.id && <button type="button" onClick={() => ack.mutate(r.id)} disabled={ack.isPending} className="flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white"><Check className="h-3.5 w-3.5" /> Acknowledge</button>}
                 <button type="button" onClick={() => printRows([r])} className="flex items-center gap-1 rounded border px-2 py-1 text-xs hover:bg-accent"><FileText className="h-3.5 w-3.5" /> PDF</button>

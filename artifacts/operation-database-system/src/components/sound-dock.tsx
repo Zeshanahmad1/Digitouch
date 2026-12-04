@@ -38,16 +38,19 @@ function Equalizer({ on }) {
 
 /** Bottom-right player: music play / pause, source, library folders, your own tracks, volume, and the alert sounds. */
 export function SoundDock() {
-  const prefs = useSyncExternalStore(subscribePrefs, getPrefs);
-  const music = useSyncExternalStore(subscribeMusic, getMusicState);
+  const prefs = useSyncExternalStore(subscribePrefs, getPrefs, getPrefs);
+  const music = useSyncExternalStore(subscribeMusic, getMusicState, getMusicState);
   const [open, setOpen] = useState(false);
   const file = useRef(null);
   useEffect(() => { wireMusic(); }, []);
   const mine = prefs.source === "mine";
   const lib = prefs.source === "library";
-  const folder = music.library.find((f) => f.id === prefs.libraryFolder) ?? music.library[0];
+  const libraryList = Array.isArray(music.library) ? music.library : [];
+  const tracksList = Array.isArray(music.tracks) ? music.tracks : [];
+  const folder = libraryList.find((f) => f.id === prefs.libraryFolder) ?? libraryList[0];
+  const moodDef = MOODS[prefs.mood] ?? MOODS.focus;
   const alertsOff = !notificationSoundsOn();
-  const canNext = lib ? (folder?.tracks.length ?? 0) > 1 : mine ? music.tracks.length > 1 : false;
+  const canNext = lib ? (folder?.tracks?.length ?? 0) > 1 : mine ? tracksList.length > 1 : false;
 
   return (
     <div className="fixed bottom-[4.75rem] right-3 z-[58] flex flex-col items-end gap-2 print:hidden sm:right-4">
@@ -85,22 +88,22 @@ export function SoundDock() {
                     <button key={key} type="button" title={m.hint} className={chip(prefs.mood === key)} aria-pressed={prefs.mood === key} onClick={() => setMood(key)}>{m.label}</button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11px] text-muted-foreground">{MOODS[prefs.mood].hint} · {MOODS[prefs.mood].bpm} BPM</p>
+                <p className="mt-1.5 text-[11px] text-muted-foreground">{moodDef.hint} · {moodDef.bpm} BPM</p>
               </div>
             )}
 
             {lib && (
               <div>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Music folder">
-                  {music.library.map((f) => (
-                    <button key={f.id} type="button" title={f.hint} className={chip(folder?.id === f.id)} aria-pressed={folder?.id === f.id} onClick={() => pickLibraryTrack(f.id, f.tracks[0].src)}>
+                  {libraryList.map((f) => (
+                    <button key={f.id} type="button" title={f.hint} className={chip(folder?.id === f.id)} aria-pressed={folder?.id === f.id} onClick={() => { if (f.tracks?.[0]?.src) pickLibraryTrack(f.id, f.tracks[0].src); }}>
                       <span aria-hidden="true">{FOLDER_ICON[f.id] ?? "🎵"}</span> {f.label}
                     </button>
                   ))}
                 </div>
                 {folder && <p className="mt-1.5 text-[11px] text-muted-foreground">{folder.hint}</p>}
                 <ul className="mt-2 space-y-1">
-                  {folder?.tracks.map((t) => {
+                  {(folder?.tracks ?? []).map((t) => {
                     const on = prefs.libraryTrack === t.src;
                     return (
                       <li key={t.src}>
@@ -112,7 +115,7 @@ export function SoundDock() {
                     );
                   })}
                 </ul>
-                {!music.library.length && <p className="mt-2 text-[11px] text-destructive">No library music is built into this app. Rebuild it so the music files are included.</p>}
+                {!libraryList.length && <p className="mt-2 text-[11px] text-destructive">No library music is built into this app. Rebuild it so the music files are included.</p>}
               </div>
             )}
 
@@ -122,7 +125,7 @@ export function SoundDock() {
                 <button type="button" className="tk-btn tk-btn-primary w-full justify-center" onClick={() => file.current?.click()}><Upload size={14} /> Add music from this device</button>
                 <p className="mt-1.5 text-[11px] text-muted-foreground">Files stay in this browser only (up to 12 tracks, 30 MB each). Use music you have the right to play.</p>
                 <ul className="mt-2 space-y-1">
-                  {music.tracks.map((t) => (
+                  {tracksList.map((t) => (
                     <li key={t.id} className="flex items-center gap-1">
                       <button type="button" aria-pressed={prefs.trackId === t.id} className={`min-w-0 flex-1 truncate rounded-lg border px-3 py-2 text-left text-xs font-bold ${prefs.trackId === t.id ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted"}`} onClick={() => { setPrefs({ trackId: t.id }); if (music.playing) void nextTrack().then(() => undefined); }}>
                         {prefs.trackId === t.id ? "▶ " : ""}{t.name}
@@ -131,7 +134,7 @@ export function SoundDock() {
                     </li>
                   ))}
                 </ul>
-                {!music.tracks.length && <p className="mt-2 text-[11px] text-muted-foreground">No tracks yet.</p>}
+                {!tracksList.length && <p className="mt-2 text-[11px] text-muted-foreground">No tracks yet.</p>}
               </div>
             )}
 
@@ -149,13 +152,13 @@ export function SoundDock() {
                 {GROUPS.map((g) => (
                   <div key={g}>
                     <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{g}</p>
-                    {SOUND_IDS.filter((id) => SOUNDS[id].group === g).map((id) => (
+                    {SOUND_IDS.filter((id) => SOUNDS[id]?.group === g).map((id) => (
                       <div key={id} className="flex items-center gap-2 py-1 text-[11px]">
                         <label className="flex min-w-0 flex-1 items-center gap-2">
-                          <input type="checkbox" className="accent-[hsl(var(--primary))]" checked={!prefs.muted[id]} onChange={(e) => setPrefs({ muted: { ...prefs.muted, [id]: !e.target.checked } })} />
-                          <span className="truncate"><b>{SOUNDS[id].label}</b> · {SOUNDS[id].hint}</span>
+                          <input type="checkbox" className="accent-[hsl(var(--primary))]" checked={!prefs.muted?.[id]} onChange={(e) => setPrefs({ muted: { ...(prefs.muted ?? {}), [id]: !e.target.checked } })} />
+                          <span className="truncate"><b>{SOUNDS[id]?.label ?? id}</b> · {SOUNDS[id]?.hint ?? ""}</span>
                         </label>
-                        <button type="button" className="tk-btn tk-btn-ghost !px-2 !py-1" aria-label={`Test ${SOUNDS[id].label}`} onClick={() => playSound(id, { force: true })}><Bell size={12} /> Test</button>
+                        <button type="button" className="tk-btn tk-btn-ghost !px-2 !py-1" aria-label={`Test ${SOUNDS[id]?.label ?? id}`} onClick={() => playSound(id, { force: true })}><Bell size={12} /> Test</button>
                       </div>
                     ))}
                   </div>

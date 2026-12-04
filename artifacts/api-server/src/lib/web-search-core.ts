@@ -1,7 +1,13 @@
 /** Pure helpers for the in-app web search (no network, no logger): safe to unit test. */
 
 export type WebSource = { title: string; url: string; domain: string; snippet?: string };
-export type WebAnswer = { answer: string; sources: WebSource[] };
+export type WebAnswer = {
+  answer: string;
+  sources: WebSource[];
+  mode?: "gemini" | "free";
+  model?: string;
+  searchQueries?: string[];
+};
 export type WebSearchFailure = { error: string; status: number };
 
 /** The question as typed: control characters removed, spaces tidied, 3 to 300 characters. */
@@ -28,31 +34,69 @@ export const domainOf = (url: string): string => {
 
 const clip = (v: unknown, n: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
+type GroundingSupport = {
+  segment?: { text?: string };
+  groundingChunkIndices?: number[];
+};
+
 /* ---------- Gemini Google Search Grounding parser ---------- */
 /** Parses Gemini groundingMetadata.groundingChunks into verified, deduplicated WebSource items. */
 export function parseGeminiGrounding(candidate: unknown): WebSource[] {
-  const chunks =
-    (candidate as {
-      groundingMetadata?: {
-        groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
-      };
-    })?.groundingMetadata?.groundingChunks ?? [];
+  const meta = (candidate as {
+    groundingMetadata?: {
+      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      groundingSupports?: GroundingSupport[];
+    };
+  })?.groundingMetadata;
+
+  const chunks = meta?.groundingChunks ?? [];
+  const supports = meta?.groundingSupports ?? [];
+
+  const snippetByChunk = new Map<number, string>();
+  for (const s of supports) {
+    const text = clip(s?.segment?.text, 240);
+    if (!text) continue;
+    for (const idx of s?.groundingChunkIndices ?? []) {
+      if (typeof idx === "number" && !snippetByChunk.has(idx)) {
+        snippetByChunk.set(idx, text);
+      }
+    }
+  }
 
   const seen = new Map<string, WebSource>();
-  for (const c of chunks) {
+  chunks.forEach((c, index) => {
     const rawUri = c?.web?.uri;
     const u = safeUrl(rawUri);
-    if (!u || seen.has(u)) continue;
+    if (!u || seen.has(u)) return;
     const domain = domainOf(u);
     const title = clip(c?.web?.title, 160) || domain;
+    const snippet = snippetByChunk.get(index) || title;
     seen.set(u, {
       url: u,
       title,
       domain,
-      snippet: title,
+      snippet,
     });
-  }
+  });
   return [...seen.values()].slice(0, 20);
+}
+
+/** Extracts Google Search queries executed by Gemini Grounding when present. */
+export function parseGeminiSearchQueries(candidate: unknown): string[] {
+  const raw = (candidate as {
+    groundingMetadata?: { webSearchQueries?: unknown[] };
+  })?.groundingMetadata?.webSearchQueries;
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const q = clip(item, 140);
+    if (q && !seen.has(q.toLowerCase())) {
+      seen.add(q.toLowerCase());
+      out.push(q);
+    }
+  }
+  return out.slice(0, 8);
 }
 
 type Block = { type?: string; text?: string; content?: unknown; citations?: Array<{ url?: string; title?: string }> };
@@ -109,18 +153,18 @@ export function parseDuckDuckGo(data: unknown): { abstract: string; abstractUrl:
 /** Joins both free sources into the same shape the AI mode returns. */
 export function mergeFree(ddg: ReturnType<typeof parseDuckDuckGo>, wiki: ReturnType<typeof parseWikipedia>): WebAnswer {
   const seen = new Map<string, WebSource>();
-  const add = (url: string, title: string) => {
-    if (url && !seen.has(url)) seen.set(url, { url, title: title || domainOf(url), domain: domainOf(url) });
+  const add = (url: string, title: string, snippet?: string) => {
+    if (url && !seen.has(url)) seen.set(url, { url, title: title || domainOf(url), domain: domainOf(url), snippet });
   };
   const parts: string[] = [];
   if (ddg.abstract) {
     parts.push(ddg.abstract);
-    add(ddg.abstractUrl, ddg.heading);
+    add(ddg.abstractUrl, ddg.heading, ddg.abstract);
   }
   for (const w of wiki.slice(0, 3)) {
     if (w.extract && !parts.some((x) => x.startsWith(w.extract.slice(0, 40)))) parts.push(`${w.title}: ${w.extract}`);
   }
-  for (const w of wiki) add(w.url, `${w.title} (Wikipedia)`);
+  for (const w of wiki) add(w.url, `${w.title} (Wikipedia)`, w.extract);
   for (const r of ddg.related) add(r.url, r.title);
   return { answer: parts.join("\n\n"), sources: [...seen.values()].slice(0, 12) };
 }

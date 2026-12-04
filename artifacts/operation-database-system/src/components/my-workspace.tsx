@@ -16,25 +16,36 @@ import WorkspaceTasks from "@/components/workspace-tasks";
 import { useCurrentMemberState } from "@/hooks/use-current-member";
 import { deriveWorkspace } from "@/hooks/use-nav-badges";
 import { fmtCount } from "@/components/nav-badge";
+import { StatusTag, type StatusTone } from "@/design-system/primitives";
 
 const ROLE = { member: "NOC agent", admin: "Operations Manager", super_admin: "Senior Operations Manager", director: "Director Operations", ceo: "CEO", superadmin: "Cloud Administrator", finance_manager: "Finance Manager", hr_manager: "HR Manager", read_only_member: "Read-only member" };
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+const rowTone = (tone: string): StatusTone =>
+  tone === "overdue" || tone === "critical" || tone === "urgent" ? "danger" : tone === "high" ? "warning" : "info";
 
 const Row = ({ to, title, sub, tone }: { to: string; title: string; sub?: string; tone?: string }) => (
-  <li><Link href={to} className="hx-row"><span className="min-w-0"><strong className="block truncate">{title}</strong>{sub && <span className="block truncate text-muted-foreground">{sub}</span>}</span>{tone && <span className="hx-pill" style={{ background: tone === "overdue" || tone === "critical" || tone === "urgent" ? "#dc2626" : "#d97706" }}>{tone}</span>}</Link></li>
+  <li>
+    <Link href={to} className="hx-row">
+      <span className="min-w-0">
+        <strong className="block truncate">{title}</strong>
+        {sub && <span className="block truncate text-muted-foreground tabular-nums">{sub}</span>}
+      </span>
+      {tone && <StatusTag tone={rowTone(tone)} dot>{tone}</StatusTag>}
+    </Link>
+  </li>
 );
 const Section = ({ title, count, to, children, empty }: any) => (
   <section className="hx-card" aria-label={title}>
-    <header className="hx-card-head"><h2>{title}{count > 0 && <span className="nb nb-inline">{fmtCount(count)}</span>}</h2>{to && <Link href={to} className="hx-link">Open</Link>}</header>
+    <header className="hx-card-head"><h2>{title}{count > 0 && <span className="nb nb-inline tabular-nums">{fmtCount(count)}</span>}</h2>{to && <Link href={to} className="hx-link">Open</Link>}</header>
     {count === 0 ? <p className="hx-empty"><CheckCircle2 size={16} aria-hidden="true" /> {empty}</p> : <ul className="hx-rows">{children}</ul>}
   </section>
 );
 const Tile = ({ to, icon: Icon, label, n, warn, hint }: any) => (
   <Link href={to} className={`hx-tile${n > 0 ? (warn ? " is-warn" : " is-on") : ""}`}>
     <span className="hx-tile-icon"><Icon size={18} aria-hidden="true" /></span>
-    <strong>{fmtCount(n)}</strong>
+    <strong className="tabular-nums">{fmtCount(n)}</strong>
     <span>{label}</span>
-    {hint && <small>{hint}</small>}
+    {hint && <small className="tabular-nums">{hint}</small>}
   </Link>
 );
 
@@ -70,8 +81,8 @@ export default function MyWorkspace() {
         <span className="hx-hero-icon"><UserRound size={26} aria-hidden="true" /></span>
         <div className="hx-hero-text">
           <h1>{greeting()}{member?.name ? `, ${String(member.name).split(" ")[0]}` : ""}</h1>
-          <p>{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · <span className="hx-pill" style={{ background: "#0f766e" }}>{ROLE[role] ?? "Team member"}</span></p>
-          <p className="hx-hero-sub">{waiting > 0 ? `${waiting} thing${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} you today.` : "You are all caught up."}{updated ? ` Updated ${new Date(updated).toLocaleTimeString()}.` : ""}</p>
+          <p className="tabular-nums">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · <span className="font-semibold text-foreground">{ROLE[role] ?? "Team member"}</span></p>
+          <p className="hx-hero-sub tabular-nums">{waiting > 0 ? `${waiting} thing${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} you today.` : "You are all caught up."}{updated ? ` Updated ${new Date(updated).toLocaleTimeString()}.` : ""}</p>
         </div>
         <button type="button" className={toolbarButtonClass} onClick={refresh}>Refresh</button>
       </header>

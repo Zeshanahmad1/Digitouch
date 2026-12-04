@@ -40,12 +40,30 @@ function Routes({ me }) {
 /* ------------------------------ fraud ------------------------------ */
 function Fraud({ me }) {
   const [status, setStatus] = useState("open"); const s = useApi(`/traffic/fraud?status=${status}`, []); const [msg, setMsg] = useState(null);
-  const act = (id, action) => { const note = action === "dismiss" ? window.prompt("Why is this not fraud?") : ""; if (action === "dismiss" && !note) return; post(`/traffic/fraud/${id}/act`, { action, note, hours: 24 }).then(() => { setMsg({ kind: "ok", text: action === "dismiss" ? "Dismissed." : "Block proposed. A second person must approve it (Approvals tab)." }); s.reload(); }).catch((e) => setMsg(errText(e))); };
+  const [dismissId, setDismissId] = useState<number | null>(null);
+  const [dismissNote, setDismissNote] = useState("");
+  const act = (id, action, note = "") => {
+    if (action === "dismiss" && !note.trim()) return;
+    post(`/traffic/fraud/${id}/act`, { action, note, hours: 24 }).then(() => {
+      setDismissId(null);
+      setDismissNote("");
+      setMsg({ kind: "ok", text: action === "dismiss" ? "Dismissed." : "Block proposed. A second person must approve it (Approvals tab)." });
+      s.reload();
+    }).catch((e) => setMsg(errText(e)));
+  };
   return (
     <div className="space-y-4"><Msg m={msg} /><Loading s={s} />
-      <Card title="Fraud shield: SMS pumping, spikes, new destinations" right={<div className="flex gap-2"><select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>{["open", "proposed", "blocked", "dismissed"].map((x) => <option key={x}>{x}</option>)}</select>{me.can_manage_noc && <button className={btnCls} onClick={() => post("/traffic/fraud/scan").then((d) => { setMsg({ kind: "ok", text: `${d.found} pattern(s) found, ${d.new} new.` }); s.reload(); }).catch((e) => setMsg(errText(e)))}>Scan now</button>}</div>}>
-        {s.data && <Table cols={[["Seen", (a) => when(a.detected_at)], ["Severity", (a) => <Pill tone={tone(a.severity)}>{a.severity} · {a.score}</Pill>], ["Pattern", (a) => a.type.replace(/_/g, " ")], ["Client", (a) => a.client_id], ["Network", (a) => `${a.mcc_mnc} ${a.country}`], ["Parts/h", (a) => int(a.parts), "r"], ["Evidence", (a) => <ul className="list-disc pl-4 text-xs">{a.evidence.map((e) => <li key={e}>{e}</li>)}</ul>], ["", (a) => me.can_manage_noc && a.status === "open" && <div className="flex gap-1">{a.action === "block_proposal" && <button className={dangerBtnCls} onClick={() => act(a.id, "propose_block")}>Propose block</button>}{a.action !== "block_proposal" && <button className={btnCls} onClick={() => act(a.id, "propose_block")}>Block…</button>}<button className={btnCls} onClick={() => act(a.id, "dismiss")}>Not fraud</button></div>]]} rows={s.data.alerts} empty="Nothing in this list." />}
-        {s.data?.blocks?.length > 0 && <p className="text-sm"><strong>Blocked now:</strong> {s.data.blocks.map((b) => `${b.client_id} → ${b.mcc_mnc} until ${when(b.until)}`).join("; ")}</p>}
+      <Card title="Fraud shield: SMS pumping, spikes, new destinations" right={<div className="flex flex-wrap gap-2"><select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)}>{["open", "proposed", "blocked", "dismissed"].map((x) => <option key={x}>{x}</option>)}</select>{me.can_manage_noc && <button className={btnCls} onClick={() => post("/traffic/fraud/scan").then((d) => { setMsg({ kind: "ok", text: `${d.found} pattern(s) found, ${d.new} new.` }); s.reload(); }).catch((e) => setMsg(errText(e)))}>Scan now</button>}</div>}>
+        {s.data && <Table cols={[["Seen", (a) => when(a.detected_at)], ["Severity", (a) => <Pill tone={tone(a.severity)}>{a.severity} · {a.score}</Pill>], ["Pattern", (a) => a.type.replace(/_/g, " ")], ["Client", (a) => a.client_id], ["Network", (a) => `${a.mcc_mnc} ${a.country}`], ["Parts/h", (a) => int(a.parts), "r"], ["Evidence", (a) => <ul className="list-disc pl-4 text-xs">{a.evidence.map((e) => <li key={e}>{e}</li>)}</ul>], ["", (a) => me.can_manage_noc && a.status === "open" && (dismissId === a.id ? (
+          <div className="flex flex-wrap items-center gap-1">
+            <input className={inputCls} placeholder="Reason not fraud…" value={dismissNote} onChange={(e) => setDismissNote(e.target.value)} />
+            <button className={primaryBtnCls} disabled={!dismissNote.trim()} onClick={() => act(a.id, "dismiss", dismissNote)}>Confirm</button>
+            <button className={btnCls} onClick={() => { setDismissId(null); setDismissNote(""); }}>Cancel</button>
+          </div>
+        ) : (
+          <div className="flex gap-1">{a.action === "block_proposal" && <button className={dangerBtnCls} onClick={() => act(a.id, "propose_block")}>Propose block</button>}{a.action !== "block_proposal" && <button className={btnCls} onClick={() => act(a.id, "propose_block")}>Block…</button>}<button className={btnCls} onClick={() => { setDismissId(a.id); setDismissNote(""); }}>Not fraud</button></div>
+        ))]]} rows={s.data.alerts} empty="Nothing in this list." />}
+        {s.data?.blocks?.length > 0 && <p className="text-sm tabular-nums"><strong>Blocked now:</strong> {s.data.blocks.map((b) => `${b.client_id} → ${b.mcc_mnc} until ${when(b.until)}`).join("; ")}</p>}
         <p className="text-xs text-muted-foreground">These are warning signs, not proof. Nothing is blocked until a second person approves. The gateway reads the list from GET /api/v1/traffic/blocklist.</p>
       </Card>
     </div>
@@ -64,7 +82,7 @@ function Trace() {
       </Card>
       <Msg m={msg} />
       {res?.results.map((r) => (
-        <div key={r.ref + r.ts} className={`${cardCls} space-y-1`}>
+        <div key={r.ref + r.ts} className={`${cardCls} space-y-1 tabular-nums`}>
           <div className="flex flex-wrap items-center gap-2"><Pill tone={tone(r.status)}>{r.explanation.headline}</Pill><span className="text-sm">{when(r.ts)} · {r.client_id} → {r.mcc_mnc} via {r.vendor_id} · sender {r.sender || "-"}{r.number_hint ? ` · ${r.number_hint}` : ""}</span></div>
           <p className="text-sm">{r.explanation.en}</p><p className="text-sm text-muted-foreground" lang="ur-Latn">{r.explanation.ur}</p><p className="text-sm"><strong>Next step:</strong> {r.explanation.next_step}</p>
         </div>))}
@@ -74,15 +92,33 @@ function Trace() {
 
 /* ------------------------------ on call ------------------------------ */
 function OnCall({ me }) {
-  const now = useApi("/traffic/oncall", [], 30000); const pages = useApi("/traffic/pages", [], 15000); const [msg, setMsg] = useState(null); const [text, setText] = useState(null); const [m, setM] = useState("");
+  const now = useApi("/traffic/oncall", [], 30000); const pages = useApi("/traffic/pages", [], 15000); const [msg, setMsg] = useState(null); const [text, setText] = useState(null);
+  const [paging, setPaging] = useState(false);
+  const [pageText, setPageText] = useState("");
   const rota = now.data?.rota;
   const saveRota = () => { let parsed; try { parsed = JSON.parse(text); } catch { setMsg({ kind: "err", text: "That is not valid JSON." }); return; } post("/traffic/settings", { rota: parsed }, "PUT").then(() => { setMsg({ kind: "ok", text: "Rota saved." }); setText(null); now.reload(); }).catch((e) => setMsg(errText(e))); };
+  const sendPage = () => {
+    if (!pageText.trim()) return;
+    post("/traffic/pages", { message: pageText.trim(), severity: "P1" }).then(() => {
+      setMsg({ kind: "ok", text: "Page sent." });
+      setPageText("");
+      setPaging(false);
+      pages.reload();
+    }).catch((e) => setMsg(errText(e)));
+  };
   return (
     <div className="space-y-4"><Msg m={msg} />
-      <Card title="On call now">{now.data && <div className="flex flex-wrap gap-3"><div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Primary</p><p className="text-lg font-bold">{now.data.primary_name || "nobody set"}</p></div><div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Secondary</p><p className="text-lg font-bold">{now.data.secondary_name || "none"}</p></div>{now.data.override && <Pill tone="amber">override active</Pill>}{pages.data?.mtta_minutes !== null && pages.data && <div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Average time to acknowledge</p><p className="text-lg font-bold">{pages.data.mtta_minutes} min</p></div>}</div>}
+      <Card title="On call now">{now.data && <div className="flex flex-wrap gap-3 tabular-nums"><div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Primary</p><p className="text-lg font-bold">{now.data.primary_name || "nobody set"}</p></div><div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Secondary</p><p className="text-lg font-bold">{now.data.secondary_name || "none"}</p></div>{now.data.override && <Pill tone="amber">override active</Pill>}{pages.data?.mtta_minutes !== null && pages.data && <div className={cardCls}><p className="text-[11px] font-bold uppercase text-muted-foreground">Average time to acknowledge</p><p className="text-lg font-bold">{pages.data.mtta_minutes} min</p></div>}</div>}
         <p className="text-xs text-muted-foreground">Chain: {now.data?.chain.map((s) => `${s.after_min} min → ${s.target} (${s.channels.join("+")})`).join("  ·  ")}. Messages go through your own SMS / voice gateway (PAGER_SMS_URL / PAGER_VOICE_URL); without it paging is a recorded dry run. Only a person's verified mobile number is used.</p>
       </Card>
-      <Card title="Pages" right={me.can_manage_noc && <button className={dangerBtnCls} onClick={() => { const message = window.prompt("What is wrong? (sent to the person on call)"); if (message) post("/traffic/pages", { message, severity: "P1" }).then(() => { setMsg({ kind: "ok", text: "Page sent." }); pages.reload(); }).catch((e) => setMsg(errText(e))); }}>Page on-call now</button>}>
+      <Card title="Pages" right={me.can_manage_noc && (!paging ? <button className={dangerBtnCls} onClick={() => setPaging(true)}>Page on-call now</button> : null)}>
+        {paging && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+            <input className={`${inputCls} flex-1 min-w-[220px]`} value={pageText} onChange={(e) => setPageText(e.target.value)} placeholder="Describe P1 incident for on-call engineer…" />
+            <button className={dangerBtnCls} disabled={!pageText.trim()} onClick={sendPage}>Send P1 Page</button>
+            <button className={btnCls} onClick={() => { setPaging(false); setPageText(""); }}>Cancel</button>
+          </div>
+        )}
         {pages.data && <Table cols={[["Opened", (p) => when(p.created_at)], ["Sev.", (p) => <Pill tone={p.severity === "P1" ? "red" : "amber"}>{p.severity}</Pill>], ["Message", (p) => p.message], ["State", (p) => (p.acked_by !== null ? <Pill tone="emerald">acknowledged in {p.ack_minutes} min</Pill> : p.resolved ? <Pill tone="slate">resolved</Pill> : <Pill tone="red">waiting</Pill>)], ["Steps sent", (p) => <span className="text-xs">{p.log.slice(-4).map((l) => `${l.channel}: ${l.result}`).join(" | ")}</span>], ["", (p) => p.acked_by === null && !p.resolved && <button className={primaryBtnCls} onClick={() => post(`/traffic/pages/${p.id}/ack`).then(() => { pages.reload(); }).catch((e) => setMsg(errText(e)))}>I have it</button>]]} rows={pages.data.pages} empty="No pages." />}
       </Card>
       {me.can_manage_noc && <Card title="Rota">

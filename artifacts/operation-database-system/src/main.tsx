@@ -1,5 +1,7 @@
-const savedUiTheme = localStorage.getItem("ops-ui-theme");
-if (savedUiTheme === "dark") { document.documentElement.classList.add("dark"); document.documentElement.dataset.uiTheme = "dark"; }
+try {
+  const savedUiTheme = typeof window !== "undefined" ? localStorage.getItem("ops-ui-theme") : null;
+  if (savedUiTheme === "dark") { document.documentElement.classList.add("dark"); document.documentElement.dataset.uiTheme = "dark"; }
+} catch { /* storage unavailable */ }
 
 import { createRoot } from 'react-dom/client';
 

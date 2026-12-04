@@ -4,7 +4,7 @@
  * classifier when GEMINI_API_KEY is unavailable.
  */
 import { Type } from "@google/genai";
-import { ai } from "./gemini";
+import { classifyGeminiError, DEFAULT_GEMINI_MODEL, getGeminiClient, isGeminiConfigured } from "./gemini";
 import { logger } from "./logger";
 import { redact, TRIAGE_CATEGORIES, TRIAGE_PRIORITIES } from "./ai-triage";
 import { localTriage, type Doc as BrainDoc } from "./support-brain";
@@ -70,12 +70,13 @@ export async function analyzeTicketWithCopilot(input: {
     .map((line) => redact(line).slice(0, 500))
     .join("\n---\n");
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-
-  if (geminiKey) {
+  if (isGeminiConfigured()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const client = getGeminiClient();
+      const response = await client.models.generateContent({
+        model: DEFAULT_GEMINI_MODEL,
         contents:
           `Company: ${redact(input.company ?? "Unknown")}\n` +
           `Customer first name: ${redact(firstName)}\n` +
@@ -104,6 +105,7 @@ export async function analyzeTicketWithCopilot(input: {
               suggestedReply: { type: Type.STRING, description: "Polite, ready-to-send customer reply (plain text, max 900 chars)." },
             },
           },
+          abortSignal: controller.signal,
         },
       });
 
@@ -142,8 +144,11 @@ export async function analyzeTicketWithCopilot(input: {
         generatedAt: new Date().toISOString(),
       };
     } catch (err) {
-      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Gemini copilot call failed; using built-in classifier");
-      return buildLocalCopilot(input, firstName, kbHits, "Gemini service temporarily unavailable; used built-in rule engine.");
+      const classified = classifyGeminiError(err);
+      logger.warn({ code: classified.code, status: classified.status }, "Gemini copilot call failed; using built-in classifier");
+      return buildLocalCopilot(input, firstName, kbHits, `${classified.userMessage} Used built-in classifier.`);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

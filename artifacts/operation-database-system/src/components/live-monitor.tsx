@@ -111,7 +111,7 @@ const ago = (iso: string | null) => {
         : `${Math.floor(m / 1440)}d ago`;
 };
 
-const nf = (n: number) => n.toLocaleString("en-US");
+const nf = (n: number | undefined | null) => (Number(n) || 0).toLocaleString("en-US");
 
 const TONE: Record<string, string> = {
   critical: "border-destructive/30 bg-destructive/10 text-destructive",

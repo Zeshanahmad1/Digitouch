@@ -1137,7 +1137,7 @@ export default function EnterpriseChat() {
                         )}
 
                         {m.quotedMessageId && (
-                          <div className="mb-2 rounded-lg border-l-2 border-primary/60 bg-black/5 dark:bg-black/25 p-2 text-[11px] opacity-90">
+                          <div className="mb-2 rounded-lg border border-primary/30 bg-primary/5 p-2 text-[11px] opacity-90">
                             <span className="font-bold">Replying to message #{m.quotedMessageId}</span>
                           </div>
                         )}

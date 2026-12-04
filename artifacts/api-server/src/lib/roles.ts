@@ -10,8 +10,8 @@
  * (The stored value "superadmin" is kept for Cloud Administrator so existing
  * accounts keep working.)
  */
-export type Role = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "read_only_member" | "finance_manager" | "hr_manager";
-export const ROLES: Role[] = ["member", "admin", "super_admin", "director", "ceo", "superadmin", "read_only_member", "finance_manager", "hr_manager"];
+export type Role = "member" | "admin" | "super_admin" | "director" | "ceo" | "superadmin" | "cloud_admin" | "CLOUD_ADMIN" | "read_only_member" | "finance_manager" | "hr_manager";
+export const ROLES: Role[] = ["member", "admin", "super_admin", "director", "ceo", "superadmin", "cloud_admin", "CLOUD_ADMIN", "read_only_member", "finance_manager", "hr_manager"];
 
 /** Resolve the current NOC assignment while supporting legacy `levelKey` rows.
  * Empty strings are treated as missing; `??` alone is not sufficient here.
@@ -23,13 +23,28 @@ export function resolveAssignedNocLevel(nocLevel: unknown, levelKey: unknown): s
   return legacy || null;
 }
 /** CEO is an executive approver: rank 0 on purpose (no admin powers over tickets, settings or people). */
-const RANK: Record<string, number> = { member: 0, read_only_member: 0, ceo: 0, director: 0, finance_manager: 0, hr_manager: 0, admin: 1, manager: 1, super_admin: 2, superadmin: 3 };
+const RANK: Record<string, number> = {
+  member: 0,
+  read_only_member: 0,
+  ceo: 0,
+  director: 0,
+  finance_manager: 0, hr_manager: 0,
+  admin: 1,
+  manager: 1,
+  super_admin: 2,
+  superadmin: 3,
+  cloud_admin: 3,
+  CLOUD_ADMIN: 3,
+};
 
 export const roleRank = (role: unknown) => RANK[String(role ?? "member")] ?? 0;
 /** Admin, Super Admin or Cloud Administrator. */
 export const isStaffRole = (role: unknown) => roleRank(role) >= 1;
 export const isSuperAdminOrAbove = (role: unknown) => roleRank(role) >= 2;
-export const isCloudRole = (role: unknown) => role === "superadmin";
+export const isCloudRole = (role: unknown) => {
+  const r = String(role ?? "");
+  return r === "superadmin" || r === "cloud_admin" || r === "CLOUD_ADMIN";
+};
 export const ROLE_LABEL: Record<string, string> = {
   member: "Member / NOC Agent",
   admin: "Admin / Operations Manager",
@@ -37,6 +52,8 @@ export const ROLE_LABEL: Record<string, string> = {
   director: "Director Operations",
   ceo: "CEO",
   superadmin: "Cloud Administrator",
+  cloud_admin: "Cloud Administrator",
+  CLOUD_ADMIN: "Cloud Administrator",
   read_only_member: "Read-only Member",
   finance_manager: "Finance Manager",
   hr_manager: "HR Manager",

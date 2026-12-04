@@ -26,21 +26,25 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, apiUrl } from "@/lib/api-fetch";
+import { EmptyState, StatusTag, type StatusTone } from "@/design-system/primitives";
 
 const AssuranceInstantPanel = lazy(() => import("@/components/assurance-instant-panel"));
 const AssuranceScope = lazy(() => import("@/components/assurance-scope"));
 
-const STATUS_CLS: Record<string, string> = {
-  successful: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  connected: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  ok: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  running: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  delayed: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  pending: "bg-muted text-muted-foreground",
-  scheduled: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300",
-  failed: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  inconclusive: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  cancelled: "bg-muted text-muted-foreground",
+const STATUS_TONE: Record<string, StatusTone> = {
+  successful: "success",
+  connected: "success",
+  ok: "success",
+  ready: "success",
+  online: "success",
+  running: "info",
+  scheduled: "info",
+  delayed: "warning",
+  inconclusive: "warning",
+  failed: "danger",
+  error: "danger",
+  pending: "neutral",
+  cancelled: "neutral",
 };
 
 const HTTP_PRESETS = [
@@ -74,11 +78,11 @@ export default function MessagingAssurance() {
     <div className="tk-page space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-baseline gap-2.5">
             <h1 className="tk-title">Messaging Assurance</h1>
             {meQ.data?.profileLabel && (
-              <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                {meQ.data.profileLabel}
+              <span className="text-xs font-medium text-muted-foreground">
+                · {meQ.data.profileLabel}
               </span>
             )}
           </div>
@@ -247,7 +251,11 @@ function CampaignsTab({ perms }: { perms: Set<string> }) {
 
       <div className="rounded-xl border border-border bg-card overflow-x-auto">
         {filtered.length === 0 ? (
-          <p className="py-10 text-center text-muted-foreground">No assurance campaigns match the current filter.</p>
+          <EmptyState
+            icon={Layers}
+            title="No assurance campaigns match the current filter"
+            description="Create a campaign or clear your search/state filter to view scheduled and past probes."
+          />
         ) : (
           <table className="tk-table w-full text-left">
             <thead>
@@ -321,9 +329,9 @@ function CampaignsTab({ perms }: { perms: Set<string> }) {
                       <span>{counts.running ?? 0} active</span>
                     </td>
                     <td>
-                      <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_CLS[c.state] ?? "bg-muted text-foreground"}`}>
+                      <StatusTag tone={STATUS_TONE[c.state] ?? "neutral"} dot className="capitalize">
                         {c.state}
-                      </span>
+                      </StatusTag>
                     </td>
                     <td className="text-right space-x-1 whitespace-nowrap">
                       {mayApprove && (
@@ -682,9 +690,9 @@ function CampaignDetailModal({ id, canExecute, onEdit, onRetry, onClose }: any) 
                     <td className="font-mono">{t.target}</td>
                     <td className="font-mono">{t.senderId || t.callerId || "—"}</td>
                     <td>
-                      <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_CLS[t.status] ?? "bg-muted"}`}>
+                      <StatusTag tone={STATUS_TONE[t.status] ?? "neutral"} dot className="capitalize">
                         {t.status}
-                      </span>
+                      </StatusTag>
                     </td>
                     <td className="tabular-nums">{t.latencyMs != null ? `${t.latencyMs} ms` : "—"}</td>
                     <td className="max-w-xs break-words text-muted-foreground">{t.detail || "—"}</td>
@@ -904,9 +912,9 @@ function ConnectionsTab() {
                   <td>{c.ownerType === "company" ? "Company" : c.ownerName}</td>
                   <td className="font-mono text-[11px] max-w-xs truncate">{c.accountSid || c.apiUrl}</td>
                   <td>
-                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${STATUS_CLS[c.status] ?? "bg-muted"}`}>
+                    <StatusTag tone={c.enabled ? (STATUS_TONE[c.status] ?? "neutral") : "neutral"} dot>
                       {c.enabled ? c.status : "disabled"}
-                    </span>
+                    </StatusTag>
                   </td>
                   <td className="font-mono text-[10px] text-muted-foreground">{c.webhookPath}</td>
                   <td className="text-right space-x-1 whitespace-nowrap">
@@ -1068,9 +1076,9 @@ function NodesTab() {
                   <td>{n.operator} ({n.country})</td>
                   <td className="font-mono text-[11px]">{(n.sims ?? []).map((s: any) => s.msisdn).join(", ")}</td>
                   <td>
-                    <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize ${n.presence === "online" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+                    <StatusTag tone={n.presence === "online" ? "success" : "neutral"} dot className="capitalize">
                       {n.presence}
-                    </span>
+                    </StatusTag>
                   </td>
                   <td className="tabular-nums text-[11px] text-muted-foreground">
                     {n.battery != null ? `${n.battery}%` : "—"} · {n.signalDbm != null ? `${n.signalDbm} dBm` : "—"}
@@ -1163,9 +1171,9 @@ function IntegrationsGrantsTab({ perms }: { perms: Set<string> }) {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-sm">{a.label}</strong>
-                <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${STATUS_CLS[a.state] ?? "bg-muted text-muted-foreground"}`}>
+                <StatusTag tone={STATUS_TONE[a.state] ?? "neutral"} dot>
                   {a.stateLabel}
-                </span>
+                </StatusTag>
               </div>
               <p className="text-muted-foreground leading-relaxed">{a.how}</p>
               {a.env?.length > 0 && (

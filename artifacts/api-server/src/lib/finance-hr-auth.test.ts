@@ -88,9 +88,10 @@ test("the routers are mounted after sign-in", () => {
 
 test("the sidebar and pages are limited to the right roles", () => {
   const app = readFileSync(new URL("../../../operation-database-system/src/App.tsx", import.meta.url), "utf8");
+  const guards = readFileSync(new URL("../../../operation-database-system/src/app/guards.tsx", import.meta.url), "utf8");
   assert.match(app, /financeOnly: true/); assert.match(app, /hrOnly: true/);
-  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "finance_manager" \? <>\{children\}<\/> : <NotFound \/>;/); // FinanceOnly
-  assert.match(app, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "hr_manager" \? <>\{children\}<\/> : <NotFound \/>;/); // HrOnly
+  assert.match(guards, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "finance_manager" \? \(\s*<>\{children\}<\/>\s*\) : \(\s*<NotFound \/>\s*\);/); // FinanceOnly
+  assert.match(guards, /return member\?\.role === "ceo" \|\| member\?\.role === "superadmin" \|\| member\?\.role === "hr_manager" \? \(\s*<>\{children\}<\/>\s*\) : \(\s*<NotFound \/>\s*\);/); // HrOnly
   assert.match(app, /financeOnly \|\| \["ceo", "superadmin", "finance_manager"\]\.includes\(me\?\.role\)/);
   assert.match(app, /hrOnly \|\| \["ceo", "superadmin", "hr_manager"\]\.includes\(me\?\.role\)/);
   const fp = readFileSync(new URL("../../../operation-database-system/src/components/finance-page.tsx", import.meta.url), "utf8");

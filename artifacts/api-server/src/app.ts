@@ -12,6 +12,7 @@ import {
 import router from "./routes";
 import { gzipJson } from "./lib/gzip-json";
 import { logger } from "./lib/logger";
+import { wafMiddleware } from "./middlewares/waf-middleware";
 import {
   clientIp,
   contentLengthCap,
@@ -192,6 +193,9 @@ if (hasClerkConfigured()) {
     res.json({ ok: true, userId });
   });
 }
+
+// Application-level Web Application Firewall (WAF), Multi-Tenant Link Router & Traffic Inspector
+app.use(wafMiddleware());
 
 // Overall ceiling per signed-in user (or per address when signed out). Generous on purpose: a whole NOC team may share one office IP.
 const signedInId = (req: Request): string | null => {

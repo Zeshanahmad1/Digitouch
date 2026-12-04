@@ -70,6 +70,68 @@ async function start() {
   const rootApp = express();
   rootApp.disable("x-powered-by");
 
+  const { ensureInfraSchema } = await import("./lib/db/src/index");
+  await ensureInfraSchema().catch((err) => logger.error({ err }, "Could not initialize PostgreSQL infra schema"));
+
+  const requestOrigin = (req: express.Request) => {
+    const configured = process.env.PUBLIC_APP_URL?.trim().replace(/\/$/, "");
+    if (configured && !configured.includes("your-app.example.com")) return configured;
+    const proto = String(req.headers["x-forwarded-proto"] ?? req.protocol ?? "https").split(",")[0]?.trim() || "https";
+    const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? `localhost:${port}`).split(",")[0]?.trim();
+    return `${proto}://${host}`;
+  };
+
+  rootApp.get("/robots.txt", (req, res) => {
+    const origin = requestOrigin(req);
+    res.type("text/plain").send(
+      [
+        "User-agent: *",
+        "Allow: /",
+        "Allow: /apps",
+        "Allow: /org/",
+        "Allow: /portal",
+        "Allow: /status",
+        "Disallow: /api/",
+        "Disallow: /server-tenant-manager",
+        "Disallow: /firewall-security-center",
+        "Disallow: /cloud-administrator",
+        "Disallow: /platform-owner",
+        `Sitemap: ${origin}/sitemap.xml`,
+      ].join("\n"),
+    );
+  });
+
+  rootApp.get("/sitemap.xml", async (req, res) => {
+    const origin = requestOrigin(req);
+    const { searchPublicDirectory } = await import("./artifacts/api-server/src/lib/waf-engine");
+    const publicApps = await searchPublicDirectory("").catch(() => []);
+    const xmlEscape = (s: string) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const urls = [
+      { loc: `${origin}/`, priority: "1.0" },
+      { loc: `${origin}/apps`, priority: "0.9" },
+      { loc: `${origin}/portal`, priority: "0.8" },
+      { loc: `${origin}/status`, priority: "0.7" },
+    ];
+    for (const app of publicApps) {
+      urls.push({ loc: `${origin}/org/${encodeURIComponent(app.slug)}`, priority: "0.8" });
+      if (app.customDomain && app.domainVerified) {
+        urls.push({ loc: `https://${app.customDomain}/`, priority: "0.9" });
+      }
+    }
+    const body =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      urls
+        .map(
+          (u) =>
+            `  <url><loc>${xmlEscape(u.loc)}</loc><changefreq>daily</changefreq><priority>${u.priority}</priority></url>`,
+        )
+        .join("\n") +
+      `\n</urlset>`;
+    res.type("application/xml").send(body);
+  });
+
   // Mount full Digi-Touch Express 5 API server (/api/*)
   rootApp.use(apiApp);
 
@@ -110,6 +172,13 @@ async function start() {
     startPlannedWorkSweep();
     startAssuranceSweep();
     startInterviewReminders();
+    void import("./artifacts/api-server/src/lib/infra-service").then(({ ensureDefaultLiveTenantRecord, sweepIdleAndScheduledSleep }) => {
+      void ensureDefaultLiveTenantRecord().catch((err) => logger.error({ err }, "Could not ensure default live tenant record"));
+      const timer = setInterval(() => {
+        void sweepIdleAndScheduledSleep().catch((err) => logger.error({ err }, "Idle sleep sweep failed"));
+      }, 60_000);
+      timer.unref();
+    }).catch(() => undefined);
     purgeLegacyLocks()
       .then((n) => n && logger.info({ cleaned: n }, "Removed legacy page-lock data"))
       .catch((err) => logger.error({ err }, "Could not purge legacy lock data"));

@@ -1,9 +1,12 @@
 // artifacts/api-server/src/routes/ai.ts
 import { Router, type IRouter, type Request, type Response } from "express";
-import { ai } from "../lib/gemini";
+import type { Stored } from "./operation";
+import { classifyGeminiError, DEFAULT_GEMINI_MODEL, getGeminiClient, isGeminiConfigured } from "../lib/gemini";
 import { logger } from "../lib/logger";
+import { parseGeminiGrounding, parseGeminiSearchQueries } from "../lib/web-search-core";
 
 const router: IRouter = Router();
+const memberOf = (req: Request) => (req as Request & { member?: Stored }).member;
 
 const ALLOWED_MODELS = new Set([
   "gemini-4-carbon",
@@ -22,12 +25,19 @@ const ALLOWED_MODELS = new Set([
  * - gemini-3.1-flash-lite for tasks that should happen fast
  */
 router.post("/ai/chat", async (req: Request, res: Response) => {
+  if (!memberOf(req)) {
+    res.status(401).json({ error: "Sign in required." });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
+    return;
+  }
   try {
-    const { messages = [], systemInstruction, model = "gemini-4-hydrogen" } = req.body ?? {};
+    const { messages = [], systemInstruction, model = DEFAULT_GEMINI_MODEL } = req.body ?? {};
+    const targetModel = ALLOWED_MODELS.has(model) ? model : DEFAULT_GEMINI_MODEL;
 
-    const targetModel = ALLOWED_MODELS.has(model) ? model : "gemini-4-hydrogen";
-
-    const formattedContents = (Array.isArray(messages) ? messages : []).map((m: any) => ({
+    const formattedContents = (Array.isArray(messages) ? messages : []).map((m: { role?: string; content?: string; text?: string }) => ({
       role: m.role === "assistant" || m.role === "model" ? "model" : "user",
       parts: [{ text: String(m.content || m.text || "") }],
     }));
@@ -43,7 +53,8 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
       "SLA compliance, ticket analysis, shift handovers, and system diagnostics. " +
       "Be concise, technical, precise, and proactive.";
 
-    const response = await ai.models.generateContent({
+    const client = getGeminiClient();
+    const response = await client.models.generateContent({
       model: targetModel,
       contents: formattedContents,
       config: {
@@ -56,9 +67,9 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
       model: targetModel,
     });
   } catch (err) {
-    logger.error({ err }, "AI chat failed");
-    const message = err instanceof Error ? err.message : "AI chat service encountered an error.";
-    res.status(500).json({ error: message });
+    const classified = classifyGeminiError(err);
+    logger.warn({ code: classified.code, status: classified.status }, "AI chat failed");
+    res.status(classified.status).json({ error: classified.userMessage, code: classified.code });
   }
 });
 
@@ -67,6 +78,14 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
  * Accepts microphone audio input (base64) and returns verbatim transcription.
  */
 router.post("/ai/transcribe", async (req: Request, res: Response) => {
+  if (!memberOf(req)) {
+    res.status(401).json({ error: "Sign in required." });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
+    return;
+  }
   try {
     const { audioBase64, mimeType = "audio/webm" } = req.body ?? {};
 
@@ -84,7 +103,8 @@ router.post("/ai/transcribe", async (req: Request, res: Response) => {
       },
     };
 
-    const response = await ai.models.generateContent({
+    const client = getGeminiClient();
+    const response = await client.models.generateContent({
       model: "gemini-3.5-transcribe",
       contents: {
         parts: [
@@ -98,9 +118,9 @@ router.post("/ai/transcribe", async (req: Request, res: Response) => {
       text: response.text?.trim() ?? "",
     });
   } catch (err) {
-    logger.error({ err }, "Audio transcription failed");
-    const message = err instanceof Error ? err.message : "Audio transcription failed.";
-    res.status(500).json({ error: message });
+    const classified = classifyGeminiError(err);
+    logger.warn({ code: classified.code, status: classified.status }, "Audio transcription failed");
+    res.status(classified.status).json({ error: classified.userMessage, code: classified.code });
   }
 });
 
@@ -109,6 +129,14 @@ router.post("/ai/transcribe", async (req: Request, res: Response) => {
  * Provides real-time up-to-date telecom, vendor, network carrier, and technical data.
  */
 router.post("/ai/search-grounding", async (req: Request, res: Response) => {
+  if (!memberOf(req)) {
+    res.status(401).json({ error: "Sign in required." });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
+    return;
+  }
   try {
     const { query, context = "" } = req.body ?? {};
 
@@ -121,8 +149,9 @@ router.post("/ai/search-grounding", async (req: Request, res: Response) => {
       ? `Context: ${context}\n\nUser Question: ${query}`
       : query;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+    const client = getGeminiClient();
+    const response = await client.models.generateContent({
+      model: DEFAULT_GEMINI_MODEL,
       contents: prompt,
       config: {
         tools: [{ googleSearch: {} }],
@@ -132,22 +161,20 @@ router.post("/ai/search-grounding", async (req: Request, res: Response) => {
       },
     });
 
-    // Extract search grounding metadata if available
-    const groundingMetadata = (response.candidates?.[0] as any)?.groundingMetadata;
-    const sources = groundingMetadata?.groundingChunks?.map((chunk: any) => ({
-      title: chunk.web?.title || "",
-      url: chunk.web?.uri || "",
-    })) || [];
+    const candidate = response.candidates?.[0];
+    const sources = parseGeminiGrounding(candidate);
+    const searchQueries = parseGeminiSearchQueries(candidate);
 
     res.json({
       text: response.text ?? "",
       sources,
-      searchQueries: groundingMetadata?.webSearchQueries || [],
+      searchQueries,
+      model: DEFAULT_GEMINI_MODEL,
     });
   } catch (err) {
-    logger.error({ err }, "Search grounding failed");
-    const message = err instanceof Error ? err.message : "Search grounding failed.";
-    res.status(500).json({ error: message });
+    const classified = classifyGeminiError(err);
+    logger.warn({ code: classified.code, status: classified.status }, "Search grounding failed");
+    res.status(classified.status).json({ error: classified.userMessage, code: classified.code });
   }
 });
 
@@ -155,6 +182,14 @@ router.post("/ai/search-grounding", async (req: Request, res: Response) => {
  * Structured incident & chat summarization endpoint.
  */
 router.post("/ai/summarize-incident", async (req: Request, res: Response) => {
+  if (!memberOf(req)) {
+    res.status(401).json({ error: "Sign in required." });
+    return;
+  }
+  if (!isGeminiConfigured()) {
+    res.status(503).json({ error: "GEMINI_API_KEY is not configured on the server." });
+    return;
+  }
   try {
     const { transcript, title = "NOC Incident" } = req.body ?? {};
 
@@ -163,8 +198,9 @@ router.post("/ai/summarize-incident", async (req: Request, res: Response) => {
       return;
     }
 
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+    const client = getGeminiClient();
+    const response = await client.models.generateContent({
+      model: DEFAULT_GEMINI_MODEL,
       contents: `Summarize the following incident conversation into an executive briefing:\n\nTitle: ${title}\n\nTranscript:\n${transcript}`,
       config: {
         systemInstruction:
@@ -177,8 +213,9 @@ router.post("/ai/summarize-incident", async (req: Request, res: Response) => {
       summary: response.text ?? "",
     });
   } catch (err) {
-    logger.error({ err }, "Incident summarization failed");
-    res.status(500).json({ error: err instanceof Error ? err.message : "Summarization failed." });
+    const classified = classifyGeminiError(err);
+    logger.warn({ code: classified.code, status: classified.status }, "Incident summarization failed");
+    res.status(classified.status).json({ error: classified.userMessage, code: classified.code });
   }
 });
 

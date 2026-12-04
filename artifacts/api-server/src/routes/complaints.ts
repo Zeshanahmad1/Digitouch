@@ -18,7 +18,7 @@ import { canRate, validateRating } from "../lib/csat";
 import { randomBytes } from "node:crypto";
 import { Router, type IRouter, type Request } from "express";
 import { maintenanceActive, loadSnapshot, MAINTENANCE_BANNER } from "../lib/access-control";
-import { publish } from "../lib/realtime";
+import { publish, publishPublic } from "../lib/realtime";
 import { publicOrigin } from "../lib/support-chat";
 import { sendSupportAlertEmail } from "../lib/support-inbox";
 import { logger } from "../lib/logger";
@@ -518,6 +518,7 @@ publicPortalRouter.post("/public/portal/tickets/:token/replies", async (req, res
   });
   await log(t.id, "Customer replied", name, reopen ? "Ticket re-opened" : "");
   publish({ type: "complaints-changed", reason: "reply" });
+  publishPublic(`complaint:${t.id}`, { type: "complaint:updated", ticketId: t.id });
   void (async () => {
     const notified = await notifyCurrentAssignee("complaint", t.id, reopen ? "Customer replied and reopened this complaint" : "Customer replied from the portal");
     if (!notified) await routeTicket("complaint", t.id, { by: "Router" });
@@ -549,6 +550,7 @@ publicPortalRouter.post("/public/portal/tickets/:token/rating", async (req, res)
   const csat = { ...v.value, agentId: t.payload.assigneeId == null || t.payload.assigneeId === "" ? null : Number(t.payload.assigneeId), agentName: clean(t.payload.assigneeName), ref: clean(t.payload.ref), subject: clean(t.payload.subject).slice(0, 160) };
   await update(TICKET, t.id, { ...t.payload, csat });
   await log(t.id, "Customer rated the ticket", clean(t.payload.requesterName), `${v.value.score}/5`);
+  publishPublic(`complaint:${t.id}`, { type: "complaint:updated", ticketId: t.id });
   const fresh = await one(TICKET, t.id);
   res.status(201).json(publicTicket(fresh ?? t, await threadOf(t.id, false), (await orgSettings()).companyName));
 });
@@ -749,6 +751,7 @@ router.post("/complaints/:id/messages", async (req, res) => {
   if (admin) void touchAgentActivity("complaint", id);
   else void nocLog("complaint", id, "Requester replied", name);
   publish({ type: "complaints-changed", reason: "message" });
+  if (!internal) publishPublic(`complaint:${id}`, { type: "complaint:updated", ticketId: id });
 
   const ref = clean(t.payload.ref);
   const subject = clean(t.payload.subject);
@@ -846,6 +849,7 @@ router.patch("/complaints/:id", async (req, res) => {
     for (const n of notes) await log(id, n, by);
     void touchAgentActivity("complaint", id);
     publish({ type: "complaints-changed", reason: "updated" });
+    publishPublic(`complaint:${id}`, { type: "complaint:updated", ticketId: id });
     if (next.status !== t.payload.status) void notifyStatusChange(saved, clean(next.status), req);
     res.json(ticketView(saved, { detail: true }));
   } catch (err) {

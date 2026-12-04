@@ -41,9 +41,10 @@ function SharedWithMe({ onOpen }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ceo-shares"], queryFn: () => apiFetch("/ceo-shares"), refetchInterval: poll(20000) });
   const [filter, setFilter] = useState("open");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["ceo-shares"] });
   const status = useMutation({ mutationFn: ({ id, to }) => apiFetch(`/ceo-shares/${id}/status`, { method: "POST", body: JSON.stringify({ status: to }) }), onSuccess: refresh });
-  const del = useMutation({ mutationFn: (id) => apiFetch(`/ceo-shares/${id}`, { method: "DELETE" }), onSuccess: refresh });
+  const del = useMutation({ mutationFn: (id) => apiFetch(`/ceo-shares/${id}`, { method: "DELETE" }), onSuccess: () => { setConfirmDeleteId(null); refresh(); } });
   if (q.isLoading || q.isError) return <Loading q={q} />;
   const all = q.data.shares;
   const list = all.filter((s) => (filter === "watch" ? s.origin === "watch" : filter === "done" ? s.status === "done" : s.origin !== "watch" && s.status !== "done"));
@@ -65,7 +66,13 @@ function SharedWithMe({ onOpen }) {
               {s.origin !== "watch" && s.status === "new" && <button type="button" className="tk-btn" onClick={() => status.mutate({ id: s.id, to: "seen" })}>Mark seen</button>}
               {s.origin !== "watch" && s.status !== "done" && <button type="button" className="tk-btn tk-btn-primary" onClick={() => status.mutate({ id: s.id, to: "done" })}><Check size={13} /> Close</button>}
               {s.status === "done" && <button type="button" className="tk-btn" onClick={() => status.mutate({ id: s.id, to: "seen" })}>Reopen</button>}
-              {s.canDelete && <button type="button" className="tk-btn" aria-label="Remove" onClick={() => { if (window.confirm("Remove this?")) del.mutate(s.id); }}><Trash2 size={13} /></button>}
+              {s.canDelete && confirmDeleteId !== s.id && <button type="button" className="tk-btn" aria-label="Remove" onClick={() => setConfirmDeleteId(s.id)}><Trash2 size={13} /></button>}
+              {s.canDelete && confirmDeleteId === s.id && (
+                <>
+                  <button type="button" className="tk-btn tk-btn-danger" disabled={del.isPending} onClick={() => del.mutate(s.id)}>Confirm</button>
+                  <button type="button" className="tk-btn" onClick={() => setConfirmDeleteId(null)}>Cancel</button>
+                </>
+              )}
             </div>
           </div>
           {s.company && <div className="text-[11px] text-muted-foreground">Customer: {s.company}</div>}
@@ -94,7 +101,7 @@ function Tickets({ onOpen }) {
       {q.data && (
         <div className="tk-card overflow-x-auto"><table className="w-full text-left text-xs">
           <thead className="bg-muted/50 text-[10px] font-bold uppercase text-muted-foreground"><tr><SortTh api={s} k="ref" className="px-3 py-2">Ticket</SortTh><SortTh api={s} k="company" className="px-3 py-2">Customer</SortTh><SortTh api={s} k="priority" className="px-3 py-2">Priority</SortTh><SortTh api={s} k="status" className="px-3 py-2">Status</SortTh><SortTh api={s} k="owner" className="px-3 py-2">Owner</SortTh><SortTh api={s} k="created" className="px-3 py-2">Raised</SortTh></tr></thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border tabular-nums">
             {s.sorted.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">No tickets match.</td></tr>}
             {s.sorted.map((t) => (
               <tr key={`${t.kind}-${t.id}`} className="cursor-pointer hover:bg-muted/40" tabIndex={0} onClick={() => onOpen(t)} onKeyDown={(e) => { if (e.key === "Enter") onOpen(t); }}>
@@ -122,7 +129,7 @@ function Escalations({ onOpen }) {
   return (
     <div className="space-y-2">
       {q.data.map((e) => (
-        <div key={e.id} className={`tk-card tk-pad ${e.toMe && e.status !== "acknowledged" ? "border-l-4 border-primary" : ""}`}>
+        <div key={e.id} className={`tk-card tk-pad ${e.toMe && e.status !== "acknowledged" ? "border-primary/60 bg-primary/5" : ""}`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div><strong>{e.ticketRef}</strong> {e.toMe && <span className="tk-pill">To you</span>} <span className={`text-[11px] uppercase ${PRI[e.priority] ?? ""}`}>{e.priority}</span>
               <div className="text-xs">{e.subject}</div>
@@ -165,7 +172,7 @@ function Team() {
   return (
     <div className="tk-card overflow-x-auto"><table className="w-full text-left text-xs">
       <thead className="bg-muted/50 text-[10px] font-bold uppercase text-muted-foreground"><tr><SortTh api={s} k="name" className="px-3 py-2">Person</SortTh><SortTh api={s} k="role" className="px-3 py-2">Role</SortTh><SortTh api={s} k="level" className="px-3 py-2">Level</SortTh><SortTh api={s} k="avail" className="px-3 py-2">Availability</SortTh><SortTh api={s} k="load" className="px-3 py-2">Open tickets</SortTh></tr></thead>
-      <tbody className="divide-y divide-border">{s.sorted.map((a) => <tr key={a.id}><td className="px-3 py-2 font-bold">{a.name}{a.designation ? <span className="block text-[10px] font-normal text-muted-foreground">{a.designation}</span> : null}</td><td className="px-3 py-2">{a.roleLabel}</td><td className="px-3 py-2">{a.levelKey || "—"}</td><td className="px-3 py-2 capitalize">{(a.availability || "").replace("_", " ")}{a.onDuty === true ? " · on shift" : ""}</td><td className="px-3 py-2">{a.load}</td></tr>)}</tbody>
+      <tbody className="divide-y divide-border tabular-nums">{s.sorted.map((a) => <tr key={a.id}><td className="px-3 py-2 font-bold">{a.name}{a.designation ? <span className="block text-[10px] font-normal text-muted-foreground">{a.designation}</span> : null}</td><td className="px-3 py-2">{a.roleLabel}</td><td className="px-3 py-2">{a.levelKey || "—"}</td><td className="px-3 py-2 capitalize">{(a.availability || "").replace("_", " ")}{a.onDuty === true ? " · on shift" : ""}</td><td className="px-3 py-2">{a.load}</td></tr>)}</tbody>
     </table></div>
   );
 }

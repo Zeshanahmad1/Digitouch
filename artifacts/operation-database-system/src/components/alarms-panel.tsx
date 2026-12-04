@@ -3,12 +3,13 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookOpen, Check } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { StatusTag, type StatusTone } from "@/design-system/primitives";
 
-const tone: Record<string, string> = {
-  P1: "bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/40",
-  P2: "bg-orange-500/15 text-orange-600 dark:text-orange-300 border-orange-500/40",
-  P3: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40",
-  P4: "bg-muted text-muted-foreground border-border",
+const SEV_TONE: Record<string, StatusTone> = {
+  P1: "danger",
+  P2: "warning",
+  P3: "info",
+  P4: "neutral",
 };
 
 /** Live NMS alarms. `compact` hides the panel when nothing is firing (used on the notice board). */
@@ -26,7 +27,7 @@ export default function AlarmsPanel({ compact = false }: { compact?: boolean }) 
     <section className="rounded-lg border border-border bg-card" aria-label="Live alarms">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <h3 className="flex items-center gap-2 text-sm font-extrabold"><AlertTriangle size={15} className="text-primary" /> Live alarms</h3>
-        <span className="font-mono text-[10px] text-muted-foreground">{q.data ? `${q.data.counts.firing} firing · ${q.data.counts.p1} P1${q.data.counts.plannedWork ? ` · ${q.data.counts.plannedWork} in planned work` : ""}` : "…"}</span>
+        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{q.data ? `${q.data.counts.firing} firing · ${q.data.counts.p1} P1${q.data.counts.plannedWork ? ` · ${q.data.counts.plannedWork} in planned work` : ""}` : "…"}</span>
       </div>
       {!firing.length ? (
         <p className="px-4 py-5 text-center text-xs text-muted-foreground">{q.isLoading ? "Loading…" : "No active alarms. Connect Zabbix, Grafana, Prometheus, PRTG or SolarWinds to the alarm webhook."}</p>
@@ -34,11 +35,11 @@ export default function AlarmsPanel({ compact = false }: { compact?: boolean }) 
         <ul className="divide-y divide-border">
           {firing.slice(0, 12).map((a: any) => (
             <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-xs">
-              <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-extrabold ${tone[a.severity] ?? tone.P4}`}>{a.severity}</span>
+              <StatusTag tone={SEV_TONE[a.severity] ?? "neutral"} dot className="font-mono">{a.severity}</StatusTag>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{a.host || "unknown host"}</p>
                 <p className="truncate text-muted-foreground">{a.summary}</p>
-                {a.relatedCount ? <p className="text-[10px] text-muted-foreground">+{a.relatedCount} related alarm{a.relatedCount === 1 ? "" : "s"} from the same site (one ticket)</p> : null}
+                {a.relatedCount ? <p className="text-[10px] text-muted-foreground tabular-nums">+{a.relatedCount} related alarm{a.relatedCount === 1 ? "" : "s"} from the same site (one ticket)</p> : null}
                 {a.runbook && openRb === a.id && (
                   <div className="mt-2 rounded-md border border-border bg-muted/40 p-2">
                     <p className="text-[11px] font-extrabold">{a.runbook.title}</p>

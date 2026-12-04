@@ -24,6 +24,8 @@ import {
   followUpView,
 } from "../lib/followups";
 import { sendSupportAlertEmail } from "../lib/support-inbox";
+import { publish } from "../lib/realtime";
+import { computeNavSummary } from "../lib/nav-summary";
 
 const router: IRouter = Router();
 const STATUSES = ["new", "seen", "handled"] as const;
@@ -41,15 +43,34 @@ function idParam(value: string | string[] | undefined): number {
   return Number.isInteger(n) && n > 0 ? n : 0;
 }
 
-router.get("/support/followups/summary", async (_req, res) => {
-  const rows = await records(FOLLOWUP_ENTITY);
-  res.json({
-    total: rows.length,
-    new: rows.filter((r) => r.payload.status === "new").length,
-    seen: rows.filter((r) => r.payload.status === "seen").length,
-    handled: rows.filter((r) => r.payload.status === "handled").length,
-    alertFailures: rows.filter((r) => (r.payload.alert as any)?.emailStatus === "failed").length,
-  });
+router.get("/support/followups/summary", async (req, res) => {
+  const viewer = (req as Request & { member?: Stored }).member;
+  const memberId = Number(viewer?.id ?? 0);
+  const [followups, tickets, complaints, escalations, alarms, convs, chatMessages, chatReceipts] = await Promise.all([
+    records(FOLLOWUP_ENTITY),
+    records("ticket"),
+    records("complaint-ticket"),
+    records("noc-escalation"),
+    records("noc-alarm"),
+    records("conversation"),
+    records("chat-message"),
+    records("chat-message-receipt"),
+  ]);
+
+  res.set("Cache-Control", "no-store");
+  res.json(
+    computeNavSummary({
+      memberId,
+      followups,
+      tickets,
+      complaints,
+      escalations,
+      alarms,
+      convs,
+      chatMessages,
+      chatReceipts,
+    }),
+  );
 });
 
 router.get("/support/followups", async (req, res) => {
@@ -72,6 +93,9 @@ router.get("/support/followups", async (req, res) => {
 router.post("/support/followups/mark-seen", async (_req, res) => {
   const rows = (await records(FOLLOWUP_ENTITY)).filter((r) => r.payload.status === "new");
   await Promise.all(rows.map((r) => update(FOLLOWUP_ENTITY, r.id, { ...r.payload, status: "seen" })));
+  if (rows.length) {
+    publish({ type: "followup", id: rows[0].id, ticketReference: clean(rows[0].payload.ticketReference) || null, from: clean(rows[0].payload.from) });
+  }
   res.json({ updated: rows.length });
 });
 

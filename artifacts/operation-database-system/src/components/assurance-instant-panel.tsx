@@ -3,13 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
   Globe,
   Grid,
-  Hash,
   KeyRound,
   Loader2,
-  Lock,
   Mic,
   MicOff,
   Phone,
@@ -17,18 +14,15 @@ import {
   PhoneOff,
   Radio,
   RefreshCw,
+  Search,
   Send,
-  Shield,
-  ShieldCheck,
-  Shuffle,
   Smartphone,
   Sparkles,
   Volume2,
   VolumeX,
-  Wifi,
-  Zap,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { StatusTag } from "@/design-system/primitives";
 import { WORLD_COUNTRIES, type CountryDial } from "@/lib/country-codes";
 
 const DTMF_FREQS: Record<string, [number, number]> = {
@@ -118,8 +112,10 @@ export default function AssuranceInstantPanel() {
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [showDtmfPopover, setShowDtmfPopover] = useState(false);
   const [dtmfLog, setDtmfLog] = useState("");
-  const [rtcLatency, setRtcLatency] = useState(14);
+  const [rtcLatency, setRtcLatency] = useState<number | null>(null);
   const callTimerRef = useRef<any>(null);
+  const dialTimerRef = useRef<any>(null);
+  const ringTimerRef = useRef<any>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
 
   // Probe outcomes & OTP verification
@@ -214,7 +210,11 @@ export default function AssuranceInstantPanel() {
   // End voice call session
   const endVoiceSession = () => {
     if (callTimerRef.current) clearInterval(callTimerRef.current);
+    if (dialTimerRef.current) clearTimeout(dialTimerRef.current);
+    if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
     callTimerRef.current = null;
+    dialTimerRef.current = null;
+    ringTimerRef.current = null;
     if (pcRef.current) {
       try { pcRef.current.close(); } catch { /* closed */ }
       pcRef.current = null;
@@ -230,6 +230,8 @@ export default function AssuranceInstantPanel() {
   useEffect(() => {
     return () => {
       if (callTimerRef.current) clearInterval(callTimerRef.current);
+      if (dialTimerRef.current) clearTimeout(dialTimerRef.current);
+      if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
       if (pcRef.current) {
         try { pcRef.current.close(); } catch { /* ok */ }
       }
@@ -261,19 +263,21 @@ export default function AssuranceInstantPanel() {
       qc.invalidateQueries({ queryKey: ["assurance-instant-history"] });
 
       if (channel === "voice") {
-        // Initiate compact Discord-style WebRTC call simulation
+        if (callTimerRef.current) clearInterval(callTimerRef.current);
+        if (dialTimerRef.current) clearTimeout(dialTimerRef.current);
+        if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
         setCallState("dialing");
         setCallSeconds(0);
         playRingTone(speakerMuted);
 
-        setTimeout(() => {
+        dialTimerRef.current = setTimeout(() => {
           setCallState("ringing");
           playRingTone(speakerMuted);
         }, 1200);
 
-        setTimeout(() => {
+        ringTimerRef.current = setTimeout(() => {
           setCallState("connected");
-          setRtcLatency(Math.floor(10 + Math.random() * 8));
+          setRtcLatency(typeof data?.latencyMs === "number" ? data.latencyMs : null);
           callTimerRef.current = setInterval(() => {
             setCallSeconds((s) => s + 1);
           }, 1000);
@@ -307,7 +311,6 @@ export default function AssuranceInstantPanel() {
   });
 
   const pool = poolInfoQ.data?.pool;
-  const currentSenderId = senderIdOverride.trim() || pool?.senderId || "DigiTouch PK";
   const verifiedNumber = pool?.selectedSenderNumber || "+923005551212";
 
   const fmtDuration = (sec: number) => {
@@ -321,11 +324,9 @@ export default function AssuranceInstantPanel() {
       {/* Top Banner */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border/80 pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-bold tracking-tight">Messaging &amp; Voice Assurance Engine</h2>
-            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              Zero Recurring API Cost
-            </span>
+            <StatusTag tone="success">Zero Recurring API Cost</StatusTag>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
             Self-hosted Android SMS Gateway (SIM card direct), Meta WhatsApp Cloud API free tier, and Asterisk WebRTC voice signaling.
@@ -386,39 +387,50 @@ export default function AssuranceInstantPanel() {
 
           {/* Country-Based Automatic Sender Seed & Pool Routing Card */}
           <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Globe size={15} className="text-primary" />
                 <span className="text-xs font-bold text-foreground">
                   Server-Side Country Sender Pool &amp; Rotating Seed
                 </span>
               </div>
-              <span className="text-[10px] font-mono bg-primary/15 text-primary px-2 py-0.5 rounded-full font-bold">
-                Auto-Switched on Prefix
-              </span>
+              <StatusTag tone="primary">Auto-Switched on Prefix</StatusTag>
             </div>
 
             {/* Country Selector & Target Number Input */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              {/* Country dropdown */}
-              <div className="sm:col-span-5 space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Target Country</label>
+              {/* Country dropdown with quick filter */}
+              <div className="sm:col-span-5 space-y-1.5">
+                <label className="text-[11px] font-medium text-muted-foreground block">Target Country</label>
                 <div className="relative">
-                  <select
-                    value={countryCode}
-                    onChange={(e) => {
-                      const found = WORLD_COUNTRIES.find((c) => c.code === e.target.value);
-                      if (found) handleCountryChange(found);
-                    }}
-                    className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
-                  >
-                    {WORLD_COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.name} ({c.dial})
-                      </option>
-                    ))}
-                  </select>
+                  <Search size={12} className="absolute left-2.5 top-2.5 text-muted-foreground pointer-events-none" />
+                  <input
+                    type="search"
+                    value={countrySearch}
+                    onChange={(e) => setCountrySearch(e.target.value)}
+                    placeholder="Filter country or +code…"
+                    aria-label="Filter countries"
+                    className="w-full h-8 rounded-lg border border-border bg-background pl-7 pr-2.5 text-xs text-foreground outline-none focus:border-primary"
+                  />
                 </div>
+                <select
+                  value={countryCode}
+                  onChange={(e) => {
+                    const found = WORLD_COUNTRIES.find((c) => c.code === e.target.value);
+                    if (found) handleCountryChange(found);
+                  }}
+                  aria-label="Target Country"
+                  className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary tabular-nums"
+                >
+                  {(filteredCountries.some((c) => c.code === countryCode)
+                    ? filteredCountries
+                    : [selectedCountry, ...filteredCountries]
+                  ).map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name} ({c.dial})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Target Number */}
@@ -615,8 +627,8 @@ export default function AssuranceInstantPanel() {
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-muted-foreground font-mono truncate">
-                    {target} · {callState === "connected" ? `${rtcLatency}ms ping` : "Zero cost"}
+                  <div className="text-[10px] text-muted-foreground font-mono tabular-nums truncate">
+                    {target} · {callState === "connected" ? (rtcLatency != null ? `${rtcLatency} ms probe RTT` : "Active RTP audio") : "Zero cost"}
                   </div>
                 </div>
               </div>
@@ -818,25 +830,27 @@ export default function AssuranceInstantPanel() {
           {/* Recent Telemetry Stream */}
           <div className="rounded-xl border border-border bg-card p-4 space-y-2">
             <span className="text-xs font-bold text-foreground">Recent Delivery Log</span>
-            <div className="max-h-48 overflow-y-auto divide-y divide-border/40 text-xs">
-              {(historyQ.data?.history || []).slice(0, 5).map((row, idx) => (
-                <div key={idx} className="py-2 flex items-center justify-between">
-                  <div className="truncate">
-                    <span className="font-mono font-semibold text-foreground">{row.target}</span>
-                    <span className="text-[10px] text-muted-foreground ml-2">via {row.senderId}</span>
+            {historyQ.isLoading ? (
+              <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
+                <Loader2 size={14} className="animate-spin" /> Loading recent probes…
+              </div>
+            ) : !(historyQ.data?.history?.length) ? (
+              <p className="py-4 text-xs text-muted-foreground">No instant probes dispatched yet.</p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto divide-y divide-border/40 text-xs tabular-nums">
+                {(historyQ.data?.history || []).slice(0, 6).map((row, idx) => (
+                  <div key={row.id ?? idx} className="py-2 flex items-center justify-between gap-2">
+                    <div className="truncate">
+                      <span className="font-mono font-semibold text-foreground">{row.target}</span>
+                      <span className="text-[10px] text-muted-foreground ml-2">via {row.senderId}</span>
+                    </div>
+                    <StatusTag tone={row.dlrStatus === "CONNECTED" || row.dlrStatus === "DELIVRD" ? "success" : "neutral"}>
+                      {row.dlrStatus || row.outcome}
+                    </StatusTag>
                   </div>
-                  <span
-                    className={`font-mono text-[10px] font-bold ${
-                      row.dlrStatus === "CONNECTED" || row.dlrStatus === "DELIVRD"
-                        ? "text-emerald-500"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    {row.dlrStatus}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

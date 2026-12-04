@@ -28,8 +28,7 @@ import {
   type TicketSlaPolicyRecord,
 } from "@workspace/db";
 import { bumpRecords } from "./records-cache";
-import { publish } from "./realtime";
-import { getTicketPresence } from "./realtime";
+import { getTicketPresence, publish, publishPublic } from "./realtime";
 import {
   canAccessTicket,
   canMutateTicket,
@@ -577,13 +576,16 @@ export async function syncLegacyMessage(
         .where(eq(ticketsTable.id, ws.id));
     }
     if (inserted) {
-      publish({
+      const evt = {
         type: "ticket:message",
         ticketId: ws.id,
         messageId: inserted.id,
         channel: msg.channel,
         visibility: "public",
-      });
+      } as const;
+      publish(evt);
+      publishPublic(`ticket:${ws.id}`, evt);
+      if (ws.legacyRecordId) publishPublic(`ticket:${ws.legacyRecordId}`, evt);
     }
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : String(err), legacyTicketId }, "syncLegacyMessage skipped");
@@ -1389,6 +1391,8 @@ export async function updateWorkspaceTicket(
 
   publish({ type: "ticket:updated", ticketId: row.id });
   publish({ type: "tickets-changed", reason: "updated", ticketId: row.id });
+  publishPublic(`ticket:${row.id}`, { type: "ticket:updated", ticketId: row.id });
+  if (row.legacyRecordId) publishPublic(`ticket:${row.legacyRecordId}`, { type: "ticket:updated", ticketId: row.id });
 
   return { status: 200 as const, data: updated };
 }
@@ -1723,16 +1727,21 @@ export async function postOmnichannelMessage(
   });
 
   if (created) {
-    publish({
+    const evt = {
       type: "ticket:message",
       ticketId: row.id,
       messageId: created.id,
       channel: input.channel,
       visibility: "public",
-    });
+    } as const;
+    publish(evt);
+    publishPublic(`ticket:${row.id}`, evt);
+    if (row.legacyRecordId) publishPublic(`ticket:${row.legacyRecordId}`, evt);
   }
   publish({ type: "ticket:updated", ticketId: row.id });
   publish({ type: "tickets-changed", reason: "reply", ticketId: row.id });
+  publishPublic(`ticket:${row.id}`, { type: "ticket:updated", ticketId: row.id });
+  if (row.legacyRecordId) publishPublic(`ticket:${row.legacyRecordId}`, { type: "ticket:updated", ticketId: row.id });
 
   return { status: 201 as const, data: created };
 }
@@ -2332,6 +2341,8 @@ export async function submitPublicTicketCsat(token: string, body: Record<string,
   }
 
   publish({ type: "ticket:updated", ticketId: row.id });
+  publishPublic(`ticket:${row.id}`, { type: "ticket:updated", ticketId: row.id });
+  if (row.legacyRecordId) publishPublic(`ticket:${row.legacyRecordId}`, { type: "ticket:updated", ticketId: row.id });
   return { status: 200 as const, data: parsed.value };
 }
 

@@ -32,7 +32,7 @@ test("Finance and HR menu and pages: Finance for the Finance Manager, CEO and Cl
 });
 
 test("the notice-board banner has styles and is used by every module page", () => {
-  assert.match(CSS, /\.nb-card\b/); assert.match(CSS, /\.nb-clip\b/);
+  assert.match(CSS, /\.nb-card\b/); assert.match(CSS, /\.nb-title\b/);
   assert.match(APP, /return <NoticeBanner level=\{1\} eyebrow=\{eyebrow\}/);
   assert.doesNotMatch(APP, /premium-page-intro animate-rise/);
 });

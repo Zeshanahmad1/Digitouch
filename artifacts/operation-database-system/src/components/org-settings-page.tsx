@@ -40,7 +40,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api-fetch";
+import { CreateCompanyWizard } from "@/components/create-company-wizard";
 import { useCurrentMemberState } from "@/hooks/use-current-member";
+import { StatusTag } from "@/design-system/primitives";
 import {
   BRAND_COLOR_PRESETS,
   LOGO_FALLBACK_SVG,
@@ -156,10 +158,7 @@ function Inner({ canEdit }: { canEdit: boolean }) {
         <div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-[10px] font-bold uppercase tracking-[.22em] text-primary">
-              Multi-Tenant Governance
-            </span>
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-              10 Sections
+              Multi-Tenant Governance · 10 Sections
             </span>
           </div>
           <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Organization Settings</h1>
@@ -770,6 +769,11 @@ function Inner({ canEdit }: { canEdit: boolean }) {
                 </div>
               </div>
 
+              {/* Create New Company + Clean Template Seed + Deploy Pipeline Wizard */}
+              <div className="mt-6">
+                <CreateCompanyWizard />
+              </div>
+
               {/* Multi-Company White-Labeling Sub-Panel (From User Screenshot 4) */}
               <div className="mt-8 rounded-2xl border border-primary/20 bg-primary/[.02] p-5">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -922,14 +926,14 @@ function Inner({ canEdit }: { canEdit: boolean }) {
                       { name: "Alaris Labs Switch", desc: "Live Traffic CDR & margin rate sheets", state: "Active" },
                       { name: "Network Guard SNMP", desc: "Hardware ICMP/SNMP probes & BGP flap alerts", state: "Monitoring" },
                     ].map((c) => (
-                      <div key={c.name} className="flex items-start justify-between rounded-xl border border-border/70 p-3">
+                      <div key={c.name} className="flex items-start justify-between gap-2 rounded-xl border border-border/70 p-3">
                         <div>
                           <p className="text-xs font-extrabold">{c.name}</p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">{c.desc}</p>
                         </div>
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        <StatusTag tone="success" dot>
                           {c.state}
-                        </span>
+                        </StatusTag>
                       </div>
                     ))}
                   </div>

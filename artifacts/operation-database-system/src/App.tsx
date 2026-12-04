@@ -8,6 +8,30 @@ import { CommunicationsDock } from "./components/comm-dock";
 import ManagementCenter from "./components/management-center";
 import { resolveBrandLogo, useApplyOrgBranding } from "@/lib/org-branding";
 import { applySidebarAccent, getStoredSidebarAccent } from "@/components/ui-prefs-controls";
+import { CommandPalette } from "@/layouts/CommandPalette";
+import { onLive } from "@/lib/live-events";
+import {
+  AccountGuard,
+  AuthLoading,
+  BillingAccess,
+  CloudOnly,
+  CustomersGate,
+  DirectionOnly,
+  EmployeeOnly,
+  ExecutiveOnly,
+  FinanceOnly,
+  HrOnly,
+  isExecViewer,
+  MaintenanceGuard,
+  ManagementOnly,
+  NocDeskOnly,
+  NocToolsOnly,
+  NocViewOnly,
+  OrganizationsGate,
+  PerformanceOnly,
+  ShareWithCeoGate,
+  StaffOnly,
+} from "@/app/guards";
 // @ts-nocheck -- this file is written against the real generated
 // "@workspace/api-client-react" types (exact response shapes). The local
 // shim in src/lib/api-client-react.ts returns loosely-typed data instead,
@@ -98,6 +122,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  ShieldAlert,
   Sparkles,
   Table2,
   Trash2,
@@ -116,9 +141,8 @@ import { JitsiCallModal, jitsiRoomName } from "@/components/jitsi-call-modal";
 import { NewGroupModal } from "@/components/new-group-modal";
 import { VoiceRecorderButton } from "@/components/voice-recorder-button";
 import { InlineText } from "@/components/inline-cell";
-import { useAccessState, usePublicMaintenance, pageIdFor } from "@/hooks/use-access-state";
+import { useAccessState, pageIdFor } from "@/hooks/use-access-state";
 import { UserAvatar } from "@/components/user-avatar";
-import { MaintenancePage } from "@/components/maintenance-page";
 import LiveSupportCustomers from "@/components/live-support-customers";
 import ProfilePage from "@/components/profile-editor";
 import { CustomerPortal, LiveSupportPortal, PortalTrack } from "@/components/portal";
@@ -135,15 +159,13 @@ const UtilityCenterPage = lazy(() => import("@/components/utility-center"));
 import { DutyLine } from "@/components/duty-badge";
 import { NavCount, GroupCount } from "@/components/nav-badge";
 import { useBadgeSeenWatcher } from "@/hooks/use-nav-badges";
-import { regroup, orderOf, togglePin, matchesNav } from "@/lib/nav-structure";
+import { regroup, orderOf, togglePin } from "@/lib/nav-structure";
 import { announce as announceAlert } from "@/lib/alert-overlay";
 import { AlertOverlay } from "@/components/alert-overlay";
 const EmailSetupPanel = lazy(() => import("@/components/email-setup-panel").then((m) => ({ default: m.EmailSetupPanel })));
 const DtRegister = lazy(() => import("@/components/dt-register").then((m) => ({ default: m.DtRegister })));
 const MeetingAiPanel = lazy(() => import("@/components/meeting-ai-panel").then((m) => ({ default: m.MeetingAiPanel })));
 const ComplaintsCenter = lazy(() => import("@/components/complaints-center"));
-const CustomersCenter = lazy(() => import("@/components/customers-center"));
-const OrganizationsCenter = lazy(() => import("@/components/organizations-center"));
 const NetworkGuard = lazy(() => import("@/components/network-guard"));
 const NocPlaybook = lazy(() => import("@/components/noc-playbook"));
 import { BrandLogo } from "@/components/brand-logo";
@@ -183,6 +205,11 @@ const InsightsPage = lazy(() => import("@/components/insights-page"));
 const AssistantWidget = lazy(() => import("@/components/assistant-widget"));
 const CloudAdministratorPanel = lazy(() => import("@/components/cloud-administrator-panel"));
 const OrgSettingsPage = lazy(() => import("@/components/org-settings-page"));
+const InfraConsole = lazy(() => import("@/components/infra-console"));
+const ServerTenantManager = lazy(() => import("@/pages/server-tenant-manager"));
+const FirewallSecurityCenter = lazy(() => import("@/pages/firewall-security-center"));
+const TenantPortal = lazy(() => import("@/pages/tenant-portal"));
+const PublicDirectory = lazy(() => import("@/pages/public-directory"));
 const EnterpriseChat = lazy(() => import("@/components/enterprise-chat"));
 import LiveMonitor from "@/components/live-monitor";
 import TicketHeatmapPanel from "@/components/ticket-heatmap-panel";
@@ -204,10 +231,7 @@ import { GoShortcuts, OnboardingTour, PageSkeleton, PageTransitionStyles, Shortc
 import UtilityQuickAccess from "@/components/utility-quick-access";
 import { goTitle } from "@/lib/go-shortcuts";
 import { SearchLauncher } from "@/components/search-launcher";
-import { flattenResults, moveIndex, targetAt } from "@/lib/search-nav";
 
-/** CEO and Director Operations share the executive layer: same sidebar, same read-only view of everything. */
-const isExecViewer = (role: unknown) => role === "ceo" || role === "director";
 /** NOC pages the CEO and Director may open read-only (their route guard is NocViewOnly), so the sidebar must show them too. */
 const EXEC_NOC_VIEW_PAGES = ["/network-guard", "/noc-playbook", "/support-hub", "/ops-insights", "/messaging-assurance", "/war-room", "/change-management"];
 import { pushRecent } from "@/lib/recent-pages";
@@ -354,7 +378,7 @@ const queryClient = new QueryClient({
   },
 });
 const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
+  typeof window !== "undefined" ? window.location.hostname : "",
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
 );
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
@@ -372,7 +396,7 @@ const clerkAppearance = {
   options: {
     logoPlacement: "inside" as const,
     logoLinkUrl: basePath || "/",
-    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+    logoImageUrl: `${typeof window !== "undefined" ? window.location.origin : ""}${basePath}/logo.svg`,
   },
   variables: {
     colorPrimary: "#1A7770",
@@ -463,6 +487,10 @@ const nav = [
   { href: "/handover", label: "Shift Handover", icon: ClipboardList },
   { href: "/traffic-money", label: "Live Traffic Billing", icon: BarChart3 },
   { href: "/alaris", label: "Alaris Labs", icon: Zap },
+  { href: "/server-tenant-manager", label: "Server & Tenant Manager", icon: Server, cloudOnly: true },
+  { href: "/firewall-security-center", label: "Firewall & Security Center", icon: ShieldAlert, cloudOnly: true },
+  { href: "/apps", label: "Published Apps Directory", icon: Globe2 },
+  { href: "/infrastructure", label: "Infrastructure", icon: Server, cloudOnly: true },
   { href: "/cloud-administrator", label: "Cloud Administrator", icon: ShieldCheck, cloudOnly: true },
   { href: "/platform-owner", label: "Platform Owner", icon: Crown, cloudOnly: true },
   { href: "/org-settings", label: "Organization Settings", icon: Settings, cloudOnly: true },
@@ -502,10 +530,10 @@ function legacyNavGroups(role: string) {
     ];
   }
 
-  if (role === "superadmin") {
+  if (role === "superadmin" || role === "cloud_admin" || role === "CLOUD_ADMIN") {
     return [
       { id: "cloud-overview", label: "System Overview", icon: LayoutDashboard, items: ["/", "/executive", "/executive-insights", "/ceo-desk", "/finance", "/hr"] },
-      { id: "cloud-control", label: "Cloud Control", icon: ShieldCheck, items: ["/cloud-administrator", "/platform-owner", "/org-settings"] },
+      { id: "cloud-control", label: "Cloud Administration", icon: ShieldAlert, items: ["/server-tenant-manager", "/firewall-security-center", "/apps", "/infrastructure", "/cloud-administrator", "/platform-owner", "/org-settings"] },
       { id: "noc-governance", label: "NOC Governance", icon: Server, items: ["/noc-operations", "/handover", "/operations-center", "/noc-setup", "/team", "/advanced-tools", "/connections-admin"] },
       { id: "customer-support", label: "Customer & Support", icon: LifeBuoy, items: [...support, "/customers", "/organizations"] },
       { id: "monitoring", label: "Monitoring", icon: Activity, items: ["/monitoring", "/alarms", "/war-room", "/change-management", "/messaging-assurance", "/live-sources", "/network-guard", "/noc-playbook", "/ops-insights"] },
@@ -579,7 +607,7 @@ function legacyNavGroups(role: string) {
   ];
 }
 
-const NAV_GROUP_ICONS: Record<string, any> = { alaris: Zap, noc: Activity, support: LifeBuoy, management: BarChart3, admin: ShieldCheck, me: UserRound };
+const NAV_GROUP_ICONS: Record<string, any> = { alaris: Zap, noc: Activity, support: LifeBuoy, management: BarChart3, "cloud-admin": ShieldAlert, admin: ShieldCheck, me: UserRound };
 
 /** Same pages per role as before (legacyNavGroups decides access); only the grouping and order are new and identical for everyone. */
 function buildNavGroups(role: string) {
@@ -909,30 +937,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   const companyName = useCompanyName();
   const [location, setLocation] = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState("");
-  const [paletteIndex, setPaletteIndex] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
   // Global Operations panel (world clock + money converter + tools), opened from the header clock.
   const [globalPanelOpen, setGlobalPanelOpen] = useState(false);
-  // Records search (notices, meetings, tickets, chats, customers). The server applies the same
-  // visibility rules as each module, so only records this person may open can appear.
-  type SearchGroup = { kind: string; label: string; items: Array<{ id: number; title: string; subtitle: string; href: string }> };
-  const [searchGroups, setSearchGroups] = useState<SearchGroup[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
-  useEffect(() => {
-    const term = paletteQuery.trim();
-    if (!paletteOpen || term.length < 2) { setSearchGroups([]); setSearching(false); setSearchFailed(false); return; }
-    let cancelled = false;
-    setSearching(true);
-    const timer = window.setTimeout(() => {
-      apiFetch<{ groups: SearchGroup[] }>(`/v1/search?q=${encodeURIComponent(term)}`)
-        .then((r) => { if (!cancelled) { setSearchGroups(r.groups ?? []); setSearchFailed(false); } })
-        .catch(() => { if (!cancelled) { setSearchGroups([]); setSearchFailed(true); } })
-        .finally(() => { if (!cancelled) setSearching(false); });
-    }, 300);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [paletteQuery, paletteOpen]);
   const [recentPages, setRecentPages] = useState<string[]>(() => {
     try { const saved = JSON.parse(localStorage.getItem("ops-recent-pages") || "[]"); return Array.isArray(saved) ? saved.filter((p) => typeof p === "string").slice(0, 5) : []; } catch { return []; }
   });
@@ -948,8 +955,6 @@ function Shell({ children }: { children: React.ReactNode }) {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setPaletteQuery("");
-        setPaletteIndex(0);
         setPaletteOpen((open) => !open);
       }
     };
@@ -961,8 +966,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const wasMobileMenuOpen = useRef(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") return "light";
-    const saved = localStorage.getItem("ops-ui-theme");
-    if (saved === "dark" || saved === "light") return saved;
+    try {
+      const saved = localStorage.getItem("ops-ui-theme");
+      if (saved === "dark" || saved === "light") return saved;
+    } catch { /* storage unavailable */ }
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches
       ? "dark"
       : "light";
@@ -984,7 +991,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }, [user?.id, sessionId, me?.id]);
   const access = useAccessState();
   const noc = useNocMeta();
-  const isCloudAdmin = me?.role === "superadmin";
+  const isCloudAdmin = me?.role === "superadmin" || String(me?.role ?? "").toLowerCase() === "cloud_admin";
   // Render role-specific navigation only after the authoritative member
   // profile is available. Do not infer "member" while a privileged profile
   // is still resolving.
@@ -1022,15 +1029,17 @@ function Shell({ children }: { children: React.ReactNode }) {
   const dismissNavTip = () => { setNavTip(false); try { localStorage.setItem("ops-nav-tip-v1", "1"); } catch { /* storage unavailable */ } };
   const togglePinned = (href: string) => setPins((prev) => { const next = togglePin(prev, href); try { localStorage.setItem("ops-pinned-pages", JSON.stringify(next)); } catch { /* storage unavailable */ } return next; });
   const pinnedItems = pins.map((h) => allowedItems.find((i) => i.href === h)).filter((i): i is (typeof nav)[number] => Boolean(i));
-  const recentRank = (href: string) => { const i = recentPages.indexOf(href); return i < 0 ? 99 : i; };
-  const quickItems = allowedItems
-    .filter((item) => matchesNav(item.label, item.href, paletteQuery))
-    // With nothing typed, the pages you opened most recently come first.
-    .sort((a, b) => (paletteQuery.trim() ? 0 : recentRank(a.href) - recentRank(b.href)));
-  // One-tap shortcuts for the busiest pages (handy on a phone, where Ctrl+K is not available).
   const quickActionItems = ["/tickets", "/chat", "/notices", "/meetings", "/translator"]
     .map((href) => allowedItems.find((item) => item.href === href))
     .filter((item): item is (typeof nav)[number] => Boolean(item));
+  const workspaceSwitchers = [
+    { href: "/tickets", label: "Tickets" },
+    { href: "/live-support", label: "Live Support" },
+    { href: "/noc-operations", label: "NOC" },
+    { href: "/messaging-assurance", label: "Assurance" },
+    { href: "/alaris", label: "Alaris" },
+    { href: "/web-search", label: "Search" },
+  ].filter((w) => allowedItems.some((item) => item.href === w.href));
   useEffect(() => {
     setRecentPages((prev) => {
       const next = pushRecent(prev, location);
@@ -1038,9 +1047,6 @@ function Shell({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, [location]);
-  // Pages and record results form one list, so the arrow keys and Enter work across both.
-  const recordItems = flattenResults(searchGroups);
-  const totalRows = quickItems.length + recordItems.length;
   const goQuick = (href: string) => {
     setPaletteOpen(false);
     setMobileOpen(false);
@@ -1077,7 +1083,8 @@ function Shell({ children }: { children: React.ReactNode }) {
       if (event.key === "ops-ui-theme") applyThemePreference(event.newValue);
     };
 
-    const saved = localStorage.getItem("ops-ui-theme");
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("ops-ui-theme"); } catch { /* storage unavailable */ }
     applyThemePreference(saved);
     window.addEventListener("ops-theme-change", handleThemeChange);
     window.addEventListener("storage", handleStorage);
@@ -1155,7 +1162,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="sb-brand-copy">
             <strong>{companyName} Operations</strong>
-            <span>{me?.platformOwner ? "Platform Owner Console" : me?.role === "superadmin" ? "Cloud Administrator Console" : me?.role === "director" ? "Director Operations Workspace" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
+            <span>{me?.platformOwner ? "Platform Owner Console" : (me?.role === "superadmin" || String(me?.role ?? "").toLowerCase() === "cloud_admin") ? "Cloud Administrator Console" : me?.role === "director" ? "Director Operations Workspace" : me?.role === "ceo" ? "CEO Executive Workspace" : me?.role === "super_admin" ? "Super Admin Workspace" : me?.role === "admin" ? "Admin Workspace" : "NOC Agent Workspace"}</span>
           </div>
         </div>
         <Link
@@ -1320,12 +1327,40 @@ function Shell({ children }: { children: React.ReactNode }) {
             >
               {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
-            <span className="truncate text-sm font-semibold">{active}</span>
+            <span className="truncate text-sm font-semibold whitespace-nowrap">{active}</span>
             {pageIsLocked && <Lock size={14} className="sb-lock-icon" aria-label="Locked by the Cloud Administrator" />}
             {pageIsReadOnly && <Eye size={14} className="sb-lock-icon" aria-label="Read-only" />}
+            {workspaceSwitchers.length > 1 && (
+              <nav aria-label="Quick workspace switcher" className="hidden xl:flex items-center gap-1 ml-2 rounded-lg border border-border bg-muted/40 p-0.5 shrink-0">
+                {workspaceSwitchers.map((ws) => (
+                  <button
+                    key={ws.href}
+                    type="button"
+                    onClick={() => setLocation(ws.href)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      location === ws.href ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {ws.label}
+                  </button>
+                ))}
+              </nav>
+            )}
           </div>
-          <div className="sb-header-actions">
+          <div className="sb-header-actions shrink-0">
             {me && <SearchLauncher onOpen={() => setPaletteOpen(true)} />}
+            {user && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("ops-open-assistant"))}
+                className="inline-flex h-[38px] items-center gap-1.5 rounded-[10px] border border-primary/30 bg-primary/10 px-2.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15"
+                title="Open AI Assistant (Alt+A)"
+                aria-label="Open AI Assistant"
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span className="hidden sm:inline">AI</span>
+              </button>
+            )}
             <HeaderGlobalClock onOpen={() => setGlobalPanelOpen(true)} />
             {me && <UtilityQuickAccess role={me.role} isDesk={Boolean(me.isAdmin || noc.data || me.nocLevel)} userId={String(me.id ?? "")} go={setLocation} />}
             {quickActionItems.length > 0 && (
@@ -1378,66 +1413,15 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <NoticeMarquee />
-        {paletteOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Quick navigation"
-            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 p-4 pt-[15vh]"
-            onMouseDown={(event) => { if (event.target === event.currentTarget) setPaletteOpen(false); }}
-          >
-            <div className="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
-              <input
-                autoFocus
-                aria-label="Jump to a page"
-                value={paletteQuery}
-                onChange={(event) => { setPaletteQuery(event.target.value); setPaletteIndex(0); }}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setPaletteOpen(false);
-                  else if (event.key === "ArrowDown") { event.preventDefault(); setPaletteIndex((i) => moveIndex(i, 1, totalRows)); }
-                  else if (event.key === "ArrowUp") { event.preventDefault(); setPaletteIndex((i) => moveIndex(i, -1, totalRows)); }
-                  else if (event.key === "Enter") { const to = targetAt(paletteIndex, quickItems, recordItems); if (to) { event.preventDefault(); goQuick(to); } }
-                }}
-                placeholder="Search pages, tickets, alarms, customers, incidents, articles…"
-                className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none"
-              />
-              <ul className="max-h-72 overflow-auto p-1" role="listbox">
-                {quickItems.length === 0 && searchGroups.length === 0 && !searching && <li className="px-3 py-4 text-center text-xs text-muted-foreground">{paletteQuery.trim().length >= 2 ? (searchFailed ? "Search is unavailable right now." : "Nothing found.") : "No matching pages."}</li>}
-                {quickItems.map((item, index) => (
-                  <li key={item.href} role="option" aria-selected={index === paletteIndex}>
-                    <button
-                      type="button"
-                      onClick={() => goQuick(item.href)}
-                      onMouseEnter={() => setPaletteIndex(index)}
-                      className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-xs font-bold ${index === paletteIndex ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                    >
-                      <item.icon size={14} aria-hidden="true" />
-                      {item.label}
-                      {!paletteQuery.trim() && recentPages.includes(item.href) && <span className="ml-auto text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Recent</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {paletteQuery.trim().length >= 2 && (
-                <div className="max-h-64 overflow-auto border-t border-border p-1" aria-label="Record results" aria-live="polite">
-                  {searching && <p className="px-3 py-2 text-[11px] text-muted-foreground">Searching…</p>}
-                  {recordItems.map((item, n) => {
-                    const row = quickItems.length + n;
-                    return (
-                      <div key={`${item.kind}-${item.id}`}>
-                        {item.first && <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[.14em] text-muted-foreground">{item.label}</p>}
-                        <button type="button" role="option" aria-selected={row === paletteIndex} onClick={() => goQuick(item.href)} onMouseEnter={() => setPaletteIndex(row)} className="gs-row">
-                          <span className="gs-chip">{item.kind}</span>
-                          <span className="gs-main"><strong>{item.title}</strong>{item.subtitle && <span>{item.subtitle}</span>}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          allowedItems={allowedItems}
+          recentPages={recentPages}
+          theme={theme}
+          onToggleTheme={() => setTheme((v) => (v === "dark" ? "light" : "dark"))}
+          onNavigate={goQuick}
+        />
         <ShortcutsHelp />
         {me && <GoShortcuts allowed={allowedItems.map((item) => item.href)} go={setLocation} />}
         {user && <Suspense fallback={null}><AssistantWidget /></Suspense>}
@@ -1621,12 +1605,20 @@ function Stat({
 }) {
   const accent =
     tone === "amber"
-      ? "from-amber-400/18 via-orange-400/5 to-transparent"
+      ? "from-amber-400/14 via-orange-400/4 to-transparent"
       : tone === "red"
-        ? "from-rose-500/18 via-red-400/5 to-transparent"
+        ? "from-rose-500/14 via-red-400/4 to-transparent"
         : tone === "blue"
-          ? "from-sky-500/18 via-cyan-400/5 to-transparent"
-          : "from-violet-500/20 via-indigo-400/5 to-transparent";
+          ? "from-sky-500/14 via-cyan-400/4 to-transparent"
+          : "from-emerald-500/14 via-teal-400/4 to-transparent";
+  const barTone =
+    tone === "amber"
+      ? "bg-amber-500"
+      : tone === "red"
+        ? "bg-rose-500"
+        : tone === "blue"
+          ? "bg-sky-500"
+          : "bg-primary";
   return (
     <Panel className="premium-stat group p-5">
       <div className={`absolute inset-0 bg-gradient-to-br ${accent}`} />
@@ -1635,21 +1627,19 @@ function Stat({
           <p className="truncate text-[10px] font-extrabold uppercase tracking-[.16em] text-muted-foreground">
             {label}
           </p>
-          <p className="mt-3 text-3xl font-extrabold tracking-[-.04em] sm:text-[34px]">
+          <p className="mt-2.5 font-mono text-3xl font-extrabold tabular-nums tracking-[-.04em] sm:text-[34px]">
             {value}
           </p>
           {detail && (
-            <p className="mt-1.5 text-[10px] font-semibold text-muted-foreground">
+            <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+              <span className={`inline-block h-1.5 w-1.5 rounded-full ${barTone}`} />
               {detail}
             </p>
           )}
         </div>
-        <div className="premium-stat-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/10">
+        <div className="premium-stat-icon flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
           <Icon size={18} />
         </div>
-      </div>
-      <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-violet-500 to-sky-400 opacity-80 transition-all duration-700 group-hover:w-4/5" />
       </div>
     </Panel>
   );
@@ -1756,20 +1746,52 @@ function Dashboard() {
     const rows = [["Time", "Category", "Action", "Detail"], ...visibleActivity.map((event) => [event.createdAt, event.category, event.action, event.detail])];
     downloadStyledRows(`activity-${new Date().toISOString().slice(0, 10)}`, rows, "Activity log");
   };
+  const [, setLocation] = useLocation();
   return (
     <>
       <LampGlow variant="band" />
       <PageIntro
         eyebrow={`Live signal · auto-refresh 15s${q.dataUpdatedAt ? ` · updated ${new Date(q.dataUpdatedAt).toLocaleTimeString()}` : ""}`}
         title="Control room overview"
-        detail="A single operating picture across data, conversations, support, and system health."
+        detail="A single operating picture across data, conversations, support, AI intelligence, and system health."
         action={
-          <Button variant="quiet" onClick={() => q.refetch()}>
-            <RefreshCw size={14} />
-            Refresh now
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="quiet" onClick={() => q.refetch()}>
+              <RefreshCw size={14} />
+              Refresh now
+            </Button>
+          </div>
         }
       />
+      <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 shadow-xs">
+        <span className="px-2 font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          Command launch
+        </span>
+        {[
+          { label: "Tickets", href: "/tickets", icon: ClipboardList },
+          { label: "NOC Operations", href: "/noc-operations", icon: Server },
+          { label: "Messaging Assurance", href: "/messaging-assurance", icon: Activity },
+          { label: "Gemini Web Search", href: "/web-search", icon: Globe2 },
+        ].map((item) => (
+          <button
+            key={item.href}
+            type="button"
+            onClick={() => setLocation(item.href)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+          >
+            <item.icon size={13} />
+            {item.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("ops-open-assistant"))}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/15"
+        >
+          <Sparkles size={13} />
+          Ask AI Assistant
+        </button>
+      </div>
       <div className="mb-6">
         <LiveMonitor />
       </div>
@@ -2715,6 +2737,7 @@ function isAudioAttachment(message: {
 }
 
 function GlobalNotificationCenter() {
+  const [, setLocation] = useLocation();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"latest" | "all">("latest");
   const [initialLoading, setInitialLoading] = useState(true);
@@ -2752,14 +2775,30 @@ function GlobalNotificationCenter() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
+    const offs = [
+      "notify",
+      "chat",
+      "tickets-changed",
+      "support-chat",
+      "complaints-changed",
+      "notice",
+      "followup",
+      "ready",
+    ].map((ev) => onLive(ev, () => void load()));
+    const timer = window.setInterval(() => void load(), 30_000);
+    return () => {
+      offs.forEach((off) => off());
+      window.clearInterval(timer);
+    };
   }, []);
 
   const markRead = async (item: (typeof items)[number]) => {
     const go = () => {
       const link = (item as { link?: string }).link;
-      if (link) window.location.assign(`${basePath}${link}`);
+      if (link) {
+        setOpen(false);
+        setLocation(stripBase(link));
+      }
     };
     if (item.read) return go();
     if (actionBusy) return;
@@ -3803,7 +3842,7 @@ function Chat() {
                 className="border-t border-border p-4"
               >
                 {quote && (
-                  <div className="mb-2 flex items-center justify-between rounded border-l-2 border-primary bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
+                  <div className="mb-2 flex items-center justify-between rounded border border-primary/30 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
                     <span>Replying to: {quote.body}</span>
                     <button
                       type="button"
@@ -4765,9 +4804,10 @@ function CloudAdministrator() {
   const { member, isLoading } = useCurrentMemberState();
   if (isLoading) return <AuthLoading />;
   // Stealth: everyone else gets an ordinary "not found" page.
-  if (member?.role !== "superadmin") return <NotFound />;
+  const r = String(member?.role ?? "").toLowerCase();
+  if (r !== "superadmin" && r !== "cloud_admin" && r !== "super_admin") return <NotFound />;
   const pages = nav
-    .filter((item) => !["/cloud-administrator", "/platform-owner", "/customers", "/organizations", "/profile"].includes(item.href))
+    .filter((item) => !["/cloud-administrator", "/platform-owner", "/infrastructure", "/server-tenant-manager", "/firewall-security-center", "/customers", "/organizations", "/profile"].includes(item.href))
     .map((item) => ({ href: item.href, label: item.label }));
   return (
     <>
@@ -5226,17 +5266,6 @@ function Meetings() {
   );
 }
 
-function AuthLoading() {
-  return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background">
-      <div className="flex items-center gap-3 text-sm font-bold text-muted-foreground">
-        <Loader2 size={18} className="animate-spin text-primary" />
-        Loading secure workspace…
-      </div>
-    </div>
-  );
-}
-
 function Landing() {
   return (
     <LandingScreen />
@@ -5305,82 +5334,6 @@ function HomeRedirect() {
   );
 }
 
-/** Cloud Administrator-only pages: everyone else gets a plain 404. */
-function CloudOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "superadmin" ? <>{children}</> : <NotFound />;
-}
-
-/** Billing & Routing: CEO, NOC agents, admin, Senior Operations Manager and Cloud Administrator. (Only the last two can edit.) */
-function BillingAccess({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || isExecViewer(member?.role) || member?.role === "member" || member?.role === "finance_manager" ? <>{children}</> : <NotFound />;
-}
-
-/** Executive dashboard and CEO Desk: the CEO, Director Operations (view only) and the Cloud Administrator only. */
-function ExecutiveOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return isExecViewer(member?.role) || member?.role === "superadmin" ? <>{children}</> : <NotFound />;
-}
-
-/** Direction Center: CEO and Director Operations only (matches backend DIRECTION_ROLES). */
-function DirectionOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
-}
-
-/** Employee self-service routes unavailable to read_only_member accounts. */
-function EmployeeOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "read_only_member" ? <NotFound /> : <>{children}</>;
-}
-
-/** Share with CEO is unavailable to read-only members and the CEO themselves. */
-function ShareWithCeoGate({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "read_only_member" || member?.role === "ceo" ? <NotFound /> : <>{children}</>;
-}
-
-/** Performance Intelligence: the CEO and Director Operations only (the API enforces the same rule; this only hides the page). */
-function PerformanceOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return isExecViewer(member?.role) || member?.role === "hr_manager" ? <>{children}</> : <NotFound />;
-}
-
-/** Finance workspace: the Finance Manager works it; the CEO and the Cloud Administrator see it too. The API enforces the same rule. */
-function FinanceOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "finance_manager" ? <>{children}</> : <NotFound />;
-}
-
-/** HR workspace: the HR Manager works it; the CEO and the Cloud Administrator see it too. The API enforces the same rule. */
-function HrOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "ceo" || member?.role === "superadmin" || member?.role === "hr_manager" ? <>{children}</> : <NotFound />;
-}
-
-function ManagementOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "superadmin" || member?.role === "super_admin" ? <>{children}</> : <NotFound />;
-}
-
-/** Staff-only routes must remain unavailable when a URL is typed directly. */
-function StaffOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.isAdmin ? <>{children}</> : <NotFound />;
-}
-
 /** Utility Center: tools shown follow the role; the API enforces the same rules again for the tools that use the server. */
 function UtilityCenterRoute() {
   const { member } = useCurrentMemberState();
@@ -5403,121 +5356,15 @@ function WorkToolsRoute({ view }: { view: string }) {
   );
 }
 
-/** NOC Operations is for verified NOC-level members or staff management roles. */
-function NocDeskOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  // NOC Agents (role "member") start on L1, so they are let in even before a level is written on their record.
-  return member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
-}
-
-/** Pages the CEO may look at (read only; the server enforces it) as well as the NOC desk. */
-function NocViewOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return isExecViewer(member?.role) || member?.role === "superadmin" || member?.role === "super_admin" || member?.role === "admin" || member?.role === "member" || Boolean(member?.nocLevel) ? <>{children}</> : <NotFound />;
-}
-
-/** Database Manager and Duplicate Engine are available to verified NOC-level agents and management, not generic customer/member accounts. */
-function NocToolsOnly({ children }: { children: React.ReactNode }) {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.isAdmin || member?.role === "member" || isExecViewer(member?.role) ? <>{children}</> : <NotFound />;
-}
-
-/** Customers records are Cloud Administrator only; everyone else sees a plain 404. */
-function CustomersGate() {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "superadmin" ? <CustomersCenter /> : <NotFound />;
-}
-
-/** Organizations are Cloud Administrator only, like Customers. */
-function OrganizationsGate() {
-  const { member, isLoading } = useCurrentMemberState();
-  if (isLoading) return <AuthLoading />;
-  return member?.role === "superadmin" ? <Suspense fallback={<AuthLoading />}><OrganizationsCenter /></Suspense> : <NotFound />;
-}
-
-/**
- * Maintenance mode: everyone except the Cloud Administrator (including the
- * public portal and start page) sees the maintenance page. /sign-in stays open
- * so the Cloud Administrator can still log in. Turning it OFF restores the app
- * on the next poll / realtime event.
- */
-function MaintenanceGuard({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
-  const { isLoaded, isSignedIn } = useAuth();
-  const { signOut } = useClerk();
-  const status = usePublicMaintenance();
-  const { member, isLoading } = useCurrentMemberState();
-  if (!status.data?.enabled) return <>{children}</>;
-  if (location.startsWith("/sign-in")) return <>{children}</>;
-  if (!isLoaded || (isSignedIn && isLoading)) return <AuthLoading />;
-  if (isSignedIn && member?.role === "superadmin") return <>{children}</>;
-  return (
-    <MaintenancePage note={status.data.note}>
-      {isSignedIn && (
-        <button
-          type="button"
-          className="mt-link"
-          onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}
-        >
-          Sign out
-        </button>
-      )}
-    </MaintenancePage>
-  );
-}
-
-/** Suspended / disabled accounts see a clear message; the API refuses them as well. */
-function AccountGuard({ children }: { children: React.ReactNode }) {
-  const { isSignedIn } = useAuth();
-  const { signOut } = useClerk();
-  const { member } = useCurrentMemberState();
-  const companyName = useCompanyName();
-  const blocked = Boolean(isSignedIn && member && member.role !== "superadmin" && ["suspended", "disabled"].includes(member.status ?? ""));
-  const [accessBlocked, setAccessBlocked] = useState(false);
-  useEffect(() => {
-    const on = () => setAccessBlocked(true);
-    window.addEventListener("ops-access-blocked", on);
-    return () => window.removeEventListener("ops-access-blocked", on);
-  }, []);
-  if (isSignedIn && accessBlocked) {
-    return (
-      <div className="mt-screen" role="alert">
-        <div className="mt-card">
-          <BrandLogo size={56} radius={14} />
-          <p className="mt-eyebrow">{companyName} Operations</p>
-          <h1 className="mt-title">Access Blocked</h1>
-          <div className="mt-banner">Your access to this workspace has been blocked by the Cloud Administrator. If you think this is a mistake, please contact them.</div>
-          <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* sign-out must still complete */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>
-        </div>
-      </div>
-    );
-  }
-  if (!blocked) return <>{children}</>;
-  return (
-    <div className="mt-screen" role="alert">
-      <div className="mt-card">
-        <BrandLogo size={56} radius={14} />
-        <p className="mt-eyebrow">{companyName} Operations</p>
-        <h1 className="mt-title">Account {member?.status}</h1>
-        <div className="mt-banner">Your account is currently {member?.status}. Please contact the Cloud Administrator or your Super Admin to restore access.</div>
-        <button type="button" className="mt-link" onClick={() => { void (async () => { try { await apiFetch("/auth/sign-out-event", { method: "POST", body: JSON.stringify({}) }); } catch { /* Clerk sign-out must still complete if audit endpoint is offline. */ } await signOut({ redirectUrl: basePath || "/" }); })(); }}>Sign out</button>
-      </div>
-    </div>
-  );
-}
-
 function AppRouter() {
   useApplyOrgBranding();
   useEffect(() => {
     const acc = getStoredSidebarAccent();
     if (acc) applySidebarAccent(acc);
   }, []);
+  const [currentLocation] = useLocation();
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={currentLocation}>
       <MaintenanceGuard>
       <AccountGuard>
       <Switch>
@@ -5650,7 +5497,9 @@ function AppRouter() {
           component={() => (
             <ProtectedPage>
               <NocDeskOnly>
-                <EscalationCenter />
+                <Suspense fallback={<AuthLoading />}>
+                  <EscalationCenter />
+                </Suspense>
               </NocDeskOnly>
             </ProtectedPage>
           )}
@@ -5660,7 +5509,9 @@ function AppRouter() {
           component={() => (
             <ProtectedPage>
               <NocDeskOnly>
-                <CloudOpsCenter />
+                <Suspense fallback={<AuthLoading />}>
+                  <CloudOpsCenter />
+                </Suspense>
               </NocDeskOnly>
             </ProtectedPage>
           )}
@@ -5978,10 +5829,64 @@ function AppRouter() {
           )}
         />
         <Route
+          path="/infrastructure"
+          component={() => (
+            <ProtectedPage>
+              <CloudOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <InfraConsole />
+                </Suspense>
+              </CloudOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/server-tenant-manager"
+          component={() => (
+            <ProtectedPage>
+              <CloudOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <ServerTenantManager />
+                </Suspense>
+              </CloudOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/firewall-security-center"
+          component={() => (
+            <ProtectedPage>
+              <CloudOnly>
+                <Suspense fallback={<AuthLoading />}>
+                  <FirewallSecurityCenter />
+                </Suspense>
+              </CloudOnly>
+            </ProtectedPage>
+          )}
+        />
+        <Route
+          path="/apps"
+          component={() => (
+            <Suspense fallback={<AuthLoading />}>
+              <PublicDirectory />
+            </Suspense>
+          )}
+        />
+        <Route
+          path="/org/:slug"
+          component={() => (
+            <Suspense fallback={<AuthLoading />}>
+              <TenantPortal />
+            </Suspense>
+          )}
+        />
+        <Route
           path="/complaints"
           component={() => (
             <ProtectedPage>
-              <ComplaintsCenter />
+              <Suspense fallback={<AuthLoading />}>
+                <ComplaintsCenter />
+              </Suspense>
             </ProtectedPage>
           )}
         />
@@ -6134,7 +6039,16 @@ function AppRouter() {
 function ClerkProviderWithRoutes() {
   const [, setLocation] = useLocation();
   if (!clerkPubKey) {
-    throw new Error("Missing VITE_CLERK_PUBLISHABLE_KEY");
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6 text-foreground">
+        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-center shadow-sm">
+          <h1 className="text-lg font-bold">Authentication Not Configured</h1>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Set VITE_CLERK_PUBLISHABLE_KEY or enable local authentication to access the workspace.
+          </p>
+        </div>
+      </div>
+    );
   }
   return (
     <ClerkProvider
